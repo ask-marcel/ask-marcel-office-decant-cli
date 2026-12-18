@@ -696,4 +696,16 @@ describe('the quoted part of each message, below its own text', () => {
       ['m2', 0],
     ]);
   });
+
+  // The library ends an HTML body with its line when the quoted part converts to nothing: there is
+  // nothing to keep, so the section is the own text alone.
+  it('a body that ends with the library line gives no marker line and records no quoted words', async () => {
+    const { files, outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: { m1: `Own.\n\n${LIBRARY_LINE}` } } });
+    const note = files.written.get(THREAD_FILE) ?? '';
+
+    expect(note.endsWith('\n\nOwn.\n')).toBe(true);
+    expect(note).not.toContain(MARKER);
+    expect(note).not.toContain(LIBRARY_LINE);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.messages?.[0]?.quotedWords).toBe(0);
+  });
 });
