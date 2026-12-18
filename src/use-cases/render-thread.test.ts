@@ -641,3 +641,59 @@ describe('a zip in a thread that the library read in part', () => {
     expect(outcome?.kind === 'rendered' && outcome.thread.filesSkipped).toStrictEqual([]);
   });
 });
+
+// The library line where the quoted part of a body starts, and the marker the note gives in its place.
+describe('the quoted part of each message, below its own text', () => {
+  const LIBRARY_LINE = '<!-- ask-marcel:quoted-part -->';
+  const MARKER = '<!-- decant:quoted-part -->';
+  const CHAIN = ['**From:** Dana Farrow <dana@example.com>', '**Sent:** 11 May 2026 17:02', '', 'Please find the budget.'].join('\n');
+  const FORWARD = ['See below.', '', LIBRARY_LINE, '', CHAIN].join('\n');
+
+  it('a forward of a chain the mailbox never held gives its own lines, the marker line, then the chain', async () => {
+    const { files } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: { m1: FORWARD } } });
+
+    expect(files.written.get(THREAD_FILE)).toContain(`\n\nSee below.\n\n${MARKER}\n\n${CHAIN}\n`);
+  });
+
+  it('a forward posted to a group inbox gives the same form', async () => {
+    const { files } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: { m1: FORWARD } }, sourceName: 'Northwind Leadership Team' });
+
+    expect(files.written.get(THREAD_FILE)).toContain(`\n\nSee below.\n\n${MARKER}\n\n${CHAIN}\n`);
+  });
+
+  // The library lists the files after the whole body. They are the files of the message, whatever it
+  // quoted, so they stay with its own text.
+  it('the files a message carried and a picture its text never showed stay with its own text, before the marker line', async () => {
+    const carried = [
+      { id: 'att1', name: 'Contrat.docx', contentType: 'application/vnd', size: 4096, isInline: false },
+      { id: 'sig', name: 'logo.png', contentType: 'image/png', size: 64 * 1024, isInline: true, contentId: 'logo.png@01DC1234' },
+    ];
+    const body = ['Own.', '', LIBRARY_LINE, '', 'Quoted.', '', '**Attachments:**', '- Contrat.docx (4.0 KB) id att1'].join('\n');
+    const { files } = await run({ reader: { conversations: { [CONV]: [message({ hasAttachments: true })] }, bodies: { m1: body }, attachments: { m1: carried } } });
+    const note = files.written.get(THREAD_FILE) ?? '';
+
+    expect(note).toContain('Own.\n\n![logo.png](../../_inline/logo-3d8c205c.png)\n\n**Attachments:**\n- [Contrat.docx]');
+    expect(note.indexOf('**Attachments:**')).toBeLessThan(note.indexOf(MARKER));
+    expect(note.endsWith(`${MARKER}\n\nQuoted.\n`)).toBe(true);
+  });
+
+  it('a reply that carries the inline picture of the message it quotes shows it in the quoted part', async () => {
+    const pasted = [{ id: 'sig', name: 'logo.png', contentType: 'image/png', size: 64 * 1024, isInline: true, contentId: 'logo.png@01DC1234' }];
+    const body = ['Thanks.', '', LIBRARY_LINE, '', '**From:** Dana Farrow <dana@example.com>', '', '\\[inline image: logo.png\\]'].join('\n');
+    const { files } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: { m1: body }, attachments: { m1: pasted } } });
+
+    expect(files.written.get(THREAD_FILE)).toContain(`Thanks.\n\n${MARKER}\n\n**From:** Dana Farrow <dana@example.com>\n\n![logo.png](../../_inline/logo-3d8c205c.png)\n`);
+  });
+
+  // What the message index gives, so a program knows which mails quote something without opening a note.
+  it('each message is recorded with the count of words of its quoted part, and a message that quotes nothing with none', async () => {
+    const conversations = { [CONV]: [message(), message({ id: 'm2', received: '2026-05-13T10:00:00Z' })] };
+    const { outcome } = await run({ reader: { conversations, bodies: { m1: FORWARD, m2: 'Agreed.' } } });
+    const records = outcome?.kind === 'rendered' ? outcome.thread.record.messages : undefined;
+
+    expect(records?.map((record) => [record.id, record.quotedWords])).toEqual([
+      ['m1', 13],
+      ['m2', 0],
+    ]);
+  });
+});

@@ -207,6 +207,16 @@ describe('indexing each message the mailbox holds', () => {
     expect(messageRows(state, 'UTC').map((row) => row.message_id)).toEqual(['a', 'b', 'd', 'c']);
   });
 
+  // 0 says the message quotes nothing. A message recorded by a decant that did not count its quoted
+  // part gives no field, which says that nobody knows: a reader tells the two apart.
+  it('the count of words of the quoted part is the last field of a line, and a message recorded before it was kept has none', () => {
+    const lines = renderJsonl(messageRows(holding([recorded({ id: 'a', quotedWords: 42 }), recorded({ id: 'b', quotedWords: 0 }), recorded({ id: 'c' })]), 'UTC')).split('\n');
+
+    expect(lines[0]?.endsWith(',"web_link":"https://outlook.office365.com/owa/?ItemID=m1","quoted_words":42}')).toBe(true);
+    expect(lines[1]?.endsWith(',"quoted_words":0}')).toBe(true);
+    expect(lines[2]).not.toContain('quoted_words');
+  });
+
   // A thread written before its messages were recorded has nothing to list yet, and the one-time
   // update writes it again.
   it('a thread with no message records gives no line', () => {

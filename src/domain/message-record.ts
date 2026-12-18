@@ -38,6 +38,9 @@ export type MessageRecord = MessageMarks & {
   // before they were kept.
   readonly modified?: string;
   readonly webLink?: string;
+  // How many words the quoted part of its body holds, 0 for none. Absent when recorded by a decant that
+  // did not count them: nobody knows until its thread is written again.
+  readonly quotedWords?: number;
 };
 
 // What the thread's render knows of a message beyond the message itself.
@@ -134,6 +137,7 @@ const recordOf = (raw: unknown): ReadonlyArray<MessageRecord> => {
       isRead: typeof raw['isRead'] === 'boolean' ? raw['isRead'] : undefined,
       modified: typeof raw['modified'] === 'string' ? raw['modified'] : undefined,
       webLink: typeof raw['webLink'] === 'string' ? raw['webLink'] : undefined,
+      quotedWords: typeof raw['quotedWords'] === 'number' ? raw['quotedWords'] : undefined,
     },
   ];
 };
