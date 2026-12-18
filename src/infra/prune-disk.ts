@@ -4,6 +4,7 @@
 import { lstat, readdir, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { err, ok } from '../domain/result.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { RemoveFile } from '../use-cases/ports/files.ts';
 import type { DiskFile, PruneDisk } from '../use-cases/ports/prune-disk.ts';
@@ -11,9 +12,10 @@ import type { DiskFile, PruneDisk } from '../use-cases/ports/prune-disk.ts';
 const slashed = (path: string): string => path.replaceAll('\\', '/');
 
 // Each file under a folder, links not followed: a link is listed as a file of its own, and its delete
-// takes the link away, never what it points to.
+// takes the link away, never what it points to. The entries go by name: `readdir` gives them in the
+// order of the disk, which changes from one machine to the next.
 const walk = async (folder: string): Promise<ReadonlyArray<DiskFile>> => {
-  const entries = await readdir(folder, { withFileTypes: true });
+  const entries = (await readdir(folder, { withFileTypes: true })).sort((left, right) => compareText(left.name, right.name));
   const found: DiskFile[] = [];
   for (const entry of entries) {
     const path = slashed(join(folder, entry.name));
