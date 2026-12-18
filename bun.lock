@@ -5,7 +5,7 @@
     "": {
       "name": "decant",
       "dependencies": {
-        "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.0.0-20261202.tgz",
+        "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.0.0-20261218.tgz",
         "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.0.0-20261202.tgz",
         "winston": "^3.19.0",
       },
@@ -31,7 +31,7 @@
     "zod": "^4.6.6",
   },
   "packages": {
-    "@ask-marcel/office-read": ["@ask-marcel/office-read@vendor/ask-marcel-office-read-1.0.0-20261202.tgz", { "dependencies": { "@kenjiuno/msgreader": "^1.28.0", "fast-xml-parser": "^5.8.0", "jszip": "^3.10.1", "mammoth": "^1.12.0", "postal-mime": "~4.0.11", "turndown": "^7.2.4", "turndown-plugin-gfm": "^1.0.2", "unpdf": ">=1.6.2 <1.8.0", "update-notifier": "^7.3.1", "winston": "^3.19.0", "word-extractor": "^1.0.4", "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", "zod": "^4.6.6" }, "bin": { "ask-marcel-office-read": "./dist/cli.js" } }, "sha512-ou7smNCJIy5UYWHrEbOVuDEwqBnj+qKPBx6FdQRNfd2Svsjv8eFmdDhExYjxgNL8vZCHt8CfJ55z5z5BfRtIMQ=="],
+    "@ask-marcel/office-read": ["@ask-marcel/office-read@vendor/ask-marcel-office-read-1.0.0-20261218.tgz", { "dependencies": { "@kenjiuno/msgreader": "^1.28.0", "fast-xml-parser": "^5.8.0", "jszip": "^3.10.1", "mammoth": "^1.12.0", "postal-mime": "~4.0.11", "turndown": "^7.2.4", "turndown-plugin-gfm": "^1.0.2", "unpdf": ">=1.6.2 <1.8.0", "update-notifier": "^7.3.1", "winston": "^3.19.0", "word-extractor": "^1.0.4", "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", "zod": "^4.6.6" }, "bin": { "ask-marcel-office-read": "./dist/cli.js" } }, "sha512-zlYj9A+vyodLNkbKDjSlif+bUy63xmYx+UqSzulhUlXFv2FxdDxEvyMfFDFOJKHFa9166PnTuKjb/m44CAGMCA=="],
 
     "@ask-marcel/office-write": ["@ask-marcel/office-write@vendor/ask-marcel-office-write-1.0.0-20261202.tgz", { "dependencies": { "update-notifier": "^7.3.1", "zod": "^4.6.6" }, "bin": { "ask-marcel-office-write": "./dist/cli.js" } }, "sha512-zKf6r6l+LOCdntHTbY/E5TfOvsscdRxp7ZxEH1IWn1AO8dgUmXjBOn9HDRdcc9YYv0px/BXng9z8ZvbHd3u7yQ=="],
 
