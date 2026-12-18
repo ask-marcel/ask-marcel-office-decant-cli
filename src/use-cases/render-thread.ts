@@ -3,6 +3,7 @@ import type { DocumentStamp } from '../domain/kb-document.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import { messageRecordOf } from '../domain/message-record.ts';
+import { quotedWordsOf } from '../domain/quoted-part.ts';
 import type { MessageRecord } from '../domain/message-record.ts';
 import { inKeyOrder } from '../domain/mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, ThreadRecord } from '../domain/mail-state.ts';
@@ -251,13 +252,15 @@ const messageRecords = (
   byMessage: Readonly<Record<string, ReadonlyArray<MessageFile>>>,
   referenced: LinkedTally['referenced']
 ): ReadonlyArray<MessageRecord> =>
-  parts.map((part) =>
-    messageRecordOf(part.message, {
+  parts.map((part) => ({
+    ...messageRecordOf(part.message, {
       folder: input.folders?.[part.message.folderId ?? ''] ?? '',
       attachments: carriedNames(byMessage[part.message.id] ?? []),
       linked: linkedNames(referenced, part.message.id),
-    })
-  );
+    }),
+    // Counted on the body as the note gives it, so 0 is a message whose section has no marker.
+    quotedWords: quotedWordsOf(part.body),
+  }));
 
 // What the thread's own folder holds of what this write produced, each once and in a fixed order, so
 // a write that produced the same files leaves the state as it was. A picture shown in a body lives in
@@ -341,7 +344,7 @@ const writeThread = async (
         subject: first.subject,
         firstMessage: first.received,
         lastFrom: last.from?.name ?? '',
-        messages: messageRecords(input, parts, attachments.byMessage, links.referenced),
+        messages: messageRecords(input, bodies.parts, attachments.byMessage, links.referenced),
       },
       linked: links.linked,
       attachments: attachments.store,

@@ -101,6 +101,9 @@ export type MessageRow = {
   // Null for a message recorded before the read state was kept.
   readonly is_read: boolean | null;
   readonly web_link: string;
+  // Last, and only for a message whose words were counted: absent says that nobody knows, 0 that the
+  // message quotes nothing.
+  readonly quoted_words?: number;
 };
 
 // The day and the `HH:MM` a message arrived, where the knowledge base counts its days, and nothing for
@@ -150,6 +153,7 @@ const messageRow = (message: MessageRecord, placed: Placed, own: ReadonlySet<str
   internet_message_id: message.internetMessageId,
   is_read: message.isRead ?? null,
   web_link: message.webLink ?? '',
+  ...(message.quotedWords === undefined ? {} : { quoted_words: message.quotedWords }),
 });
 
 // Every message of every thread, written from the state the way the thread index is: an ordinary run
