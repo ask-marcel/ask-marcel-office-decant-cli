@@ -18,7 +18,7 @@ import type { Change } from '../domain/change-row.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 import type { ThreadSource } from '../domain/mail-changes.ts';
-import { abandonedThreads, filesOf, storesWithout } from '../domain/mail-state.ts';
+import { abandonedThreads, filesOf, olderForm, storesWithout } from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { MAX_CONVERSION_ATTEMPTS } from '../domain/retry-policy.ts';
@@ -112,11 +112,20 @@ const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary)
 //
 // A day moved earlier than the one the threads were filed under reaches below the watermark, which
 // no reading of the dates would: every thread in reach that was neither filed nor given up on.
+//
+// A thread whose note an older decant wrote comes back too, one time.
 const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, since: string | undefined): ReadonlyArray<GroupThread> => {
   const watermark = watermarkOf(state);
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
-  return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || (inReach(thread) && !prunedBefore(state, thread)))].reverse();
+  return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread)))].reverse();
+};
+
+// A note an older decant wrote is written again one time, whatever its date, as the mailbox does. A
+// thread out of tries stays given up.
+const olderNote = (state: GroupState, threadId: string): boolean => {
+  const record = state.threads[threadId];
+  return record !== undefined && olderForm(record) && (state.retry[threadId]?.attempts ?? 0) < MAX_CONVERSION_ATTEMPTS;
 };
 
 // A thread that a prune deleted, with no post since: the whole listing comes at each run, and with no

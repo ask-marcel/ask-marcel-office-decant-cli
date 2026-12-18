@@ -364,6 +364,18 @@ describe('the rows the mailbox gives for the change file', () => {
     expect(changes).toEqual([expect.objectContaining({ kind: 'updated', what: ['new_message'], newMessageIds: ['m3'] })]);
   });
 
+  // The notes keep the quoted part of each mail now, so a thread written by an older decant is written
+  // again one time, with no new mail. Its mails and their marks are the same, so it is no news.
+  it('a thread written in an older form is written again one time with no row, and the run after writes nothing', async () => {
+    const older: MailboxState = { ...filed([recorded()]), threads: { 'thread-1': record([recorded()]) } };
+    const first = await changesOf({ state: older, reader: swept([]) });
+    expect(first.inputs.map((input) => input.threadId)).toEqual(['thread-1']);
+    expect(first.changes).toStrictEqual([]);
+
+    const second = await changesOf({ texts: { [STATE_PATH]: first.stateAfter ?? '' }, reader: swept([]) });
+    expect(second.inputs).toHaveLength(0);
+  });
+
   it('a mail deleted from a thread that keeps another updates the thread with the id of the mail gone', async () => {
     const second = { id: 'm2', received: '2026-05-13T10:00:00Z' };
     const { changes } = await changesOf({
