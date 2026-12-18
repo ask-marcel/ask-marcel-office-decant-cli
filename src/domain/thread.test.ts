@@ -486,3 +486,73 @@ describe('the join block an invitation mail carries', () => {
     expect(note).not.toContain('Passcode');
   });
 });
+
+// The library writes its own line where the quoted part of a body starts (`--mark-quoted true`); the
+// note gives decant's marker there instead, then the quoted part as the mail had it.
+describe('keeping the quoted part of each message, below a marker', () => {
+  const LIBRARY_LINE = '<!-- ask-marcel:quoted-part -->';
+  const MARKER = '<!-- decant:quoted-part -->';
+  const HEADERS = ['**Subject:** RE: Budget', '**From:** Eva Xie <eva@example.com>', '**To:** Dana Farrow', '**Date:** 2026-05-12'].join('\n');
+  const quoted = (...lines: ReadonlyArray<string>): string =>
+    ['**From:** Dana Farrow <dana@example.com>', '**Sent:** 11 May 2026 17:02', '**To:** Eva Xie', '', ...lines].join('\n');
+
+  it('a reply with answers written into the quoted text keeps the answers, after the marker line', () => {
+    const body = [HEADERS, '', 'See my answers below.', '', LIBRARY_LINE, '', quoted('1. Can we cut the travel line? **Yes, by half.**')].join('\n');
+    const rendered = renderThread({ subject: 'Budget', parts: [{ message: message({ from: undefined, to: [] }), body }] }, 'Europe/Paris');
+
+    expect(rendered).toBe(
+      [
+        '# Budget',
+        '',
+        '## 2026-05-12 11:31 — Unknown sender',
+        '',
+        'See my answers below.',
+        '',
+        MARKER,
+        '',
+        '**From:** Dana Farrow <dana@example.com>',
+        '**Sent:** 11 May 2026 17:02',
+        '**To:** Eva Xie',
+        '',
+        '1. Can we cut the travel line? **Yes, by half.**',
+      ].join('\n')
+    );
+  });
+
+  // The header lines of the forwarded mail say who wrote it, so they stay: only the block the
+  // converter opens the message with is dropped.
+  it('a forward with no own text gives its heading, its facts, the marker line and the chain, and no line saying it had no body', () => {
+    const body = [HEADERS, '', LIBRARY_LINE, '', quoted('Please find the budget.')].join('\n');
+    const rendered = renderThread({ subject: 'FW: Budget', parts: [{ message: message(), body }] }, 'Europe/Paris');
+
+    expect(rendered).toBe(
+      [
+        '# Budget',
+        '',
+        '## 2026-05-12 11:31 — Jane Doe to Valerie FAIRBANKS',
+        '',
+        'from jane@example.com · to valerie@example.com',
+        '',
+        MARKER,
+        '',
+        '**From:** Dana Farrow <dana@example.com>',
+        '**Sent:** 11 May 2026 17:02',
+        '**To:** Eva Xie',
+        '',
+        'Please find the budget.',
+      ].join('\n')
+    );
+  });
+
+  // A reader cuts one message by its `## ` heading, so no line of a quoted part may open like one.
+  it('three messages whose quoted parts hold heading lines stay three sections, each quoted heading line marked as a quote', () => {
+    const at = (id: string, day: string, own: string): { message: MailMessage; body: string } => ({
+      message: message({ id, received: `2026-05-${day}T09:00:00Z` }),
+      body: [own, '', LIBRARY_LINE, '', '# Agenda', '', '## Notes', 'Not a #heading.', '  # Indented.'].join('\n'),
+    });
+    const rendered = renderThread({ subject: 'Budget', parts: [at('m1', '12', 'One.'), at('m2', '13', 'Two.'), at('m3', '14', 'Three.')] }, 'Europe/Paris');
+
+    expect(rendered.split('\n').filter((line) => line.startsWith('## '))).toHaveLength(3);
+    expect(rendered).toContain(['Two.', '', MARKER, '', '> # Agenda', '', '> ## Notes', 'Not a #heading.', '  # Indented.'].join('\n'));
+  });
+});

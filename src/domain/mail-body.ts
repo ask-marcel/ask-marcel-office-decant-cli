@@ -1,6 +1,7 @@
 import { inlineImageLabels, linkInlineImages, pairInlineImages, showPicture, withoutPlaceholders } from './inline-image.ts';
 import { linkDestination } from './markdown-link.ts';
 import type { InlineImage } from './inline-image.ts';
+import { splitQuoted, withQuoted } from './quoted-part.ts';
 
 // What a message body says about the files it carried. The library renders that body for a caller
 // holding its CLI, so it closes with a list naming each file, its raw Graph attachment id, and the
@@ -90,19 +91,19 @@ type Unplaced = { readonly file: CarriedFile; readonly picture: string };
 const unplacedPictures = (files: ReadonlyArray<CarriedFile>): ReadonlyArray<Unplaced> =>
   files.flatMap((file) => (file.isInline && file.picture !== undefined ? [{ file, picture: file.picture }] : []));
 
+// A picture is put back in the quoted part as in the own text. What is named below goes after the own
+// text, before the quoted part: the library lists the files after the whole body, and they are the
+// files of this message.
 export const rewriteMessageBody = (body: string, files: ReadonlyArray<CarriedFile>): RewrittenBody => {
   const text = withoutAttachmentList(body);
   const shown = shownPictures(text, files);
   const rest = files.filter((file) => !shown.some((picture) => picture.file === file));
   const unplaced = unplacedPictures(rest);
   const listed = rest.filter((file) => !unplaced.some((pair) => pair.file === file));
-  const parts = [
-    withoutPlaceholders(linkInlineImages(text, shown)),
-    ...unplaced.map((pair) => showPicture(pair.file.name, pair.picture)),
-    renderAttachmentList(listed.map(asLink)),
-  ];
+  const { own, quoted } = splitQuoted(withoutPlaceholders(linkInlineImages(text, shown)));
+  const parts = [own, ...unplaced.map((pair) => showPicture(pair.file.name, pair.picture)), renderAttachmentList(listed.map(asLink))];
   return {
-    body: parts.filter((part) => part.length > 0).join('\n\n'),
+    body: withQuoted(parts.filter((part) => part.length > 0).join('\n\n'), quoted),
     pictures: [...shown.map((picture) => picture.path), ...unplaced.map((pair) => pair.picture)],
   };
 };
