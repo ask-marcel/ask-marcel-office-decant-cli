@@ -28,6 +28,7 @@ import {
   threadOfConversation,
   threadsHolding,
   threadsInFolders,
+  threadsOfOlderForm,
   withAttachment,
   withConversation,
   withFolderCursor,
@@ -375,15 +376,17 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   deps.progress.done();
   if (!swept.ok) return stepFailure('sweepFolder', swept.error);
   // A folder renamed at the source changes the line under every message in it, and no delta says so:
-  // renaming a folder changes none of its messages.
+  // renaming a folder changes none of its messages. A note an older decant wrote is not in the form
+  // this one writes, and no message says so either.
   const renamed = threadsInFolders(swept.value.state, renamedFolders(folderNames(state), folderNames(swept.value.state)));
+  const older = threadsOfOlderForm(swept.value.state);
   // A message deleted, or moved out of a folder, comes back as its id alone. Its thread is written
   // again from what the mailbox holds now: without it, or with it in the folder it moved to.
   const removed = threadsHolding(
     swept.value.state,
     swept.value.messages.filter((message) => message.isDeleted).map((message) => message.id)
   );
-  return finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, { messages: swept.value.messages, extra: renamed, removed });
+  return finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, { messages: swept.value.messages, extra: [...renamed, ...older], removed });
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held

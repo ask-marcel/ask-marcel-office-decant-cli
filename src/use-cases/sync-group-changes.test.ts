@@ -187,6 +187,18 @@ describe('the rows a group inbox gives for the change file', () => {
     expect(changes).toStrictEqual([]);
   });
 
+  // The notes keep the quoted part of each post now, so a thread written by an older decant is written
+  // again one time, with no new post. Its posts are the same, so it is no news.
+  it('a thread written in an older form is written again one time with no row, and the run after writes nothing', async () => {
+    const older: GroupState = { ...filed([post()]), threads: { [THREAD]: record([post()]) } };
+    const first = await changesOf({ state: older });
+    expect(first.rendered).toBe(1);
+    expect(first.changes).toStrictEqual([]);
+
+    const second = await changesOf({ texts: { [STATE_PATH]: first.stateAfter ?? '' } });
+    expect(second.rendered).toBe(0);
+  });
+
   it('a thread gone whose note is not on disk is removed with no archive path', async () => {
     const { changes } = await changesOf({ ...GONE, texts: {} });
     expect(changes).toEqual([expect.objectContaining({ kind: 'removed', path: `${ROOT}/${NOTE}` })]);

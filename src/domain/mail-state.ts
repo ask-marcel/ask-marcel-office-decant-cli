@@ -53,7 +53,16 @@ export type ThreadRecord = {
   // What each message was when the thread was written, oldest first: the marks a sweep compares, and
   // what the message index lists it by. Absent from a thread written before they were kept.
   readonly messages?: ReadonlyArray<MessageRecord>;
+  // The form the note was written in, `THREAD_FORM` for a note this decant wrote. Absent from a note an
+  // older decant wrote, which a run writes again one time.
+  readonly form?: number;
 };
+
+// The form of the notes this decant writes. A step up writes each thread again one time, whatever its
+// messages: form 1 keeps the quoted part of each message.
+export const THREAD_FORM = 1;
+
+export const olderForm = (record: ThreadRecord): boolean => (record.form ?? 0) < THREAD_FORM;
 
 // The files one linked SharePoint document produced, the way an attachment records its own: a
 // conversion yields more than the markdown alone (a deck also renders a PDF, an image is kept
@@ -189,6 +198,7 @@ export const threadOf = (raw: Record<string, unknown>): ThreadRecord => ({
   firstMessage: readString(raw, 'firstMessage'),
   lastFrom: readString(raw, 'lastFrom'),
   messages: parseMessageRecords(raw['messages']),
+  form: typeof raw['form'] === 'number' ? raw['form'] : undefined,
 });
 
 export const linkedOf = (entry: Record<string, unknown>): LinkedRecord => ({ paths: pathList(entry['paths']) });
@@ -358,6 +368,13 @@ export const storesWithout = (stores: FileStores, paths: ReadonlyArray<string>):
   };
 };
 
+// The threads whose notes an older decant wrote, each written again by the next run.
+export const threadsOfOlderForm = (state: MailboxState): ReadonlyArray<string> =>
+  Object.entries(state.threads)
+    .filter(([, record]) => olderForm(record))
+    .map(([threadId]) => threadId)
+    .sort(compareText);
+
 // The threads holding one of these messages, by key. A delta names a message removed from a folder by
 // its id alone, with no conversation, so its thread is found by the ids each thread was written with.
 export const threadsHolding = (state: MailboxState, messageIds: ReadonlyArray<string>): ReadonlyArray<string> => {
@@ -374,9 +391,10 @@ export const withoutCursors = (state: MailboxState): MailboxState => ({
   folders: Object.fromEntries(Object.entries(state.folders).map(([id, folder]) => [id, { name: folder.name }])),
 });
 
+// A thread is recorded when its note is written, so its record carries the form this decant writes.
 export const withThread = (state: MailboxState, conversationId: string, record: ThreadRecord): MailboxState => ({
   ...state,
-  threads: { ...state.threads, [conversationId]: record },
+  threads: { ...state.threads, [conversationId]: { ...record, form: THREAD_FORM } },
 });
 
 export const withConversation = (state: MailboxState, conversationId: string, record: ConversationRecord): MailboxState => ({
