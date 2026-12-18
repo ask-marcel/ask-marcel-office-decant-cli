@@ -172,6 +172,16 @@ describe('reading a mailbox through the ask-marcel library', () => {
     expect(await reader.messageMarkdown('m1')).toEqual({ ok: true, value: '**Subject:** Contrat' });
   });
 
+  // The thread keeps the quoted part of each mail below a marker, so the library gives the full body
+  // and the line where the quoted part starts.
+  it('a message body is asked for whole, with the line where its quoted part starts', async () => {
+    const { reader, recorded } = readerFor({ 'convert-mail-to-markdown': ok({ text: 'Own text.' }) });
+
+    await reader.messageMarkdown('m1');
+
+    expect(recorded).toEqual([{ name: 'convert-mail-to-markdown', params: { messageId: 'm1', keepQuoted: 'true', markQuoted: 'true' } }]);
+  });
+
   it('what a message carried comes back with its name, size and whether it is inline', async () => {
     const { reader } = readerFor({
       'list-mail-attachments': ok({ value: [{ id: 'att1', name: 'Contrat.docx', contentType: 'application/vnd', size: 4096, isInline: false }, { name: 'no id' }] }),

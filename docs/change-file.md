@@ -200,6 +200,9 @@ decant does not compare a value that it did not keep. Thus the first run with th
 not write each thread again and gives no `read` or `draft_body` row. Each thread gets the values the
 next time that decant writes it. After that, a read or an edit gives its row.
 
+The first run with the version that keeps the quoted part of each mail writes each thread note again
+one time. This run gives no row for these notes, because no mail and no mark changed.
+
 ### What the mailbox does not give yet
 
 - A mail with no `internetMessageId` has no key. When it moves, its thread gives one new id and one
@@ -226,6 +229,8 @@ A group inbox gives the thread rows of the mailbox, with the same rules, and the
   post that is gone from a thread gives `removed_message` only when decant writes the thread again.
 - The first run after the upgrade writes no thread again. A thread from before has the ids of its
   posts, so its next row has the correct ids.
+- The first run with the version that keeps the quoted part of each post writes each thread note
+  again one time, with no row.
 
 ## The rows of the chats
 

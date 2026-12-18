@@ -7,7 +7,7 @@ import type { GroupReader, GroupSummary } from '../use-cases/ports/group-reader.
 import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
 import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
-import { addressesOf, listOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
+import { WITH_QUOTED_PART, addressesOf, listOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
 
 // A group inbox reads through the same commands a person would run. 2.5.0 had no group equivalent
 // for three of them, so a post's attachment reached its text and stopped there; 2.6.0 landed all
@@ -120,7 +120,8 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
       return ok(found);
     },
     conversation: postsOf,
-    messageMarkdown: async (ref) => forPost(ref, (parts) => textOf('convert-group-post-to-markdown', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId })),
+    messageMarkdown: async (ref) =>
+      forPost(ref, (parts) => textOf('convert-group-post-to-markdown', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, ...WITH_QUOTED_PART })),
     attachments: async (ref) =>
       forPost(ref, async (parts) => {
         const raw = await call('list-group-post-attachments', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId });

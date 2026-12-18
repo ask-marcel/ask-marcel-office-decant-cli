@@ -985,6 +985,33 @@ The line of ids gives the Graph id of the message (`message_id`), its RFC `Messa
 `Message-ID` does not change when the message moves to a different folder. The Graph id changes. A
 post in a group inbox has no line of ids.
 
+#### The quoted part of a message
+
+decant keeps the quoted part of each message: the reply chain or the forwarded mail below the text
+of the sender. The section of the message gives the text of the sender first. Then it gives this
+line, alone on its line, and then the quoted part:
+
+```
+<!-- decant:quoted-part -->
+```
+
+The marker line is an HTML comment, so a Markdown viewer does not show it. A message with no quoted
+part has no marker line, and its section is the same as before this change.
+
+The quoted part has no blank lines at its start and at its end. Each line of the quoted part that
+starts with `#` gets `> ` (a `>` and one space) at its start. Thus no line of the quoted part looks
+like the `## ` heading of a message. decant does not change the other lines of the quoted part. Thus
+the quoted part keeps its `**From:**` and `**Sent:**` lines, and its Outlook links.
+
+A forward with no text of its own gives its heading and its line of data, then the marker line, then
+the forwarded mail. A picture in the quoted part is shown in the same way as a picture in the text of
+the sender. The files of the message, and a picture that the text does not show, come after the text
+of the sender, before the marker line. decant follows only the SharePoint links in the text of the
+sender. A link that is only in the quoted part gives no file in `_linked/`.
+
+A quoted part can hold the text of an earlier message of the same thread. Thus a note can give the
+same text two times. A post in a group inbox has the same form.
+
 `_meta/messages.jsonl` has one line for each message of each thread, in the sequence of the time of
 the messages. Each run writes the file again from the state. The fields are:
 
@@ -1006,9 +1033,12 @@ the messages. Each run writes the file again from the state. The fields are:
 | `thread_id`, `message_id`, `internet_message_id` | The thread id, the Graph id and the RFC `Message-ID`. |
 | `is_read` | `true` when you read the message, `false` when you did not. `null` when decant does not know yet: see below. |
 | `web_link` | The address that opens the message in Outlook on the web. Empty when decant does not know it yet. |
+| `quoted_words` | The last field. The number of words in the quoted part of the message, without the `> ` marks. `0` when the message has no quoted part. A line with no `quoted_words` field is a line that decant cannot give a number for yet: see below. |
 
 decant wrote the threads of an earlier version with no read state and no `web_link`. A message of
 such a thread has `is_read: null` and an empty `web_link` until decant writes its thread again.
+A message that decant did not read again since the quoted part was kept has no `quoted_words` field.
+decant never writes `0` for such a message.
 
 For example, this PowerShell command shows the mail that you received on the day before today:
 
@@ -1023,6 +1053,16 @@ a message of the thread gets a new flag, category, importance or folder, when yo
 mark it as unread, and when you change the text of a draft. When a folder gets a new name, decant
 writes again each thread with a message in that folder. When you only open a message that you read
 before, decant does not write its thread again.
+
+The first run after the upgrade to the version that keeps the quoted part writes each thread note
+again one time. This also applies to a thread with no new message. This write adds the quoted part
+of each message. The run gives no row in the change file for this, because no message changed. The
+key of each message in `messages.jsonl` stays the same, and each line gets `quoted_words`. The time
+of each note file changes. A thread that ran out of tries stays as it is. For each thread, the run
+reads its messages (1 call to Microsoft 365). For each message, it reads the body (1 call), and the
+list of files when the message carries a file or a picture (1 call). Thus the run makes at most 2
+calls for each message and 1 for each thread. decant does not convert again a file that the thread
+already holds.
 
 decant does not read Outbox for changes. Thus a new flag on a message in that folder does not
 write its thread again.
@@ -1677,6 +1717,10 @@ Group threads are not tracked by a delta the way a mailbox folder is, because Gr
 Each run lists a group's threads newest first and stops at the newest post it already holds, so a
 thread that has been replied to comes back and an untouched one does not.
 
+The first run after the upgrade to the version that keeps the quoted part writes each thread of the
+group again one time. This is the same as in the mailbox. The time of each note file changes, and
+the change file gets no row.
+
 Each run gets the list of all the threads of the group. When a thread that decant wrote is not in
 the list, the group no longer holds it. decant then moves its note and its files to
 `kb/_archive/<day of the run>/`, and the report names it with `no longer at the source`. When the
@@ -1739,8 +1783,8 @@ Every folder is swept except Outbox, which means **the mail you sent is included
 a folder like any other, and a conversation is assembled from every folder its messages landed in.
 Drafts, Deleted Items and Junk Email are read too. Junk Email can hold mail that tries to mislead a
 reader, and a note of such a mail looks like each other note. decant finds Outbox by its name in
-English and in French. Quoted reply chains are stripped, since the message being
-quoted is already its own section.
+English and in French. Each message keeps its quoted part below a marker line (see The quoted part
+of a message).
 
 A SharePoint file a mail merely points at is pulled too, into the thread's own `_linked/`, flat,
 beside its card. The card records the address at the source, when the document last changed and

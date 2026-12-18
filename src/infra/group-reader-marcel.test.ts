@@ -157,6 +157,17 @@ describe('reading a group inbox through the ask-marcel library', () => {
     expect(recorded.map((call) => call.name)).toEqual(['get-group-post-attachment', 'get-group-post-attachment', 'convert-group-post-attachment-to-markdown']);
   });
 
+  // The same as for a mail: the full body, with the line where the quoted part starts.
+  it('a post body is asked for whole, with the line where its quoted part starts', async () => {
+    const { reader, recorded } = readerFor({ 'convert-group-post-to-markdown': [ok({ text: 'Own text.' })] });
+
+    await reader.messageMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post');
+
+    expect(recorded).toEqual([
+      { name: 'convert-group-post-to-markdown', params: { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', keepQuoted: 'true', markQuoted: 'true' } },
+    ]);
+  });
+
   it('a post is rendered, listed and fetched by all three parts of its reference', async () => {
     const { reader, recorded } = readerFor({
       'convert-group-post-to-markdown': [ok({ text: '**From:** Dana Farrow' })],
@@ -169,7 +180,7 @@ describe('reading a group inbox through the ask-marcel library', () => {
     expect((await reader.attachments(ref)).ok).toBe(true);
     expect(await reader.attachmentBytes(ref, 'att-1')).toEqual({ ok: true, value: new Uint8Array([65, 66, 67]) });
     expect(recorded.map((call) => call.params)).toEqual([
-      { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post' },
+      { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', keepQuoted: 'true', markQuoted: 'true' },
       { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post' },
       { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', attachmentId: 'att-1' },
     ]);
