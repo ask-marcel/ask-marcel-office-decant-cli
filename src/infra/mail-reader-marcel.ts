@@ -64,6 +64,10 @@ export const toAttachment = (value: unknown): ReadonlyArray<MailAttachment> => {
   ];
 };
 
+// What a mail or a group post is converted with: the full body, and the one line where its quoted
+// part starts. The library refuses `markQuoted` without `keepQuoted`.
+export const WITH_QUOTED_PART = { keepQuoted: 'true', markQuoted: 'true' } as const;
+
 // The library's own default select leaves `contentId` out, so an inline image would arrive with no
 // way to tell which `cid:` in the body it answers to. The cast is what Graph requires to reach a
 // field that only file attachments carry, and it is the same string the library uses internally.
@@ -227,7 +231,9 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       const raw = await call('list-mail-folder-messages', { mailFolderId: name, top: '1', select: 'parentFolderId' });
       return raw.ok ? ok(listOf(raw.value).flatMap((message) => readString(message, 'parentFolderId') ?? [])[0]) : raw;
     },
-    messageMarkdown: async (messageId) => textOf('convert-mail-to-markdown', { messageId }),
+    // The full body, with the line of the library where its quoted part starts: the thread keeps the
+    // quoted part below a marker of its own (`quoted-part.ts`).
+    messageMarkdown: async (messageId) => textOf('convert-mail-to-markdown', { messageId, ...WITH_QUOTED_PART }),
     attachments: async (messageId) => {
       const raw = await call('list-mail-attachments', { messageId, select: ATTACHMENT_FIELDS });
       return raw.ok ? ok(listOf(raw.value).flatMap(toAttachment)) : raw;
