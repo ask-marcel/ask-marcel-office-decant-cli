@@ -34,6 +34,23 @@ describe('following the SharePoint files a conversation points at', () => {
     expect(reader.calls.filter((call) => call.startsWith('links:'))).toStrictEqual([]);
   });
 
+  // The library reads the links of the whole message, quoted chain included, and a link that is only
+  // in what a reply quoted was followed by the message that sent it. Asked for, it would pull each link
+  // of a long chain once more into this thread.
+  const QUOTING = { m1: 'Thanks.\n\n<!-- ask-marcel:quoted-part -->\n\nSee https://tenant.sharepoint.com/sites/team/Rapport.docx' };
+
+  it('a reply whose link is only in its quoted part is never asked what it points at', async () => {
+    const { reader } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: QUOTING, links: linked } });
+
+    expect(reader.calls.filter((call) => call.startsWith('links:'))).toStrictEqual([]);
+  });
+
+  it('a group post whose link is only in its quoted part is never asked what it points at', async () => {
+    const { reader } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: QUOTING, links: linked }, sourceName: 'Northwind Leadership Team' });
+
+    expect(reader.calls.filter((call) => call.startsWith('links:'))).toStrictEqual([]);
+  });
+
   it('a linked document is pulled once and listed in the conversation head', async () => {
     const { outcome, files } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: items });
 

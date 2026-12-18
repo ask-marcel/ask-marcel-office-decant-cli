@@ -10,6 +10,7 @@ import { NO_ACCESS_REASON, cutArchiveEntry, skipReason } from '../domain/report.
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
+import { splitQuoted } from '../domain/quoted-part.ts';
 import { freeName } from '../domain/thread-card.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
@@ -238,8 +239,10 @@ const keepRecorded = (following: Following): void => {
   }
 };
 
+// Only the own text decides: the library reads the links of the whole message, and a link only in the
+// quoted part was followed by the message that sent it, so asking would pull a chain's links again.
 const followMessage = async (deps: LinkDeps, following: Following, part: LinkingPart): Promise<void> => {
-  if (!POINTS_SOMEWHERE.test(part.body)) return;
+  if (!POINTS_SOMEWHERE.test(splitQuoted(part.body).own)) return;
   const found = await deps.reader.sharepointLinks(part.message.id);
   // Named as failed, as a message whose attachments cannot be listed is: the thread is written again
   // on the next run. Any document the thread pointed at may still be linked from this message, so

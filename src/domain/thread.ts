@@ -6,6 +6,7 @@ import { unwrapSafelinks } from './safelink.ts';
 import { timeIn } from './zoned-day.ts';
 import { flagWord, inReceivedOrder } from './mail-message.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { QUOTED_PART_MARKER, asQuote, splitQuoted } from './quoted-part.ts';
 
 export type ThreadPart = {
   readonly message: MailMessage;
@@ -85,12 +86,19 @@ export const withoutQuotedMarker = (body: string): string =>
     .replace(WIDENED_GAP, '\n\n')
     .trim();
 
+// What the sender wrote. Safelinks come off here rather than in the body rewriting, so every section
+// of every thread gets it whatever route the body took to arrive. The join block of an invitation
+// leaves its link to join on one line, or stays whole when it holds no link that the block reader knows.
+const ownTextOf = (own: string): string => withoutJoinBlocks(unwrapSafelinks(withoutQuotedMarker(withoutMailHeaders(own))), joinLine).trim();
+
+// The own text, then the marker and the quoted part as the mail had it: its header lines say who wrote
+// a forwarded mail, so none of the cleaning of the own text touches it. A forward with nothing of its
+// own opens on the marker, since the chain below it is its body.
 const bodyOf = (part: ThreadPart): string => {
-  // Safelinks come off here rather than in the body rewriting, so every section of every thread
-  // gets it whatever route the body took to arrive. The join block of an invitation leaves its link
-  // to join on one line, or stays whole when it holds no link that the block reader knows.
-  const trimmed = withoutJoinBlocks(unwrapSafelinks(withoutQuotedMarker(withoutMailHeaders(part.body))), joinLine).trim();
-  return trimmed.length === 0 ? '_This message had no readable body._' : trimmed;
+  const { own, quoted } = splitQuoted(part.body);
+  const text = ownTextOf(own);
+  if (quoted.length > 0) return [text, QUOTED_PART_MARKER, asQuote(quoted)].filter((block) => block.length > 0).join('\n\n');
+  return text.length === 0 ? '_This message had no readable body._' : text;
 };
 
 const addresses = (who: ReadonlyArray<Correspondent>): string =>
@@ -142,8 +150,9 @@ const section = (part: ThreadPart, timezone: string, folders: Readonly<Record<st
   return [heading(part, timezone), ...lines, bodyOf(part)].join('\n\n');
 };
 
-// One file holds the whole conversation, oldest message first, each under its own heading. Quoted
-// reply chains are already stripped upstream, so nothing here repeats what an earlier section said.
+// One file holds the whole conversation, oldest message first, each under its own heading. Each
+// message keeps what it quoted below the marker, so a section can repeat what an earlier one said: a
+// forward of a chain the mailbox never held has its content there and nowhere else.
 export const renderThread = (thread: Thread, timezone: string): string => {
   const order = new Map(inReceivedOrder(thread.parts.map((part) => part.message)).map((message, index) => [message.id, index]));
   const ordered = [...thread.parts].sort((left, right) => (order.get(left.message.id) ?? 0) - (order.get(right.message.id) ?? 0));
