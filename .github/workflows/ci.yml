@@ -14,6 +14,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # ready_for_review: a draft marked ready runs CI again, so land.yml sees it pass
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 jobs:
@@ -36,6 +38,8 @@ jobs:
         run: bash scripts/check-package-json.sh
       - name: host check selftest (each drift from scripts/host-ruleset.json is a finding)
         run: python3 scripts/check-host.py --selftest
+      - name: land-on-green selftest (lands a green pull request, refuses a red, running or stale one)
+        run: bash scripts/land-on-green.sh --selftest
       # The binary rather than `gitleaks/gitleaks-action`, which asks an organisation repo for a
       # paid licence key and fails without one. Pinned so a new release cannot change what the gate
       # means without somebody choosing it.

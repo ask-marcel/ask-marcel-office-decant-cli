@@ -2059,6 +2059,13 @@ How GitHub protects `main` is kept as a file, `scripts/host-ruleset.json`: a pul
 `gates` check green, linear history, no force push, no deletion. `python3 scripts/check-host.py`
 reads the repository on GitHub and names each setting that differs; it writes nothing.
 
+Nobody presses merge. When `ci` passes on a pull request, `.github/workflows/land.yml` runs
+`scripts/land-on-green.sh` from `main`: it waits for the other checks on the head, refuses a pull
+request that is behind `main`, then lands it by rebase and deletes its branch. A draft, a pull
+request from a fork, and the repository variable `LAND_ON_GREEN=off` are left alone. A refusal is a
+red `land` run under Actions; rebase onto `main` and push, and CI runs again and lands it. A merge
+made this way starts no `ci` run on `main`, so the run on the pull request is the one that counts.
+
 Lint holds every function to a complexity of 10 and every layer to the imports the dependency rule
 allows: the domain imports no other layer, the use cases nothing beyond the domain and their own
 layer, the presenter only the domain, infra neither the presenter nor the composition root, and no
