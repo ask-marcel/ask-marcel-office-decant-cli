@@ -2034,7 +2034,7 @@ bun run lint:strict            # adds the type-aware rules (pre-commit gate)
 bun run typecheck              # tsc --noEmit
 bun run coverage               # per-tier gate: 100% domain and use-cases, 80% elsewhere
 bun run mutate                 # Stryker over everything, break threshold 90
-bun run mutate:changed         # Stryker over what changed since origin/main, each file held to 90
+bun run mutate:changed         # Stryker over what changed since your last push, each file held to 90
 bash scripts/verify-commits.sh # every commit since origin/main typechecked and tested on its own
 ```
 
