@@ -2055,6 +2055,10 @@ out alone in a detached worktree and has to typecheck and pass the suite there, 
 hook only ever sees the working tree. A commit touching only prose (`*.md`, `.claude/`, `docs/`) is
 skipped.
 
+How GitHub protects `main` is kept as a file, `scripts/host-ruleset.json`: a pull request with the
+`gates` check green, linear history, no force push, no deletion. `python3 scripts/check-host.py`
+reads the repository on GitHub and names each setting that differs; it writes nothing.
+
 Lint holds every function to a complexity of 10 and every layer to the imports the dependency rule
 allows: the domain imports no other layer, the use cases nothing beyond the domain and their own
 layer, the presenter only the domain, infra neither the presenter nor the composition root, and no
