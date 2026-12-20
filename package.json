@@ -15,13 +15,13 @@
     "bun"
   ],
   "license": "MIT",
-  "homepage": "https://github.com/ask-marcel/decant",
+  "homepage": "https://github.com/ask-marcel/ask-marcel-office-decant-cli",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ask-marcel/decant.git"
+    "url": "git+https://github.com/ask-marcel/ask-marcel-office-decant-cli.git"
   },
   "bugs": {
-    "url": "https://github.com/ask-marcel/decant/issues"
+    "url": "https://github.com/ask-marcel/ask-marcel-office-decant-cli/issues"
   },
   "type": "module",
   "module": "src/main.ts",
