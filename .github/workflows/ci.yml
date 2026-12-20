@@ -40,6 +40,8 @@ jobs:
         run: python3 scripts/check-host.py --selftest
       - name: land-on-green selftest (lands a green pull request, refuses a red, running or stale one)
         run: bash scripts/land-on-green.sh --selftest
+      - name: branch check selftest (a landed or day-old branch is a finding)
+        run: bash scripts/check-branches.sh --selftest
       # The binary rather than `gitleaks/gitleaks-action`, which asks an organisation repo for a
       # paid licence key and fails without one. Pinned so a new release cannot change what the gate
       # means without somebody choosing it.

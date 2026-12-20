@@ -19,7 +19,7 @@ GraphQL (probed 2026-10-15); a setting GitHub still does not show is an error, n
 
 Adapted from the atelier asset in the form of ask-marcel-office-cli, without --apply (the owner sets
 the host, from host-ruleset.json) and without the HOST_RULESET opt-out (the repository is public).
-There is no branches.yml here yet, so the check runs by hand; ci.yml runs its selftest.
+branches.yml runs the check every morning; ci.yml runs its selftest.
 
   python3 scripts/check-host.py             check
   python3 scripts/check-host.py --selftest  prove it fails on each drift
