@@ -1,0 +1,43 @@
+# .github/workflows/mutation.yml - the daily full mutation sweep (atelier workflow.md, Mutation
+# testing). Deliberately NOT in the gates job: the merge gate (ci.yml) mutates the changed files
+# only, and this sweep catches what a per-diff run cannot: a test weakened elsewhere, a mutant that
+# now survives through an untouched neighbour. A red run here is today's task, not a blocked merge;
+# it is not a required status check.
+#
+# Divided over eight shards. One job over the whole scope (177 files, 19,886 mutants) ran for
+# 3 h 49 min on 2026-12-18 and then died out of heap (exit 134) before it could report. Each shard
+# mutates every eighth file of the scope (scripts/mutation-shard.ts, whose test proves the shards
+# cover the scope of stryker.conf.json once): 1,459 to 3,393 mutants a shard on 2026-12-20. At the
+# 82 mutants a minute that run kept, the largest shard takes about 41 minutes, so the time limit of
+# 90 leaves room to double; the heap is raised and named so a run that outgrows it says so.
+name: mutation
+on:
+  schedule:
+    - cron: '0 3 * * *' # daily, before the working day (UTC)
+  workflow_dispatch: # on demand, after a large refactor
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false # every shard reports its own files, whichever fails first
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      SHARD_INDEX: ${{ matrix.shard }}
+      SHARD_COUNT: 8
+      NODE_OPTIONS: --max-old-space-size=6144 # Stryker runs in Node; the runner has 16 GB
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: mutation (shard ${{ matrix.shard }} of 8, break 90 for the shard and for each of its files)
+        run: |
+          files=$(bun run scripts/mutation-shard.ts "$SHARD_INDEX" "$SHARD_COUNT")
+          rm -f reports/mutation/file-scores.json
+          # Without the html reporter: one document of thousands of mutants is a lot of string for
+          # a report nobody reads on CI. file-scores is what the per-file check reads.
+          bunx stryker run --mutate "$files" --reporters clear-text,progress,file-scores
+          bun run scripts/check-mutation-files.ts

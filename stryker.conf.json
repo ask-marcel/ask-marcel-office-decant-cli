@@ -25,7 +25,7 @@
   "timeoutMS": 30000,
   "_plugins_comment": "file-scores (scripts/stryker-file-scores.mjs) writes reports/mutation/file-scores.json, the status of each mutant of each file, which scripts/check-mutation-files.ts reads after mutate:changed and mutate:staged to hold every file to the break, not only their total. It replaces the json reporter: that report also keeps the test output of each mutant, and on the Linux CI runner a pull request of 4,427 mutants made it too long for JSON.stringify (RangeError: Invalid string length), so the check found no report.",
   "plugins": ["@stryker-mutator/*", "./scripts/stryker-file-scores.mjs"],
-  "_reporters_comment": "html is for a person who reads the run on this computer. On CI, html can fail with the same RangeError; Stryker only logs it, and the run and the check go on. The full sweep on main passes its own --reporters and skips html and file-scores.",
+  "_reporters_comment": "html is for a person who reads the run on this computer. On CI, html can fail with the same RangeError; Stryker only logs it, and the run and the check go on. The daily full sweep (.github/workflows/mutation.yml, in shards) passes its own --reporters, skips html and keeps file-scores for the per-file check.",
   "reporters": [
     "clear-text",
     "progress",
