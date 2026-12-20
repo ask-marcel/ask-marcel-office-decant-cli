@@ -2058,6 +2058,8 @@ skipped.
 How GitHub protects `main` is kept as a file, `scripts/host-ruleset.json`: a pull request with the
 `gates` check green, linear history, no force push, no deletion. `python3 scripts/check-host.py`
 reads the repository on GitHub and names each setting that differs; it writes nothing.
+`.github/workflows/branches.yml` runs it every morning, after `scripts/check-branches.sh`, which
+fails on a branch left on GitHub after it landed or one more than a day old.
 
 Nobody presses merge. When `ci` passes on a pull request, `.github/workflows/land.yml` runs
 `scripts/land-on-green.sh` from `main`: it waits for the other checks on the head, refuses a pull
