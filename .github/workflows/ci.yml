@@ -19,6 +19,13 @@ permissions:
 jobs:
   gates:
     runs-on: ubuntu-latest
+    # The pull requests of 2026-12 took 2 to 41 minutes; a hung run is cut here, not at six hours.
+    timeout-minutes: 90
+    env:
+      # The left side of the pushed range for mutate:changed. On a push to main HEAD already equals
+      # origin/main, so without this it would mutate an empty range and pass vacuously. Empty on a
+      # pull request (the base ref wins).
+      GITHUB_EVENT_BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -46,15 +53,7 @@ jobs:
         run: bun run scripts/regenerate-coverage-preload.ts --check
       - name: coverage (per-tier thresholds)
         run: bun run coverage
-      - name: mutation (changed files on a PR, full sweep on main)
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            bun run mutate:changed
-          else
-            # Without the html reporter: serialising 4,413 mutants into one document is a lot of
-            # string for a report nobody reads on CI. Incremental mode is off in the config itself,
-            # which is where the crash lived; see the comment there.
-            bunx stryker run --reporters clear-text,progress
-          fi
+      - name: mutation (the changed files only, on every event; the full sweep is mutation.yml, daily)
+        run: bun run mutate:changed
       - name: dependency CVEs (fails on high)
         run: bun audit --audit-level=high
