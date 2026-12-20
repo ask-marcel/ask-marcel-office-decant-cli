@@ -2033,7 +2033,7 @@ bun run lint                   # fast rules, zero warnings allowed
 bun run lint:strict            # adds the type-aware rules (pre-commit gate)
 bun run typecheck              # tsc --noEmit
 bun run coverage               # per-tier gate: 100% domain and use-cases, 80% elsewhere
-bun run mutate                 # Stryker over everything, break threshold 90
+bun run mutate                 # Stryker over everything, break threshold 90 (CI runs it daily, in shards)
 bun run mutate:changed         # Stryker over what changed since your last push, each file held to 90
 bash scripts/verify-commits.sh # every commit since origin/main typechecked and tested on its own
 ```
@@ -2044,8 +2044,11 @@ in the same order.
 
 Stryker breaks on the total of the files it mutates, so one weak file passes while the others carry
 it. `mutate:changed` and `mutate:staged` follow the run with `scripts/check-mutation-files.ts`,
-which reads the report the run just wrote and fails on any single file under the break. The full
-sweep on main keeps the total alone.
+which reads the report the run just wrote and fails on any single file under the break. CI runs
+`mutate:changed` on every pull request and push, over the files of the pull request or of the pushed
+range. The full sweep is never a commit gate: `.github/workflows/mutation.yml` runs it every day in
+eight shards (`scripts/mutation-shard.ts` takes every eighth file of the scope), each held to the
+break per file as well.
 
 The pre-push hook runs `scripts/verify-commits.sh` over what is being pushed: each commit is checked
 out alone in a detached worktree and has to typecheck and pass the suite there, since the pre-commit
