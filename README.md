@@ -2095,3 +2095,12 @@ src/
   test-helpers/  hand-written fakes and builders
   main.ts        entry point, the one top-level catch
 ```
+
+## Verify
+
+In a clone, after `bun install`, this command shows that the CLI starts. CI runs it on each pull
+request and push with `scripts/check-docs.sh`, so a command here that stops working turns CI red.
+
+```bash
+bun run sync --help
+```

@@ -74,6 +74,8 @@ jobs:
         run: bun run scripts/regenerate-coverage-preload.ts --check
       - name: coverage (per-tier thresholds)
         run: bun run coverage
+      - name: README Verify block runs (references/governance.md)
+        run: bash scripts/check-docs.sh
       - name: mutation (the changed files only, on every event; the full sweep is mutation.yml, daily)
         run: bun run mutate:changed
       - name: dependency CVEs (fails on high)
