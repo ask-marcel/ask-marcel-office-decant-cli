@@ -166,4 +166,60 @@ describe('reading a meeting invitation', () => {
   it('a file holding no meeting at all renders nothing', () => {
     expect(renderCalendar('BEGIN:VCALENDAR\r\nEND:VCALENDAR')).toBe('');
   });
+
+  it('an invitation whose lines end in a bare line feed reads the same', () => {
+    expect(renderCalendar('BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Weekly sync\nEND:VEVENT\nEND:VCALENDAR')).toBe('## Weekly sync\n');
+  });
+
+  it('a name folded over three lines is joined back into one', () => {
+    const folded = ['BEGIN:VEVENT', 'SUMMARY:Quarterly plan', '  review of the', '  roadmap', 'END:VEVENT'].join('\r\n');
+
+    expect(renderCalendar(folded)).toBe('## Quarterly plan review of the roadmap\n');
+  });
+
+  it('a line with no colon is passed over even when it opens with the name of a field', () => {
+    expect(renderCalendar('BEGIN:VEVENT\r\nSUMMARY:Weekly sync\r\nLOCATIONS\r\nEND:VEVENT')).toBe('## Weekly sync\n');
+  });
+
+  it('only a leading mailto: is taken off an address, never one inside it', () => {
+    const event = ['BEGIN:VEVENT', 'SUMMARY:Weekly sync', 'ATTENDEE:urn:x-mailto:desk@example.invalid', 'END:VEVENT'].join('\r\n');
+
+    expect(renderCalendar(event)).toContain('- **Attendees:** urn:x-mailto:desk@example.invalid');
+  });
+
+  it('a time whose date runs to nine digits is shown as it was written', () => {
+    expect(renderCalendar('BEGIN:VEVENT\r\nSUMMARY:Weekly sync\r\nDTSTART:120260812T080000\r\nEND:VEVENT')).toContain('- **When:** 120260812T080000');
+  });
+
+  it('a time cut short of its seconds is shown as it was written', () => {
+    expect(renderCalendar('BEGIN:VEVENT\r\nSUMMARY:Weekly sync\r\nDTSTART:20260812T0800\r\nEND:VEVENT')).toContain('- **When:** 20260812T0800');
+  });
+
+  it('an all-day meeting over two days gives both days and no stray space after the second', () => {
+    const allDay = ['BEGIN:VEVENT', 'SUMMARY:Offsite', 'DTSTART;VALUE=DATE:20260812', 'DTEND;VALUE=DATE:20260813', 'END:VEVENT'].join('\r\n');
+
+    expect(renderCalendar(allDay)).toBe('## Offsite\n\n- **When:** 20260812 to 20260813');
+  });
+
+  it('a description that quotes the line opening a meeting does not open another one', () => {
+    const quoting = ['BEGIN:VEVENT', 'SUMMARY:Weekly sync', 'DESCRIPTION:Each entry starts with BEGIN:VEVENT', 'END:VEVENT'].join('\r\n');
+
+    expect(renderCalendar(quoting)).toBe('## Weekly sync\n');
+  });
+
+  it('a description that quotes the line closing a meeting does not close it early', () => {
+    const quoting = ['BEGIN:VEVENT', 'DESCRIPTION:Each entry stops at END:VEVENT', 'SUMMARY:Weekly sync', 'END:VEVENT'].join('\r\n');
+
+    expect(renderCalendar(quoting)).toBe('## Weekly sync\n');
+  });
+
+  it('a cancellation still reads as one when its method carries a trailing space', () => {
+    expect(renderCalendar(INVITE.replace('METHOD:REQUEST', 'METHOD:CANCEL '))).toContain('- **Status:** cancelled');
+  });
+
+  it('what follows the end of a meeting is not read into it', () => {
+    const withTask = ['BEGIN:VEVENT', 'SUMMARY:Weekly sync', 'END:VEVENT', 'BEGIN:VTODO', 'LOCATION:Front desk', 'END:VTODO'].join('\r\n');
+
+    expect(renderCalendar(withTask)).toBe('## Weekly sync\n');
+  });
 });
