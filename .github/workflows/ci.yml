@@ -6,8 +6,8 @@
 # governance.md), and nothing merges while it is red. The pre-commit hook
 # (assets/pre-commit) is the fast first line; this is the real one.
 #
-# Actions are pinned to major tags for readability; pin to a commit SHA for
-# supply-chain safety in a real repo (rule 5.4).
+# Each action is pinned at a full commit SHA, its release in a comment, because a
+# tag can be moved (rule 5.4); scripts/workflow-supply-chain.test.ts holds it.
 name: ci
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
       # clone fails mutate:changed; the commit gates check the tip commit alone.
       GITHUB_EVENT_BEFORE: ${{ github.event.before }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history for gitleaks detect and mutate:changed
       - name: commit messages (Conventional Commits, rule 23)
@@ -39,7 +39,7 @@ jobs:
         run: bash scripts/check-commit-range.sh --selftest
       - name: commit size per commit in the range, and no merge commit (rule 38)
         run: bash scripts/check-commit-range.sh
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile # lockfile drift fails here (rule 5.3)
       - name: package.json (no latest / * / bare dist-tag)
         run: bash scripts/check-package-json.sh
