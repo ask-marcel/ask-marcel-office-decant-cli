@@ -263,10 +263,10 @@ def selftest() -> int:
         if seen != {"default": "main", **{rest: rest != "delete_branch_on_merge" for rest in MERGE}}:
             failures.append(f"the probe's GraphQL answer read as {seen}")
         findings = check(host, ruleset)
-        # Every item of the file but deletion (5 rule types, 8 parameters, the gates check by name and
+        # Every item of the file but deletion (5 rule types, 11 parameters, the gates check by name and
         # by integration, less 1) and three merge settings: a literal, so a miscount in required() shows.
-        if len(findings) != 17:
-            failures.append(f"the probe's answer gave {len(findings)} findings, wanted 17: {findings}")
+        if len(findings) != 20:
+            failures.append(f"the probe's answer gave {len(findings)} findings, wanted 20: {findings}")
     finally:
         subprocess.run = real
     if [args[:1] for args in calls] != [["graphql"], ["graphql"], ["repos/acme/widget/rules/branches/main"]]:
@@ -305,6 +305,8 @@ def selftest() -> int:
     expect("GitHub adding parameters the file does not name", outcome(on_github("pull_request", {
            "require_extra_approval_for_unattributed_changes": True, "required_reviewers": [],
            "dismissal_restriction": {"enabled": False, "allowed_actors": []}})), 0, "protected by the ruleset")
+    expect("GitHub adding a parameter the file still does not name", outcome(on_github("pull_request", {
+           "automatic_copilot_code_review_enabled": False})), 0, "protected by the ruleset")
     expect("a wrong approval count", outcome(on_github("pull_request", {"required_approving_review_count": 1})), 1,
            "1 finding(s)", "no active pull_request with required_approving_review_count 0 rule")
     expect("a merge method that is not allowed", outcome(on_github("pull_request", {
