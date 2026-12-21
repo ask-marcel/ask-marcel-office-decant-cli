@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
+import { SCRATCH_REPO_MS } from './scratch-repo';
 import { at, steps, workflow } from './workflow-yaml';
 
 // The branch watchdog of hard rule 38 (atelier references/workflow.md, Branch lifecycle): every
@@ -38,9 +39,14 @@ describe('branches workflow', () => {
 });
 
 describe('check-branches.sh', () => {
-  it('fails on a landed or day-old branch and passes a fresh one', () => {
-    const ran = Bun.spawnSync(['bash', join(import.meta.dir, 'check-branches.sh'), '--selftest']);
-    expect(ran.stdout.toString()).toContain('selftest OK');
-    expect(ran.exitCode).toBe(0);
-  });
+  // The selftest builds repositories and reruns itself once: more than the 5 seconds Bun gives on a busy machine.
+  it(
+    'fails on a landed or day-old branch and passes a fresh one',
+    () => {
+      const ran = Bun.spawnSync(['bash', join(import.meta.dir, 'check-branches.sh'), '--selftest']);
+      expect(ran.stdout.toString()).toContain('selftest OK');
+      expect(ran.exitCode).toBe(0);
+    },
+    SCRATCH_REPO_MS
+  );
 });

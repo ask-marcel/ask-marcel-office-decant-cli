@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
+import { SCRATCH_REPO_MS } from './scratch-repo';
 import { at, steps, workflow } from './workflow-yaml';
 
 // The land workflow holds a write token, so where its code comes from is the whole design (atelier
@@ -49,9 +50,14 @@ describe('land workflow', () => {
 });
 
 describe('land-on-green.sh', () => {
-  it('lands a green pull request and skips a draft, refusing a red, running or stale one', () => {
-    const ran = Bun.spawnSync(['bash', join(import.meta.dir, 'land-on-green.sh'), '--selftest']);
-    expect(ran.stdout.toString()).toContain('land-on-green: selftest passed');
-    expect(ran.exitCode).toBe(0);
-  });
+  // The selftest spawns many processes: more than the 5 seconds Bun gives on a busy machine.
+  it(
+    'lands a green pull request and skips a draft, refusing a red, running or stale one',
+    () => {
+      const ran = Bun.spawnSync(['bash', join(import.meta.dir, 'land-on-green.sh'), '--selftest']);
+      expect(ran.stdout.toString()).toContain('land-on-green: selftest passed');
+      expect(ran.exitCode).toBe(0);
+    },
+    SCRATCH_REPO_MS
+  );
 });
