@@ -30,4 +30,18 @@ describe('workflow supply chain', () => {
 
     expect([...moving, ...pinned].filter((use) => PINNED.test(`ci.yml: ${use}`))).toStrictEqual(pinned);
   });
+
+  it('unpacks gitleaks only after the archive of its pinned release matched a SHA-256, so a changed download stops the gates', async () => {
+    const install = steps(at(await workflow('ci.yml'), 'jobs', 'gates')).find((step) => String(at(step, 'run')).includes('gitleaks/releases/download/'));
+    const lines = String(at(install, 'run'))
+      .split('\n')
+      .map((line) => line.trim());
+    const download = lines.findIndex((line) => /\/download\/v(\d+\.\d+\.\d+)\/gitleaks_\1_linux_x64\.tar\.gz\b/.test(line));
+    const check = lines.findIndex((line) => /^echo "[0-9a-f]{64} {2}gitleaks\.tar\.gz" \| sha256sum -c -/.test(line));
+    const unpack = lines.findIndex((line) => line.startsWith('tar '));
+
+    expect(download).toBeGreaterThanOrEqual(0);
+    expect(check).toBeGreaterThan(download);
+    expect(unpack).toBeGreaterThan(check);
+  });
 });
