@@ -17,10 +17,9 @@ describe('land workflow', () => {
 
   it('lands only after a green ci run of a pull request from this repository, and LAND_ON_GREEN=off stops it', async () => {
     const condition = String(at(await landJob(), 'if'));
-    expect(condition).toContain("github.event.workflow_run.event == 'pull_request'");
-    expect(condition).toContain("github.event.workflow_run.conclusion == 'success'");
-    expect(condition).toContain('github.event.workflow_run.head_repository.full_name == github.repository');
-    expect(condition).toContain("vars.LAND_ON_GREEN != 'off'");
+    expect(condition).toBe(
+      "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && vars.LAND_ON_GREEN != 'off'"
+    );
   });
 
   it('checks out the default branch and runs its own landing script, never the pull request', async () => {
@@ -42,6 +41,18 @@ describe('land workflow', () => {
     expect(at(ci, 'name')).toBe('ci');
     expect(at(ci, 'jobs', 'gates')).toBeDefined();
     expect(at(ci, 'on', 'pull_request', 'types')).toContain('ready_for_review');
+  });
+
+  it('leaves the landing script to land.yml alone, ci.yml running only its selftest', async () => {
+    const names = Array.from(new Bun.Glob('*.{yml,yaml}').scanSync(join(import.meta.dir, '..', '.github', 'workflows')));
+    const runs = await Promise.all(names.filter((name) => name !== 'land.yml').map(async (name) => ({ name, file: await workflow(name) })));
+    const landing = runs.flatMap(({ name, file }) =>
+      Object.values(Object(at(file, 'jobs')))
+        .flatMap((job) => steps(job).map((step) => String(at(step, 'run'))))
+        .filter((run) => run.includes('land-on-green'))
+        .map((run) => `${name}: ${run}`)
+    );
+    expect(landing).toEqual(['ci.yml: bash scripts/land-on-green.sh --selftest']);
   });
 
   it('runs the landing selftest in ci, so a broken script turns the gates red', async () => {
