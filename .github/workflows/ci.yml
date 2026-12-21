@@ -24,14 +24,16 @@ jobs:
     # The pull requests of 2026-12 took 2 to 41 minutes; a hung run is cut here, not at six hours.
     timeout-minutes: 90
     env:
-      # The left side of the pushed range for mutate:changed. On a push to main HEAD already equals
-      # origin/main, so without this it would mutate an empty range and pass vacuously. Empty on a
-      # pull request (the base ref wins).
+      # The left side of the pushed range for the commit gates and mutate:changed. On a push to main
+      # HEAD already equals origin/main, so without this they would check an empty range and pass
+      # vacuously. Empty on a pull request (the base ref wins).
       GITHUB_EVENT_BEFORE: ${{ github.event.before }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # full history for gitleaks detect and mutate:changed
+      - name: commit messages (Conventional Commits, rule 23)
+        run: bash scripts/check-commit-messages.sh
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile # lockfile drift fails here (rule 5.3)
       - name: package.json (no latest / * / bare dist-tag)
