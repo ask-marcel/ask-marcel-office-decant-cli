@@ -121,5 +121,6 @@ describe('six months of hourly updates with a prune number', () => {
     expect(final.files).toBeLessThanOrEqual(first.files + 8);
     expect(final.bytes).toBeLessThanOrEqual(first.bytes + oneDay);
     expect(final.files).toBeGreaterThan(20);
-  }, 300_000);
+    // About 5 seconds on GitHub; a loaded two-core machine needed 390. The limit only stops a run that hangs.
+  }, 900_000);
 });
