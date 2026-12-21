@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { ScratchRepo } from './scratch-repo.ts';
+import { inScratchRepo, SCRATCH_REPO_MS } from './scratch-repo.ts';
 
 const SCRIPT = join(import.meta.dir, 'mutate-changed.sh');
 const ZERO = '0000000000000000000000000000000000000000';
@@ -204,4 +206,57 @@ describe('mutating the files a pull request or a push to main changed', () => {
       expect(ran.calls).toStrictEqual([strykerOver('src/domain/mail.ts'), CHECK]);
     });
   });
+});
+
+// Runs mutate-changed.sh in a scratch repository, git's GIT_* variables taken out of its
+// environment, Stryker and the per-file check replaced by the stand-ins above, and the base
+// variables a CI runner of this suite carries emptied so the push range is the one under test.
+const pushedTo = (repo: ScratchRepo, before: string): ReturnType<ScratchRepo['run']> => {
+  const bin = mkdtempSync(join(tmpdir(), 'mutate-stand-ins-'));
+  try {
+    for (const name of ['bun', 'bunx']) {
+      writeFileSync(join(bin, name), STAND_IN);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const env = { PATH: `${bin}:${process.env['PATH'] ?? ''}`, CALLS: join(bin, 'calls'), BASE: '', GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: 'push' };
+    return repo.run(['bash', SCRIPT], { ...env, GITHUB_EVENT_BEFORE: before });
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
+
+describe('saying which base a push is mutated against', () => {
+  it(
+    'a push whose earlier tip is not in the clone names that commit and says only the last commit is mutated',
+    () => {
+      inScratchRepo((repo) => {
+        repo.write('src/domain/mail.ts', 'export const mail = 1;\n');
+        repo.commit('feat: mail');
+        repo.write('src/domain/thread.ts', 'export const thread = 1;\n');
+        repo.commit('feat: thread');
+
+        const ran = pushedTo(repo, '1234567890abcdef1234567890abcdef12345678');
+
+        expect(ran.err).toContain("mutate:changed: the push's earlier tip 1234567890abcdef1234567890abcdef12345678 is not a commit in this clone: base HEAD~1");
+      });
+    },
+    SCRATCH_REPO_MS
+  );
+
+  it(
+    'a push with no earlier tip says that it mutates against the commit before HEAD, and why',
+    () => {
+      inScratchRepo((repo) => {
+        repo.write('src/domain/mail.ts', 'export const mail = 1;\n');
+        repo.commit('feat: mail');
+        repo.write('src/domain/thread.ts', 'export const thread = 1;\n');
+        repo.commit('feat: thread');
+
+        const ran = pushedTo(repo, ZERO);
+
+        expect(ran.out).toContain('mutate:changed: the push has no earlier tip (a new branch): base HEAD~1');
+      });
+    },
+    SCRATCH_REPO_MS
+  );
 });

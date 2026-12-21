@@ -7,9 +7,10 @@
 #
 # The base ref: BASE= wins; under GitHub Actions the range is the pull request's base branch or, on
 # a push, github.event.before..HEAD (ci.yml exports it as GITHUB_EVENT_BEFORE; the zero SHA of a new
-# branch and an unresolvable SHA fall back to HEAD~1). A repository's first push has neither a
-# before nor a HEAD~1: every file in scope is new, so all of them are mutated, against the empty
-# tree. Without this a push to main has HEAD == origin/main and the run would test nothing.
+# branch and an unresolvable SHA fall back to HEAD~1, each with one line that says so). A
+# repository's first push has neither a before nor a HEAD~1: every file in scope is new, so all of
+# them are mutated, against the empty tree. Without this a push to main has HEAD == origin/main and
+# the run would test nothing.
 #
 # Locally the default is the branch's push ref (`@{push}`): the files changed since your last push.
 # A branch never pushed falls back to origin/main. Skip the ref refresh with MUTATE_NO_FETCH=1:
@@ -32,6 +33,11 @@ elif [ "${GITHUB_EVENT_NAME:-}" = "push" ]; then
   if [ -n "$before" ] && [ "$before" != "$zero_sha" ] && git rev-parse --quiet --verify "${before}^{commit}" >/dev/null 2>&1; then
     BASE="$before"
   elif git rev-parse --quiet --verify "HEAD~1^{commit}" >/dev/null 2>&1; then
+    if [ -n "$before" ] && [ "$before" != "$zero_sha" ]; then
+      echo "mutate:changed: the push's earlier tip $before is not a commit in this clone: base HEAD~1, the last commit only" >&2
+    else
+      echo "mutate:changed: the push has no earlier tip (a new branch): base HEAD~1"
+    fi
     BASE=HEAD~1
   else
     BASE=$(git hash-object -t tree /dev/null)
