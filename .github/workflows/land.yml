@@ -10,8 +10,8 @@
 # Copied from the atelier asset as it is; the ci workflow it follows has one job, gates.
 # scripts/land-workflow.test.ts holds the trigger, the condition and the checkout of this file.
 #
-# Actions are pinned to major tags for readability; pin to a commit SHA for supply-chain safety in
-# a real repo (canon 5.4).
+# Each action is pinned at a full commit SHA, its release in a comment, because this job can write
+# (canon 5.4); scripts/workflow-supply-chain.test.ts holds it.
 name: land
 on:
   workflow_run:
@@ -28,7 +28,7 @@ jobs:
       pull-requests: write
       checks: read
     steps:
-      - uses: actions/checkout@v7 # the default branch: the script is main's, never the pull request's
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; the default branch: the script is main's, never the pull request's
       - name: land on green (rebase merge, pinned to the tested head)
         env:
           GH_TOKEN: ${{ github.token }}

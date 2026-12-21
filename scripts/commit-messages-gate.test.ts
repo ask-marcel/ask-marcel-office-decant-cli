@@ -43,6 +43,6 @@ describe('commit message gate', () => {
 
   it('the gates job checks the messages straight after the checkout, before the install', async () => {
     const runs = steps(at(await workflow('ci.yml'), 'jobs', 'gates')).map((step) => at(step, 'run') ?? at(step, 'uses'));
-    expect(runs.indexOf('bash scripts/check-commit-messages.sh')).toBe(runs.indexOf('actions/checkout@v5') + 1);
+    expect(runs.indexOf('bash scripts/check-commit-messages.sh')).toBe(runs.indexOf('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1') + 1);
   });
 });
