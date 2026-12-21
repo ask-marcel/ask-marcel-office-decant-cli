@@ -39,7 +39,7 @@
  */
 
 import { readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import path from 'node:path';
 
 type Args = {
   readonly check: boolean;
@@ -61,6 +61,10 @@ const parseArgs = (argv: ReadonlyArray<string>): Args => {
   return { check, out };
 };
 
+// path.relative answers in the platform's separator (src\infra\x.ts on Windows), and EXCLUDE,
+// the grouping and the import lines all read '/', so a path is normalised once, here.
+export const repoPath = (repoRoot: string, full: string, paths: typeof path = path): string => paths.relative(repoRoot, full).replaceAll('\\', '/');
+
 const walk = (dir: string, repoRoot: string, acc: string[]): void => {
   let entries: ReadonlyArray<string>;
   try {
@@ -69,12 +73,12 @@ const walk = (dir: string, repoRoot: string, acc: string[]): void => {
     return; // dir does not exist; harmless
   }
   for (const entry of entries) {
-    const full = join(dir, entry);
+    const full = path.join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) {
       walk(full, repoRoot, acc);
     } else if (st.isFile() && entry.endsWith('.ts')) {
-      const rel = relative(repoRoot, full);
+      const rel = repoPath(repoRoot, full);
       if (!EXCLUDE(rel)) acc.push(rel);
     }
   }
@@ -82,7 +86,7 @@ const walk = (dir: string, repoRoot: string, acc: string[]): void => {
 
 const collectFiles = (repoRoot: string): ReadonlyArray<string> => {
   const acc: string[] = [];
-  for (const scan of SCAN_DIRS) walk(join(repoRoot, scan), repoRoot, acc);
+  for (const scan of SCAN_DIRS) walk(path.join(repoRoot, scan), repoRoot, acc);
   return acc.sort();
 };
 
@@ -102,7 +106,7 @@ const HEADER = `/*
  * See skills/atelier/references/workflow.md.
  */`;
 
-const buildContent = (files: ReadonlyArray<string>, repoRoot: string, outPath: string): string => {
+export const buildContent = (files: ReadonlyArray<string>, repoRoot: string, outPath: string, paths: typeof path = path): string => {
   const grouped = new Map<string, string[]>();
   for (const f of files) {
     const top = SCAN_DIRS.find((d) => f.startsWith(`${d}/`)) ?? 'other';
@@ -112,7 +116,7 @@ const buildContent = (files: ReadonlyArray<string>, repoRoot: string, outPath: s
   }
 
   // Imports are written relative to the output file's directory.
-  const outDir = join(repoRoot, outPath, '..');
+  const outDir = paths.join(repoRoot, outPath, '..');
 
   const lines: string[] = [HEADER];
   for (const dir of SCAN_DIRS) {
@@ -120,7 +124,8 @@ const buildContent = (files: ReadonlyArray<string>, repoRoot: string, outPath: s
     if (!list || list.length === 0) continue;
     lines.push('', `// --- ${dir}/ ---`);
     for (const f of list) {
-      const fromOut = relative(outDir, join(repoRoot, f));
+      // An import specifier is '/' on every platform; path.relative answers '..\src\..' on Windows.
+      const fromOut = paths.relative(outDir, paths.join(repoRoot, f)).replaceAll('\\', '/');
       const importPath = fromOut.startsWith('.') ? fromOut : `./${fromOut}`;
       lines.push(`import '${importPath}';`);
     }
@@ -128,6 +133,9 @@ const buildContent = (files: ReadonlyArray<string>, repoRoot: string, outPath: s
   lines.push(''); // trailing newline
   return lines.join('\n');
 };
+
+// A checkout with CRLF line ends (core.autocrlf on Windows) holds the same preload.
+export const inSync = (existing: string, generated: string): boolean => existing.replaceAll('\r\n', '\n').trim() === generated.trim();
 
 const main = async (): Promise<number> => {
   const args = parseArgs(process.argv.slice(2));
@@ -139,7 +147,7 @@ const main = async (): Promise<number> => {
     const existing = await Bun.file(args.out)
       .text()
       .catch(() => '');
-    if (existing.trim() === content.trim()) {
+    if (inSync(existing, content)) {
       console.log(`coverage-preload: in sync (${files.length} files)`);
       return 0;
     }
@@ -155,4 +163,4 @@ const main = async (): Promise<number> => {
   return 0;
 };
 
-process.exit(await main());
+if (import.meta.main) process.exit(await main());
