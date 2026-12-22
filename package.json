@@ -65,8 +65,8 @@
     "typescript-eslint": "^8.33.1"
   },
   "dependencies": {
-    "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.0.0-20261218.tgz",
-    "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.0.0-20261202.tgz",
+    "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.0.0-20261222.tgz",
+    "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.0.0-20261222.tgz",
     "winston": "^3.19.0"
   },
   "overrides": {
