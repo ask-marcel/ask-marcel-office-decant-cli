@@ -645,7 +645,7 @@ describe('a zip in a thread that the library read in part', () => {
 // The library line where the quoted part of a body starts, and the marker the note gives in its place.
 describe('the quoted part of each message, below its own text', () => {
   const LIBRARY_LINE = '<!-- ask-marcel:quoted-part -->';
-  const MARKER = '<!-- decant:quoted-part -->';
+  const MARKER = '<!-- ask-marcel-office-sync:quoted-part -->';
   const CHAIN = ['**From:** Dana Farrow <dana@example.com>', '**Sent:** 11 May 2026 17:02', '', 'Please find the budget.'].join('\n');
   const FORWARD = ['See below.', '', LIBRARY_LINE, '', CHAIN].join('\n');
 
