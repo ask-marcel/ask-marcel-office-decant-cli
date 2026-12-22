@@ -51,10 +51,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 - Each file converts in a child process with a time limit, so one file cannot stop a run.
 - A file or a chat that you have no access to is left in place and named, not counted as failed.
+- An archive on an invitation is left out and named in the report: it gives no text of its own.
 
 ### Security
 
 - `mammoth` 1.12.3 (GHSA-fp33-4hh4-xjj5, high): a `.docx` made to be slow could hold up a run.
+- A file on an invitation converts under the same time limit as each other file.
 
 ## 0.1.1 (2026-11-12)
 
