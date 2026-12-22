@@ -13,6 +13,10 @@ is `src/{domain,use-cases,infra,presenter,composition}` and dependencies point i
 You do not have to like it, but a change that ignores it will not pass the gates, and the gates are
 the same for everyone.
 
+Clone with symbolic links on, because the skills in `.claude/skills/` are links. On Windows, turn on
+developer mode and clone with `git clone -c core.symlinks=true <url>`. In a clone that you have, run
+`git config core.symlinks true`, then `git checkout -- .claude/skills`.
+
 ## The gates
 
 ```bash
