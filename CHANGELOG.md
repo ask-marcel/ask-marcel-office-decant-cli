@@ -28,6 +28,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The notes name the ids of their item** and of the source it is in. The first run after the upgrade
   writes the notes of the calendar, To Do and Planner again, with no row in the change file.
 - On Windows, a sync refuses an export folder with a path longer than 108 characters.
+- **The log on stderr hides more**: the fields `name` and `folder` show `[REDACTED]`, and the warning
+  for a file that did not convert gives the kind of the failure and not its message. The report and
+  the problem file keep the whole reason.
 
 ### Added
 
