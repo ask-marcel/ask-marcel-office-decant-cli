@@ -38,6 +38,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - `--sites all`, `--loop all`, `--teams all`, `--groups all`, `--todo-lists all`, `--notebooks all`,
   `--plans all`, `--lists all` and `--onedrive`. Source flags can be combined in one command.
 - `update --max-age <minutes>`, `--since-days <n>` and `--convert-timeout <seconds>`.
+- `update --only <kinds>` and `update --skip <kinds>`: an update of some kinds of source. It does not
+  move the time that `--max-age` reads.
 - `Calendar/_agenda.jsonl`: each occurrence from 7 days back to 14 days forward.
 
 ### Changed
