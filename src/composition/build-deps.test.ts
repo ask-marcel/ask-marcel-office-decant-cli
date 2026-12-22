@@ -442,6 +442,44 @@ describe('keeping how far back the runs reach', () => {
     ]);
   });
 
+  // Each kind is wired by hand, and two kinds that changed places would build and time each other.
+  it('each of the other kinds of source is timed under its own kind too', async () => {
+    const prompt = createPromptFake();
+    const deps = buildDeps(configFor({}), {
+      files: createFilesFake({ directories: { kb: [] } }),
+      prompt,
+      logger: createLoggerFake(),
+      reader: createDriveReaderFake({
+        sites: [{ id: 'contoso,1,2', name: 'Espace Contoso', webUrl: 'https://contoso.sharepoint.com/sites/espace' }],
+        drives: [{ id: 'drive-1', name: 'Documents' }],
+      }),
+      mail: createMailReaderFake(),
+      group: createGroupReaderFake({ groups: [{ id: 'g1', name: 'Finance', mail: 'finance@example.com' }] }),
+      todo: createTodoReaderFake({ lists: [{ id: 'list-1', name: 'Tasks' }] }),
+      team: createTeamReaderFake({ teams: [{ id: 't1', name: 'Leadership' }], channels: { t1: [{ id: 'c1', name: 'General' }] } }),
+      people: createPeopleReaderFake(),
+      calendar: createCalendarReaderFake(),
+      chat: createChatReaderFake(),
+      notebook: createNotebookReaderFake({ notebooks: [{ id: 'nb1', name: 'Handbook', webUrl: '', site: undefined }] }),
+      list: createListReaderFake({ lists: { 'contoso,1,2': [{ id: 'l1', name: 'Risks', description: '', webUrl: '', template: 'genericList', hidden: false }] } }),
+      plan: createPlanReaderFake({ plans: [{ id: 'plan-1', title: 'Offsite', groupId: 'g1' }] }),
+      clock: createClockFake(),
+    });
+
+    await deps.runSync({ ...RUN, since: 'all', every: ['site', 'team', 'group', 'todo', 'notebook', 'lists', 'plan'] });
+
+    const kinds = prompt.shown.filter((text) => text.startsWith('seconds: ')).map((line) => line.split(' ').slice(2).join(' '));
+    expect(kinds.toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'group Finance (group inbox)',
+      'lists Espace Contoso (lists)',
+      'notebook Handbook',
+      'plan Offsite',
+      'site Espace Contoso',
+      'team Leadership',
+      'todo Tasks',
+    ]);
+  });
+
   it('the answer a first run is given is kept beside the knowledge base, and the next run reads it without asking', async () => {
     const files = createFilesFake({ directories: { kb: [] } });
 
