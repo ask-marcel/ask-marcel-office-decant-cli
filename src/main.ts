@@ -10,6 +10,7 @@ import { readKeptConfig } from './composition/kept-zone.ts';
 import type { Config } from './composition/config.ts';
 import { asksAPerson, lockCommand, parseOptions, USAGE } from './composition/options.ts';
 import type { Options } from './composition/options.ts';
+import { MB, runInputOf } from './composition/run-input.ts';
 import { LOCK_FILE } from './domain/store-lock.ts';
 import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
@@ -17,8 +18,6 @@ import { createBunFiles } from './infra/files-bun.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { printLine } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
-
-const MB = 1024 * 1024;
 
 const run = async (): Promise<number> => {
   const options = parseOptions(process.argv.slice(2));
@@ -93,36 +92,7 @@ const work = async (options: { readonly value: Options }, config: Config, prunin
     printLine(got.ok ? got.value.path : `failed at ${got.error.step}: ${got.error.message}`);
     return exitCodeOfGet(got);
   }
-  const command = options.value.command === 'update' ? 'update' : 'sync';
-  const summaries = await deps.runSync({
-    command,
-    siteId: options.value.siteId,
-    siteUrl: options.value.siteUrl,
-    groupId: options.value.groupId,
-    todoListId: options.value.todoListId,
-    teamId: options.value.teamId,
-    notebookId: options.value.notebookId,
-    listsSite: options.value.listsSite,
-    planId: options.value.planId,
-    driveIds: options.value.driveIds,
-    maxBytes: options.value.maxSizeMb * MB,
-    concurrency: options.value.concurrency,
-    dryRun: options.value.dryRun,
-    mailbox: options.value.mailbox,
-    people: options.value.people,
-    calendar: options.value.calendar,
-    onedrive: options.value.onedrive,
-    chats: options.value.chats,
-    chat: options.value.chat,
-    every: options.value.every,
-    since: options.value.since,
-    sinceDays: options.value.sinceDays,
-    scope: options.value.scope,
-    maxAgeMinutes: options.value.maxAgeMinutes,
-    keepRunsDays: options.value.keepRunsDays,
-    refresh: options.value.refresh,
-    prune: pruning.request,
-  });
+  const summaries = await deps.runSync(runInputOf(options.value, pruning.request));
   if (!summaries.ok) printLine(`failed at ${summaries.error.step}: ${summaries.error.message}`);
   return exitCodeOf(summaries);
 };

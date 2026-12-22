@@ -163,7 +163,9 @@ decant update --skip people
 `--only` syncs only these kinds, and `--skip` leaves these kinds out. The kinds are `site` (also a
 Loop workspace and a OneDrive), `mailbox`, `group`, `todo`, `team`, `people`, `calendar`, `notebook`,
 `lists`, `plan` and `chats`. A kind that the knowledge base does not hold is passed over with no
-message. Such an update is not a full update: it writes only `last_run`, as a named run does.
+message. Such an update is not a full update: it writes only `last_run`, as a named run does, and
+never moves `at`. With `--max-age` it does nothing when the last **full** update is recent. It runs
+each time when the last full update is older, also when the last update of the same kinds is recent.
 
 ### What changed in each run
 
