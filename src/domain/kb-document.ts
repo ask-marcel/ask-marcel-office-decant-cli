@@ -52,9 +52,9 @@ export const kbDocument = (stamp: DocumentStamp, body: string): string => withFr
 
 export const NO_TEXT_NOTE = '_No text could be read from this file. Open the file beside this note._';
 
-// decant tries no reading of a picture, so a note that said no text could be read from it said
+// ask-marcel-office-sync tries no reading of a picture, so a note that said no text could be read from it said
 // something that did not occur.
-export const PICTURE_NOTE = '_decant does not read the text of a picture. Open the file beside this note._';
+export const PICTURE_NOTE = '_ask-marcel-office-sync does not read the text of a picture. Open the file beside this note._';
 
 export const SCANNED_PDF_NOTE = '_This PDF carries no text layer. Open the PDF beside this note with a reader that can see the page._';
 
