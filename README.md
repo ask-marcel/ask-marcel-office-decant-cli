@@ -24,32 +24,35 @@ its messages beside it).
 Graph access goes through [`@ask-marcel/office-read`](https://github.com/ask-marcel/ask-marcel-office-cli/tree/main/read)
 1.0.0 (the library of `ask-marcel-office-cli` 3.0), used as a library, which owns paging and
 document conversion. The PDF of a deck attached to a mail or a group post comes from
-`@ask-marcel/office-write` 1.0.0. These packages are not on npm yet, so the repo holds their tarballs in
-`vendor/` (the build of 2 December 2026). The sign-in is in `@ask-marcel/office-auth`. See
+`@ask-marcel/office-write` 1.0.0. This project has not published these packages on npm, so the repo
+holds their tarballs in `vendor/`: the read library is the build of 2026-12-18 and the write library the
+build of 2026-12-02. The sign-in is in `@ask-marcel/office-auth`. See
 [docs/marcel-library-map.md](docs/marcel-library-map.md).
 
 ## Requirements
 
 - [Bun](https://bun.sh) 1.2 or newer
-- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` (package `@ask-marcel/office-auth`, also in `ask-marcel-office-cli` 3.0). Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, a `decant` run that asks you questions (the picker) can open a browser where you sign in again. `decant update`, `decant get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
+- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` of [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli). Install it from a clone of that repo: its [CONTRIBUTING.md](https://github.com/ask-marcel/ask-marcel-office-cli/blob/main/CONTRIBUTING.md) gives the build. Do not install `@ask-marcel/office-auth` from npm: the package there is a placeholder that is not from this project. Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, a `decant` run that asks you questions (the picker) can open a browser where you sign in again. `decant update`, `decant get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
 
 ## Install
 
-The package on npm is `ask-marcel-decant`. The command that it installs is `decant`.
+Get decant in one of two ways:
+
+- **With the auto-chef skill.** The program of [ask-marcel](https://github.com/ask-marcel/ask-marcel) holds decant and the sign-in. There is nothing else to install.
+- **From a clone of this repo:**
 
 ```bash
-bun add --global ask-marcel-decant
-decant --help
+git clone https://github.com/ask-marcel/ask-marcel-office-decant-cli.git
+cd ask-marcel-office-decant-cli
+bun install
+bun run sync --help
 ```
 
-Or run it without installing anything:
+In a clone, `bun run sync` replaces `decant` in the commands below. `bun test` runs the suite.
 
-```bash
-bunx ask-marcel-decant
-```
-
-To change the code, clone the repo and run `bun install`. In a clone, `bun run sync` replaces
-`decant` in the commands below. `bun test` runs the suite.
+The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
+do not use it. `package.json` is marked `private`, so nobody can publish a new one while the libraries in
+`vendor/` are not in a registry.
 
 ## Run
 
