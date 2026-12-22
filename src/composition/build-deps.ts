@@ -81,6 +81,7 @@ import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { createSyncMailbox } from '../use-cases/sync-mailbox.ts';
 import { createWriteGlobalReport } from '../use-cases/write-global-report.ts';
+import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
 import { parseSiteCache, serializeSiteCache } from '../domain/site-cache.ts';
@@ -378,24 +379,25 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
   const writeGlobalReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
   const run = createRunSync({
     reader,
     prompt,
     view: pickerView,
     logger,
-    syncSite,
+    syncSite: seconds.timed('site', syncSite),
     listSyncedSources,
     savedDrives,
-    syncMailbox,
-    syncGroup,
-    syncTodo,
-    syncTeam,
-    syncPeople,
-    syncCalendar,
-    syncChats,
-    syncNotebook,
-    syncLists,
-    syncPlan,
+    syncMailbox: seconds.timed('mailbox', syncMailbox),
+    syncGroup: seconds.timed('group', syncGroup),
+    syncTodo: seconds.timed('todo', syncTodo),
+    syncTeam: seconds.timed('team', syncTeam),
+    syncPeople: seconds.timed('people', syncPeople),
+    syncCalendar: seconds.timed('calendar', syncCalendar),
+    syncChats: seconds.timed('chats', syncChats),
+    syncNotebook: seconds.timed('notebook', syncNotebook),
+    syncLists: seconds.timed('lists', syncLists),
+    syncPlan: seconds.timed('plan', syncPlan),
     plans: plan,
     savedPlan: createSavedPlan(files, config.kbRoot),
     notebooks: notebook,
@@ -416,7 +418,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const runAll: RunSync = async (input) => {
     if (!input.dryRun) await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!input.dryRun) await ledger.retry();
-    return run(input);
+    const ran = await run(input);
+    seconds.show();
+    return ran;
   };
   const openChangeLog = createOpenChangeLog({ appendText: appendTextAt, files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.

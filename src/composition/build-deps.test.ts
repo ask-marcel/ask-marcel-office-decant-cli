@@ -428,6 +428,20 @@ describe('keeping how far back the runs reach', () => {
       clock: createClockFake(),
     });
 
+  it('a run says how long each source took, under the kind of the source', async () => {
+    const prompt = createPromptFake();
+
+    await wired(createFilesFake({ directories: { kb: [] } }), prompt).runSync({ ...RUN, mailbox: true, calendar: true, people: true, chats: true });
+
+    const lines = prompt.shown.filter((text) => text.startsWith('seconds: '));
+    expect(lines.map((line) => line.replace(/^seconds: [\d.]+/, 'seconds: N'))).toEqual([
+      'seconds: N mailbox Mailbox',
+      'seconds: N calendar Calendar',
+      'seconds: N people People',
+      'seconds: N chats Chats',
+    ]);
+  });
+
   it('the answer a first run is given is kept beside the knowledge base, and the next run reads it without asking', async () => {
     const files = createFilesFake({ directories: { kb: [] } });
 

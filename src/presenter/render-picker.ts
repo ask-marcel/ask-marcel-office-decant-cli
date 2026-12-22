@@ -90,6 +90,11 @@ export const renderSinceRefused = (answer: string): string => `Not a reach: ${an
 export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): string =>
   `The last update started ${minutesAgo} min ago, within --max-age ${maxAgeMinutes}: nothing to do.`;
 
+// How long one source took: a program finds the line by its start, and the name is last because it can
+// hold spaces.
+export const renderSourceSeconds = (seconds: number, kind: string, name: string | undefined): string =>
+  ['seconds:', seconds.toFixed(1), kind, ...(name === undefined ? [] : [name])].join(' ');
+
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
 export const renderChangeFile = (path: string): string => `changes: ${path}`;
 
