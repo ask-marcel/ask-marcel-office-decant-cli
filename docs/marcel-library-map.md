@@ -1,7 +1,7 @@
 # Using `@ask-marcel/office-read` as a library
 
 `@ask-marcel/office-read` 1.0.0 is the library of `ask-marcel-office-cli` 3.0. The tarball in
-`vendor/` is the build of 22 December 2026. The call shape below is for 1.0.0. The notes under it
+`vendor/` is the build of 22 December 2026, from the tag `v3.0.0`. The call shape below is for 1.0.0. The notes under it
 were verified against the v2.3.0 sources, and the Graph calls of 1.0.0 are the same. This is what
 the `MarcelPort` adapter in `src/infra/` must handle; the CLI binary is not used anywhere in this
 repo.
@@ -12,7 +12,7 @@ repo.
 import { commands, createReadClient } from '@ask-marcel/office-read';
 
 // The token comes from the `ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of
-// `@ask-marcel/office-auth` (`ask-marcel-office-auth login`).
+// the program `ask-marcel-office-auth` of `ask-marcel-office-cli` (`ask-marcel-office-auth login`).
 const graph = createReadClient();
 const command = commands['get-drive-delta'];
 const result = await command.execute(graph, { driveId, itemId, top: '1000' });
@@ -97,7 +97,8 @@ the dependency, so the adapter adds no deadline of its own; it only adds the ret
 ## Authentication
 
 `createReadClient()` does no IO. On the first Graph call, it gets the token from the
-`ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of `@ask-marcel/office-auth`. The
+`ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of the program
+`ask-marcel-office-auth`, which the package `ask-marcel-office-cli` installs. The
 library finds the helper through `ASKMARCEL_TOKEN_COMMAND`, then `~/.ask-marcel/token-helper.json`,
 then `ask-marcel-office-auth` on `PATH`. Thus `decant` needs no dependency on the auth package.
 

@@ -25,7 +25,8 @@ Graph access goes through [`@ask-marcel/office-read`](https://github.com/ask-mar
 1.0.0 (the library of `ask-marcel-office-cli` 3.0), used as a library, which owns paging and
 document conversion. The PDF of a deck attached to a mail or a group post comes from
 `@ask-marcel/office-write` 1.0.0. This project has not published these packages on npm, so the repo
-holds their tarballs in `vendor/`, both the build of 2026-12-22. The sign-in is in `@ask-marcel/office-auth`. See
+holds their tarballs in `vendor/`, both the build of 2026-12-22 from
+the tag `v3.0.0`. The sign-in is the program `ask-marcel-office-auth` of `ask-marcel-office-cli`. See
 [docs/marcel-library-map.md](docs/marcel-library-map.md).
 
 ## Requirements

@@ -52,6 +52,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - Each file converts in a child process with a time limit, so one file cannot stop a run.
 - A file or a chat that you have no access to is left in place and named, not counted as failed.
 - An archive on an invitation is left out and named in the report: it gives no text of its own.
+- The Microsoft 365 libraries are those of `ask-marcel-office-cli` 3.0.0. With no sign-in program on the
+  computer, the message says to install that package.
 
 ### Security
 
