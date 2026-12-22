@@ -285,7 +285,7 @@ const TABLE_MARKDOWN = ['| Port | ETA |', '| --- | --- |'].join('\n');
 describe('reading Teams chats with the markdown conversion of the library', () => {
   it('a quoted reply, bold words and a table arrive as markdown, from one conversion of one HTML file for the whole read', async () => {
     const { convert, converted } = converterOf([
-      ok({ contentType: 'text/markdown', text: ['decantmessage0boundary', '', QUOTE_MARKDOWN, '', 'decantmessage1boundary', '', TABLE_MARKDOWN].join('\n') }),
+      ok({ contentType: 'text/markdown', text: ['syncmessage0boundary', '', QUOTE_MARKDOWN, '', 'syncmessage1boundary', '', TABLE_MARKDOWN].join('\n') }),
     ]);
     const reader = readerOf(
       [
@@ -304,7 +304,7 @@ describe('reading Teams chats with the markdown conversion of the library', () =
       ['2', 'typed *as it is*'],
       ['3', TABLE_MARKDOWN],
     ]);
-    expect(converted).toEqual([{ name: 'chat.html', html: ['<p>decantmessage0boundary</p>', QUOTE, '<p>decantmessage1boundary</p>', TABLE, ''].join('\n') }]);
+    expect(converted).toEqual([{ name: 'chat.html', html: ['<p>syncmessage0boundary</p>', QUOTE, '<p>syncmessage1boundary</p>', TABLE, ''].join('\n') }]);
   });
 
   it('a conversion that fails, answers no text, or answers a document with a boundary missing leaves each message with its plain words, and the read succeeds', async () => {
@@ -315,7 +315,7 @@ describe('reading Teams chats with the markdown conversion of the library', () =
     const answers: ReadonlyArray<Result<unknown, GraphErrorShape>> = [
       err({ type: 'api_error', message: 'the conversion took longer than 120 seconds' }),
       ok({ contentType: 'text/markdown' }),
-      ok({ text: 'decantmessage0boundary\n\nonly one section' }),
+      ok({ text: 'syncmessage0boundary\n\nonly one section' }),
     ];
 
     for (const answer of answers) {
@@ -344,7 +344,7 @@ describe('reading Teams chats with the markdown conversion of the library', () =
   it('a message keeps its pictures and its files with the conversion, and its picture marker stands in the markdown', async () => {
     const pasted = '<img itemtype="http://schema.skype.com/AMSImage" src="https://eu-api.asm.skype.com/v1/objects/0-weu-d1-aaa/views/imgo">';
     const file = { name: 'Budget.xlsx', shareUrl: 'https://contoso-my.sharepoint.com/:x:/g/personal/jane_contoso_com/EaBcD' };
-    const { convert, converted } = converterOf([ok({ text: ['decantmessage0boundary', '', String.raw`**Look** \[\[picture 1\]\]`].join('\n') })]);
+    const { convert, converted } = converterOf([ok({ text: ['syncmessage0boundary', '', String.raw`**Look** \[\[picture 1\]\]`].join('\n') })]);
     const reader = readerOf([{ ...substrateMessage('1', `<p><b>Look</b> ${pasted}</p>`), files: [file] }], convert);
 
     const messages = await reader.messages('19:aaa@thread.v2');
@@ -360,6 +360,6 @@ describe('reading Teams chats with the markdown conversion of the library', () =
         webUrl: 'https://teams.microsoft.com/l/message/19%3Aabc%40thread.v2/1',
       },
     ]);
-    expect(converted[0]?.html).toBe(['<p>decantmessage0boundary</p>', '<p><b>Look</b> [[picture 1]]</p>', ''].join('\n'));
+    expect(converted[0]?.html).toBe(['<p>syncmessage0boundary</p>', '<p><b>Look</b> [[picture 1]]</p>', ''].join('\n'));
   });
 });

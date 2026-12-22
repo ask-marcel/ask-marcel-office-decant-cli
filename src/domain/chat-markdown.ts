@@ -9,10 +9,10 @@ export type ConversionPart = { readonly html: string; readonly at: ReadonlyArray
 
 // What stands before each message in the document, alone in a paragraph. Letters and digits only, so
 // the converter hands it back as it was written.
-const boundary = (at: number): string => `decantmessage${at}boundary`;
+const boundary = (at: number): string => `syncmessage${at}boundary`;
 
 // A line of the markdown that is a boundary and nothing else.
-const BOUNDARY_LINE = /^decantmessage(\d+)boundary[ \t]*$/m;
+const BOUNDARY_LINE = /^syncmessage(\d+)boundary[ \t]*$/m;
 
 const HEADING_START = /<h[1-6]\b[^<>]*>/gi;
 const HEADING_END = /<\/h[1-6]>/gi;
