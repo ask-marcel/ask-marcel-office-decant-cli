@@ -8,18 +8,18 @@ commit.
 The file has the same folder as the change file of the run. The rule of the folder name and the
 retention are in [change-file.md](change-file.md).
 
-## When decant writes the file
+## When ask-marcel-office-sync writes the file
 
-- decant writes the file at the end of a run that left one problem or more. The run can be
-  `update`, a named run (for example `decant --mailbox`), or a sync from the picker.
+- ask-marcel-office-sync writes the file at the end of a run that left one problem or more. The run can be
+  `update`, a named run (for example `ask-marcel-office-sync --mailbox`), or a sync from the picker.
 - A run that stopped with an error also writes the file. The file then has the problems of the
   sources that ran before the run stopped.
 - A killed run writes no file.
 - A run with no problem writes no file.
 - A dry run writes no file.
-- `decant prune` and `decant get` write no problem file.
+- `ask-marcel-office-sync prune` and `ask-marcel-office-sync get` write no problem file.
 
-At the end of the run, decant prints one line on stdout when it wrote the file. This line comes
+At the end of the run, ask-marcel-office-sync prints one line on stdout when it wrote the file. This line comes
 after the `changes:` line:
 
 ```text
@@ -33,7 +33,7 @@ persons, and its form can change. The file is for programs, and this document is
 
 ## Retention
 
-The file is in `kb/_runs/<stamp>/`. Thus decant deletes it with the folder after `--keep-runs`
+The file is in `kb/_runs/<stamp>/`. Thus ask-marcel-office-sync deletes it with the folder after `--keep-runs`
 days (default 7). Refer to [change-file.md](change-file.md).
 
 ## The row
@@ -67,9 +67,9 @@ Example (one line, made-up values):
 
 | Value | Meaning |
 |---|---|
-| `failed` | decant could not get the item. The next run tries again. |
-| `given-up` | The item failed 3 times, and this run was the third time. decant does not try again until the item changes at the source. A later run does not give the row again. |
-| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, decant does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. |
+| `failed` | ask-marcel-office-sync could not get the item. The next run tries again. |
+| `given-up` | The item failed 3 times, and this run was the third time. ask-marcel-office-sync does not try again until the item changes at the source. A later run does not give the row again. |
+| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, ask-marcel-office-sync does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. |
 
 A run gives a `failed` row for each run that fails on the item. Thus the same item can be in the
 files of 3 runs.
@@ -82,7 +82,7 @@ it.
 - `accessDenied` for each `no-access` row.
 - For the other rows, the first word of the cause, when the cause starts with one word and `: `.
   Examples: `transient` (a temporary error, such as a timeout), `permanent` (Microsoft 365 refused
-  the request), `throttled`, `write-failed` (decant could not write to the disk).
+  the request), `throttled`, `write-failed` (ask-marcel-office-sync could not write to the disk).
 - `unknown` when the cause does not start with one word.
 
 ## Which sources fill which fields
