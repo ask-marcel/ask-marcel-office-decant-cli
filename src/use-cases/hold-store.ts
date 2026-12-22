@@ -27,7 +27,7 @@ const liveHolder = async (deps: HoldStoreDeps): Promise<LockRecord | undefined> 
 
 const create = async (deps: HoldStoreDeps, record: LockRecord): Promise<Result<boolean, StoreRefused>> => {
   const made = await deps.lock.create(lockText(record));
-  if (!made.ok) return err({ kind: 'lock-failed', message: `decant cannot make ${deps.kbRoot}/${LOCK_FILE}: ${made.error.message}` });
+  if (!made.ok) return err({ kind: 'lock-failed', message: `ask-marcel-office-sync cannot make ${deps.kbRoot}/${LOCK_FILE}: ${made.error.message}` });
   return ok(made.value === 'created');
 };
 

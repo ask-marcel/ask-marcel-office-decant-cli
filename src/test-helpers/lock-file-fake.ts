@@ -24,7 +24,7 @@ export const createLockFileFake = (seed: LockFileFakeSeed = {}): LockFileFake =>
       fake.text = text;
       return ok('created');
     },
-    read: async () => (fake.text === undefined ? err({ kind: 'not-found', path: 'kb/.decant.lock', message: 'no lock' }) : ok(fake.text)),
+    read: async () => (fake.text === undefined ? err({ kind: 'not-found', path: 'kb/.sync.lock', message: 'no lock' }) : ok(fake.text)),
     remove: async () => {
       fake.removals.push(fake.removals.length + 1);
       fake.text = undefined;

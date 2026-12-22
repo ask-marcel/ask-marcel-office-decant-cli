@@ -25,7 +25,7 @@ const runWith = async (seed: LockFileFakeSeed, alive: ReadonlyArray<number> = [O
   return { lock, worked, outcome };
 };
 
-describe('one decant process on one knowledge base', () => {
+describe('one ask-marcel-office-sync process on one knowledge base', () => {
   it('a run takes the lock with its process, start time and command, does its work, and the lock goes at the end', async () => {
     const { lock, worked, outcome } = await runWith({});
 
@@ -34,14 +34,15 @@ describe('one decant process on one knowledge base', () => {
     expect(lock.text).toBeUndefined();
   });
 
-  it('a second decant on a locked store stops at once, does no work, and names the process that holds it and its start time', async () => {
+  it('a second ask-marcel-office-sync on a locked store stops at once, does no work, and names the process that holds it and its start time', async () => {
     const { lock, worked, outcome } = await runWith({ text: lockOf(OTHER_PID) });
 
     expect(worked).toHaveLength(0);
     expect(outcome).toEqual(
       err({
         kind: 'held',
-        message: 'C:/kb is in use by decant process 1234 (update, started 2026-12-02T08:59:00.000Z). Wait for it to end. If that process is gone, delete C:/kb/.decant.lock.',
+        message:
+          'C:/kb is in use by ask-marcel-office-sync process 1234 (update, started 2026-12-02T08:59:00.000Z). Wait for it to end. If that process is gone, delete C:/kb/.sync.lock.',
       })
     );
     expect(lock.text).toBe(lockOf(OTHER_PID));
@@ -80,14 +81,14 @@ describe('one decant process on one knowledge base', () => {
     const { worked, outcome } = await runWith({ text: lockOf(OTHER_PID), takenBy: lockOf(5555, 'sync') }, [OWN_PID, 5555]);
 
     expect(worked).toHaveLength(0);
-    expect(outcome.ok === false && outcome.error.message).toContain('decant process 5555 (sync,');
+    expect(outcome.ok === false && outcome.error.message).toContain('ask-marcel-office-sync process 5555 (sync,');
   });
 
   it('a lock file that another process makes again during the takeover, and that does not read yet, stops this run', async () => {
     const { worked, outcome } = await runWith({ text: lockOf(OTHER_PID), takenBy: '{"pid":' }, [OWN_PID]);
 
     expect(worked).toHaveLength(0);
-    expect(outcome).toEqual(err({ kind: 'held', message: 'another process made C:/kb/.decant.lock at the same moment' }));
+    expect(outcome).toEqual(err({ kind: 'held', message: 'another process made C:/kb/.sync.lock at the same moment' }));
   });
 
   it('the lock goes after a run that stopped with an error too', async () => {
@@ -122,9 +123,9 @@ describe('one decant process on one knowledge base', () => {
   });
 
   it('a lock file that cannot be made stops the run with its cause, and no work is done', async () => {
-    const { worked, outcome } = await runWith({ failCreate: { kind: 'write-failed', path: 'C:/kb/.decant.lock', message: 'EACCES: permission denied' } });
+    const { worked, outcome } = await runWith({ failCreate: { kind: 'write-failed', path: 'C:/kb/.sync.lock', message: 'EACCES: permission denied' } });
 
     expect(worked).toHaveLength(0);
-    expect(outcome).toEqual(err({ kind: 'lock-failed', message: 'decant cannot make C:/kb/.decant.lock: EACCES: permission denied' }));
+    expect(outcome).toEqual(err({ kind: 'lock-failed', message: 'ask-marcel-office-sync cannot make C:/kb/.sync.lock: EACCES: permission denied' }));
   });
 });
