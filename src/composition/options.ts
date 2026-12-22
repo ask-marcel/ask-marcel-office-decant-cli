@@ -47,6 +47,8 @@ export type Options = {
   // beside real work and has to win there: printing the usage and doing nothing is the safe reading
   // of `decant --mailbox --help`, where the alternative is a sync nobody meant to start.
   readonly help: boolean;
+  // Asked for its version, as a person does who reports a problem: printed, and nothing else is done.
+  readonly version?: boolean;
   readonly since?: string;
   // How many days back from today the run reaches, kept as a count so the window moves each day.
   readonly sinceDays?: number;
@@ -290,6 +292,7 @@ const FLAGS: ReadonlyMap<string, Partial<Options>> = new Map<string, Partial<Opt
   ['-y', { assumeYes: true }],
   ['--help', { help: true }],
   ['-h', { help: true }],
+  ['--version', { version: true }],
 ]);
 
 const withFlag = (options: Options, flag: string): Result<Options, OptionsError> => {
@@ -478,5 +481,6 @@ export const USAGE = [
   '  --timezone <zone>   IANA zone the knowledge base counts its days in, and keep it for every later run',
   "                      (default the zone an earlier run kept, else this machine's)",
   '  --yes, -y           take the saved choices instead of asking',
+  '  --version           print the version and do nothing else',
   '  --help, -h          print this and do nothing else',
 ].join('\n');

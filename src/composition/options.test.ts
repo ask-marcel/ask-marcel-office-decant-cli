@@ -3,6 +3,22 @@ import { asksAPerson, parseOptions, USAGE } from './options.ts';
 
 const parse = (line: string): ReturnType<typeof parseOptions> => parseOptions(line.length === 0 ? [] : line.split(' '));
 
+describe('answering a request for the version', () => {
+  it('asking for the version is answered rather than refused', () => {
+    expect(parse('--version')).toMatchObject({ ok: true, value: { version: true } });
+  });
+
+  it('a run that asked for no version does its work', () => {
+    const parsed = parse('--mailbox');
+
+    expect(parsed.ok && parsed.value.version).toBeUndefined();
+  });
+
+  it('the usage names it', () => {
+    expect(USAGE).toContain('\n  --version           print the version and do nothing else\n');
+  });
+});
+
 describe('answering a request for help', () => {
   // A released CLI answers `--help`. It reached the unknown-option branch, which prints the usage
   // and exits 2, so anything checking the exit code read a working install as a failure.
