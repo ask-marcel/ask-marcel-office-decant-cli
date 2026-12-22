@@ -31,7 +31,7 @@ describe('answering a request for help', () => {
   });
 
   // Asked beside real work, help still wins. Printing it and doing nothing is the safe reading of
-  // `decant --mailbox --help`; the alternative is a sync nobody meant to start.
+  // `ask-marcel-office-sync --mailbox --help`; the alternative is a sync nobody meant to start.
   it('help asked beside other options still wins', () => {
     expect(parse('--mailbox --help')).toMatchObject({ ok: true, value: { help: true, mailbox: true } });
   });
@@ -250,7 +250,7 @@ describe('reading what the operator asked for', () => {
     expect(refused.ok === false && refused.error.message).toContain('Asia/Shanghai');
   });
 
-  // decant reads no picture. A script that still gives one of these options is stopped, so its owner
+  // ask-marcel-office-sync reads no picture. A script that still gives one of these options is stopped, so its owner
   // sees the change.
   it('the options that read the text of pictures are unknown options now', () => {
     expect(parse('--ocr')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'unknown option: --ocr' } });
@@ -387,7 +387,7 @@ describe('asking for one thing', () => {
     expect(parse('get AAMkAGI= --help')).toMatchObject({ ok: true, value: { help: true } });
   });
 
-  // Before, `decant update get <address>` ran a get: the last command word replaced the first.
+  // Before, `ask-marcel-office-sync update get <address>` ran a get: the last command word replaced the first.
   it('a second command is refused rather than the last one winning', () => {
     expect(parse('update get AAMkAGI=')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'give only one command, not update and get' } });
     expect(parse('get update')).toEqual({ ok: false, error: { kind: 'bad-option', message: 'give only one command, not get and update' } });

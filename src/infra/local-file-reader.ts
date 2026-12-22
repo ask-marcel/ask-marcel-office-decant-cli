@@ -14,11 +14,11 @@ const readString = (value: unknown, key: string): string | undefined => {
   return typeof found === 'string' ? found : undefined;
 };
 
-// A PDF render uploads the file to OneDrive. decant does not send a file of the disk there, so a kind
+// A PDF render uploads the file to OneDrive. ask-marcel-office-sync does not send a file of the disk there, so a kind
 // that needs the render gives its text alone (a deck), or fails with this reason.
 const NO_RENDER: DriveReaderError = {
   kind: 'unrenderable',
-  message: 'a PDF render needs an upload to OneDrive, and decant does not send a file of the disk there',
+  message: 'a PDF render needs an upload to OneDrive, and ask-marcel-office-sync does not send a file of the disk there',
 };
 
 // One file of the disk, read the way a library file is read, with no Graph call. The local commands
