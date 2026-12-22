@@ -1,5 +1,6 @@
 import type { PickerRow, StandingRows } from '../../domain/picker.ts';
 import type { RunSummary } from '../../domain/run-summary.ts';
+import type { SourceKind } from '../../domain/sync-state.ts';
 
 // The words a run shows the operator. The run decides what to show and when; how it reads is the
 // presenter's, handed in through this port so the run never reaches for the presenter itself.
@@ -8,6 +9,8 @@ export type PickerView = {
   readonly libraryPicker: (rows: ReadonlyArray<PickerRow>) => string;
   readonly channelPicker: (rows: ReadonlyArray<PickerRow>) => string;
   readonly summary: (name: string, summary: RunSummary, dryRun: boolean) => string;
+  // How long one source took, for a caller to read by its start. No name for a source that failed.
+  readonly sourceSeconds: (seconds: number, kind: SourceKind, name: string | undefined) => string;
   readonly sourceFailed: (name: string, step: string, message: string) => string;
   readonly reportPointer: (left: { readonly skipped: number; readonly failed: number }, path: string) => string;
   readonly sinceQuestion: () => string;

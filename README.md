@@ -205,6 +205,16 @@ problems of the sources that ran before it stopped. The same `--keep-runs` rule 
 The text of the `_sync-report.md` files stays the same. The fields and their values are in
 [docs/problems-file.md](docs/problems-file.md).
 
+Each run also prints how long each source took, one line for each source, before the `changes:` line:
+
+```text
+seconds: 74.3 mailbox Mailbox
+seconds: 12.0 people People
+```
+
+A line gives the seconds, the kind of source and its name. A source that failed has no name on its
+line. The time to list the sources before the first one is in no line.
+
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
 To do this, the calendar reads each event of `kb/Calendar/` one time.

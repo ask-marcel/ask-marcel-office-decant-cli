@@ -8,6 +8,7 @@ import {
   renderSinceRefused,
   renderSitePicker,
   renderSourceFailed,
+  renderSourceSeconds,
   renderStillFresh,
   renderSummary,
 } from '../presenter/render-picker.ts';
@@ -20,6 +21,7 @@ export const pickerView: PickerView = {
   channelPicker: renderChannelPicker,
   summary: renderSummary,
   sourceFailed: renderSourceFailed,
+  sourceSeconds: renderSourceSeconds,
   reportPointer: renderReportPointer,
   sinceQuestion: renderSinceQuestion,
   sinceRefused: renderSinceRefused,
