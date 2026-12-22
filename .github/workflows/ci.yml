@@ -85,3 +85,23 @@ jobs:
         run: bun run mutate:changed
       - name: dependency CVEs (fails on high)
         run: bun audit --audit-level=high
+      - name: release tarball (Bun and npm install it in an empty home, and it converts a workbook)
+        run: |
+          bun scripts/release-tarball.ts "$RUNNER_TEMP/release"
+          bun scripts/check-release-tarball.ts "$RUNNER_TEMP"/release/*.tgz
+  # Windows starts a program through a shim and joins its paths with a backslash, so the libraries
+  # inside the package are looked up there too.
+  release-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash # Git for Windows: GNU tar and gzip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
+      - name: release tarball (Bun and npm install it in an empty home, and it converts a workbook)
+        run: |
+          bun scripts/release-tarball.ts release-out
+          bun scripts/check-release-tarball.ts release-out/*.tgz
