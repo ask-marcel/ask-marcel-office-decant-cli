@@ -1,0 +1,133 @@
+#!/usr/bin/env bun
+// The tarball of a release: the file that a person installs.
+//
+//   bun scripts/release-tarball.ts <folder>   writes the tarball and SHA256SUMS
+//
+// Run it after `bun install --frozen-lockfile`, with GNU tar. On Linux the same commit gives the same bytes.
+// scripts/check-release-tarball.ts installs the result as a person does.
+//
+// `bun pm pack` alone makes a package that nobody can install: the two Microsoft 365 libraries are
+// tarballs in vendor/, and neither Bun nor npm finds a tarball inside a tarball. Their names on npm
+// belong to somebody else. So both go in unpacked under src/node_modules, where Bun looks when a file
+// of src/ imports them, and package.json names only what the registry has. A dependency of theirs that
+// is a URL (SheetJS) goes in the same way, because npm 12 refuses to install one.
+
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import program from '../package.json';
+
+export type Manifest = {
+  readonly name: string;
+  readonly version: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly bin?: Readonly<Record<string, string>>;
+  readonly [field: string]: unknown;
+};
+
+const ROOT = join(import.meta.dir, '..');
+export const INSIDE = 'src/node_modules';
+
+// Only the command program of a library uses it, and only the library is inside.
+const COMMAND_ONLY: ReadonlySet<string> = new Set(['update-notifier']);
+
+// What `import` of each package inside loads, and its licence.
+const LIBRARY_FILES: ReadonlyArray<string> = ['package.json', 'LICENSE', 'dist/index.js'];
+const URL_FILES: Readonly<Record<string, ReadonlyArray<string>>> = { xlsx: ['package.json', 'LICENSE', 'xlsx.mjs'] };
+
+export const isRegistryRange = (range: string): boolean => /^[\w\s.^~<>=|-]+$/.test(range);
+
+export const rangesOf = (manifest: Manifest): ReadonlyArray<readonly [string, string]> => Object.entries(manifest.dependencies ?? {});
+
+const urlNames = (libraries: ReadonlyArray<Manifest>): ReadonlyArray<string> =>
+  libraries.flatMap((library) =>
+    rangesOf(library)
+      .filter(([, range]) => !isRegistryRange(range))
+      .map(([name]) => name)
+  );
+
+// Two ranges for one package stop the release: a silent choice would give one of the libraries a
+// version it was never tested with.
+const mergedRanges = (packages: ReadonlyArray<Manifest>): Readonly<Record<string, string>> => {
+  const merged = new Map<string, string>();
+  for (const [name, range] of packages.flatMap(rangesOf)) {
+    if (!isRegistryRange(range) || COMMAND_ONLY.has(name)) continue;
+    const known = merged.get(name) ?? range;
+    if (known !== range) throw new Error(`release-tarball: ${name} is asked for at ${known} and at ${range}`);
+    merged.set(name, range);
+  }
+  return Object.fromEntries([...merged].toSorted(([a], [b]) => a.localeCompare(b, 'en')));
+};
+
+// What only the repository uses. `private` keeps its folder off npm, and this file could go there.
+const REPOSITORY_ONLY: ReadonlySet<string> = new Set(['private', 'scripts', 'devDependencies', 'overrides']);
+
+export const releaseManifest = (own: Manifest, libraries: ReadonlyArray<Manifest>): Manifest => ({
+  ...(Object.fromEntries(Object.entries(own).filter(([field]) => !REPOSITORY_ONLY.has(field))) as Manifest),
+  dependencies: mergedRanges([own, ...libraries]),
+});
+
+export const run = (argv: ReadonlyArray<string>, cwd: string, env: Readonly<Record<string, string | undefined>> = process.env): string => {
+  const ran = Bun.spawnSync([...argv], { cwd, env: { ...env }, timeout: 300_000 });
+  const said = `${ran.stdout.toString()}${ran.stderr.toString()}`;
+  if (ran.exitCode !== 0) throw new Error(`${argv.slice(0, 3).join(' ')} ended with ${ran.exitCode}: ${said.slice(0, 600)}`);
+  return ran.stdout.toString();
+};
+
+const readLibraries = async (): Promise<ReadonlyArray<Manifest>> =>
+  Promise.all(
+    rangesOf(program)
+      .filter(([, range]) => range.startsWith('file:'))
+      .map(async ([name]) => (await Bun.file(join(ROOT, 'node_modules', name, 'package.json')).json()) as Manifest)
+  );
+
+const urlFiles = (name: string): ReadonlyArray<string> => {
+  const files = URL_FILES[name];
+  if (files === undefined) throw new Error(`release-tarball: ${name} comes from a URL and has no list of files (URL_FILES)`);
+  return files;
+};
+
+// Each package that goes inside, with its files.
+export const insidePackages = async (): Promise<ReadonlyArray<readonly [string, ReadonlyArray<string>]>> => {
+  const libraries = await readLibraries();
+  return [...libraries.map(({ name }) => [name, LIBRARY_FILES] as const), ...urlNames(libraries).map((name) => [name, urlFiles(name)] as const)];
+};
+
+export const inTemporaryFolder = async <T>(work: (folder: string) => Promise<T>): Promise<T> => {
+  const folder = mkdtempSync(join(tmpdir(), 'release-tarball-'));
+  try {
+    return await work(folder);
+  } finally {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+};
+
+const build = async (out: string): Promise<string> =>
+  inTemporaryFolder(async (folder) => {
+    const target = join(folder, 'package');
+    run(['bun', 'pm', 'pack', '--destination', folder], ROOT);
+    run(['tar', '-xzf', readdirSync(folder).find((file) => file.endsWith('.tgz')) ?? ''], folder);
+    for (const [name, files] of await insidePackages()) {
+      for (const file of files) await Bun.write(join(target, INSIDE, name, file), Bun.file(join(ROOT, 'node_modules', name, file)));
+    }
+    await Bun.write(join(target, 'package.json'), `${JSON.stringify(releaseManifest(program, await readLibraries()), null, 2)}\n`);
+    // Sorted names, one owner and the time of the commit, so the bytes depend on the content alone.
+    const time = run(['git', 'log', '-1', '--format=%ct'], ROOT).trim();
+    const same = ['--sort=name', `--mtime=@${time}`, '--owner=0', '--group=0', '--numeric-owner', '--mode=u=rwX,go=rX', '--format=ustar'];
+    run(['tar', ...same, '-cf', 'out.tar', 'package'], folder);
+    run(['gzip', '-9', '-n', 'out.tar'], folder);
+    const file = `${program.name}-${program.version}.tgz`;
+    await Bun.write(join(out, file), Bun.file(join(folder, 'out.tar.gz')));
+    const sum = new Bun.CryptoHasher('sha256').update(await Bun.file(join(out, file)).arrayBuffer()).digest('hex');
+    await Bun.write(join(out, 'SHA256SUMS'), `${sum}  ${file}\n`);
+    return join(out, file);
+  });
+
+if (import.meta.main) {
+  const out = process.argv[2];
+  if (out === undefined || out.startsWith('-')) {
+    console.error('release-tarball: give the folder for the tarball, for example: bun scripts/release-tarball.ts release-out');
+    process.exit(1);
+  }
+  console.log(await build(resolve(out)));
+}
