@@ -1274,9 +1274,10 @@ it, and it is written again, refiled under its new day if the start moved, the o
 `_archive/`. A deleted event goes to `_archive/` too and is named in the report; a cancelled one
 stays, marked `cancelled: true`, since a cancelled meeting is still a fact.
 
-What an invitation carries lands as markdown only, beside the event: the library converts an event
-attachment to text and nothing fetches its bytes, so there is no PDF and no original the way a mail
-attachment has. A picture pasted into an invitation is left out and named in the report as such.
+What an invitation carries lands as markdown only, beside the event: decant reads the bytes of the
+file to convert it under the time limit and does not keep them, so there is no PDF and no original
+the way a mail attachment has. A picture and a `.zip` on an invitation give no text of their own:
+each is left out and named in the report as such.
 decant also reads an invitation (`.ics`) that an event carried, as it does for a mail. The file
 shows the subject, the time, the location, the organizer and the attendees.
 The first run walks the whole calendar and writes the events starting on or after the kept day, and

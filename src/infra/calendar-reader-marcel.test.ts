@@ -122,6 +122,23 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(recorded[0]?.params).toEqual({ eventId: 'AAMkAGI-event', select: 'id', expand: 'attachments' });
   });
 
+  // An archive answers the files inside it and no text. Taken as a text of nothing, it became an empty
+  // note that the report counted as converted.
+  it('an archive on an invitation has no text of its own, so it is reported as a file that gives none and never as an empty one', async () => {
+    const archive = { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-zip', name: 'Slides.zip', contentBytes: 'UEs=' };
+    const empty = { ...archive, id: 'att-empty', name: 'Notes.txt' };
+    const reader = createCalendarReaderFromCall(
+      async () => ok({ attachments: [archive, empty] }),
+      async (_bytes, name) => ok(name === 'Slides.zip' ? { count: 1, files: [{ path: 'a.txt', text: 'hello' }] } : { text: '' })
+    );
+
+    expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-zip')).toEqual({
+      ok: false,
+      error: { kind: 'unrenderable', message: 'the file gives no text of its own, as an archive does' },
+    });
+    expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-empty')).toEqual({ ok: true, value: '' });
+  });
+
   it('a file on an invitation that passes the time limit fails with the limit as its reason, and an event that will not read fails the same way', async () => {
     const attachment = { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-file', name: 'Agenda.docx', contentBytes: 'UEs=' };
     const late = createCalendarReaderFromCall(

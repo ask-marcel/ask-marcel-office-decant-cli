@@ -122,6 +122,10 @@ export type DepOverrides = {
   readonly prompt?: Prompt;
   readonly clock?: Clock;
   readonly progress?: Progress;
+  // The commands of the libraries, and the child process that converts a file: a test of the readers
+  // built here gives both, so it asks nothing of Microsoft and starts no process.
+  readonly api?: MarcelApi;
+  readonly child?: ChildConversion;
 };
 
 // Every conversion of a file on disk, a zip, a part of a saved email, the text of a rendered deck,
@@ -259,8 +263,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const files = ledger.files;
   const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
-  const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() });
-  const api = realApi(child, logger, config.interactive);
+  const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
+  const api = given(overrides.api, () => realApi(child, logger, config.interactive));
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
