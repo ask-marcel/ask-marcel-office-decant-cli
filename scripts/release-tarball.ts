@@ -16,6 +16,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import program from '../package.json';
+import { NOTICES, inlinedPackages, noticesOf } from './third-party-notices.ts';
 
 export type Manifest = {
   readonly name: string;
@@ -93,6 +94,13 @@ export const insidePackages = async (): Promise<ReadonlyArray<readonly [string, 
   return [...libraries.map(({ name }) => [name, LIBRARY_FILES] as const), ...urlNames(libraries).map((name) => [name, urlFiles(name)] as const)];
 };
 
+// The licence of each package inside a bundled library. One with no file in vendor/licenses/ stops the release.
+const notices = async (inside: ReadonlyArray<readonly [string, ReadonlyArray<string>]>): Promise<string> => {
+  const bundles = inside.flatMap(([name, files]) => files.filter((file) => file.endsWith('dist/index.js')).map((file) => Bun.file(join(ROOT, 'node_modules', name, file)).text()));
+  const names = Array.from(new Set((await Promise.all(bundles)).flatMap(inlinedPackages)));
+  return noticesOf(await Promise.all(names.map(async (name) => ({ name, text: await Bun.file(join(ROOT, 'vendor', 'licenses', `${name.replace('/', '__')}.txt`)).text() }))));
+};
+
 export const inTemporaryFolder = async <T>(work: (folder: string) => Promise<T>): Promise<T> => {
   const folder = mkdtempSync(join(tmpdir(), 'release-tarball-'));
   try {
@@ -107,10 +115,12 @@ const build = async (out: string): Promise<string> =>
     const target = join(folder, 'package');
     run(['bun', 'pm', 'pack', '--destination', folder], ROOT);
     run(['tar', '-xzf', readdirSync(folder).find((file) => file.endsWith('.tgz')) ?? ''], folder);
-    for (const [name, files] of await insidePackages()) {
+    const inside = await insidePackages();
+    for (const [name, files] of inside) {
       for (const file of files) await Bun.write(join(target, INSIDE, name, file), Bun.file(join(ROOT, 'node_modules', name, file)));
     }
     await Bun.write(join(target, 'package.json'), `${JSON.stringify(releaseManifest(program, await readLibraries()), null, 2)}\n`);
+    await Bun.write(join(target, NOTICES), await notices(inside));
     // Sorted names, one owner and the time of the commit, so the bytes depend on the content alone.
     const time = run(['git', 'log', '-1', '--format=%ct'], ROOT).trim();
     const same = ['--sort=name', `--mtime=@${time}`, '--owner=0', '--group=0', '--numeric-owner', '--mode=u=rwX,go=rX', '--format=ustar'];

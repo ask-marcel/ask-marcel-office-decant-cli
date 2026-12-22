@@ -9,6 +9,7 @@
 
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Manifest } from './release-tarball.ts';
+import { NOTICES, inlinedPackages, noticeProblems } from './third-party-notices.ts';
 import { INSIDE, inTemporaryFolder, insidePackages, isRegistryRange, rangesOf, run } from './release-tarball.ts';
 
 const FOREIGN_SCOPE = '@ask-marcel/';
@@ -78,9 +79,12 @@ const check = async (tarball: string): Promise<ReadonlyArray<string>> => {
   const listed = run(['tar', '-tzf', basename(tarball)], dirname(tarball)).split(/\r?\n/);
   const files = listed.filter((file) => file !== '' && !file.endsWith('/')).map((file) => file.replace(/^package\//, ''));
   const manifest = JSON.parse(run(['tar', '-xzOf', basename(tarball), 'package/package.json'], dirname(tarball))) as Manifest;
+  const textOf = (file: string): string => run(['tar', '-xzOf', basename(tarball), `package/${file}`], dirname(tarball));
+  const bundles = files.filter((file) => file.startsWith(INSIDE) && file.endsWith('dist/index.js')).map(textOf);
+  const notices = noticeProblems(files.includes(NOTICES) ? textOf(NOTICES) : undefined, bundles.flatMap(inlinedPackages));
   const installed: ReadonlyArray<string>[] = [];
   for (const install of INSTALLS) installed.push(await installProblems(tarball, manifest, install));
-  return [...releaseProblems(manifest, files, await insidePackages()), ...installed.flat()];
+  return [...releaseProblems(manifest, files, await insidePackages()), ...notices, ...installed.flat()];
 };
 
 const main = async (tarball: string | undefined): Promise<number> => {
