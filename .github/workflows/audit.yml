@@ -5,10 +5,9 @@
 #
 # Adapted from the atelier asset: the two Microsoft 365 libraries are vendored
 # tarballs under vendor/, so a change there is a dependency change too. The
-# asset's check-skill-pin.sh step is left out: this repository does not carry
-# that script. ci.yml's gates job also runs bun audit on every pull request and
-# push; this file adds the daily run, which catches a new advisory in a
-# dependency nobody touched.
+# check of the vendored standard runs on the schedule only. ci.yml's gates job
+# also runs bun audit on every pull request and push; this file adds the daily
+# run, which catches a new advisory in a dependency nobody touched.
 name: audit
 on:
   schedule:
@@ -28,5 +27,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile   # also fails on lockfile drift, a supply-chain check in itself
       - run: bun audit --audit-level=high
+      # The vendored standard under .agents/skills/ is a dependency too (references/governance.md): it goes
+      # stale while every other gate stays green. Not on a pull request: the standard moves with no
+      # change here, and a red run would hold a pull request that has nothing to do with it.
+      - name: vendored standard is current
+        if: ${{ !cancelled() && github.event_name == 'schedule' }} # also when the audit above fails
+        env:
+          SKILL_PIN_UPSTREAM: https://github.com/vdelacou/atelier # the whole tree is compared with a shallow clone
+        run: bash scripts/check-skill-pin.sh
       # An advisory with no upstream fix is allow-listed here, project-level, with a reason:
       # - run: bun audit --audit-level=high --ignore GHSA-xxxx-xxxx-xxxx  # no patched release as of YYYY-MM-DD; tracking <link>

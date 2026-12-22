@@ -2095,7 +2095,10 @@ reads the repository on GitHub and names each setting that differs; it writes no
 `.github/workflows/branches.yml` runs it every morning, after `scripts/check-branches.sh`, which
 fails on a branch left on GitHub after it landed or one more than a day old.
 `.github/workflows/audit.yml` runs `bun audit --audit-level=high` every day, so a new advisory in a
-dependency nobody touched turns a run red.
+dependency nobody touched turns a run red. So does a vendored standard under `.agents/skills/atelier/`
+that is behind its own repository (`scripts/check-skill-pin.sh`). To bring it up to date, run
+`bunx skills add vdelacou/atelier -p -s '*' -a claude-code codex --symlink`, read what changed, and
+commit it with `skills-lock.json`.
 
 Nobody presses merge. When `ci` passes on a pull request, `.github/workflows/land.yml` runs
 `scripts/land-on-green.sh` from `main`: it waits for the other checks on the head, refuses a pull
