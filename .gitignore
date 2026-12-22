@@ -76,3 +76,6 @@ reports/
 
 # Generated knowledge base: regenerable from SharePoint / Outlook, large binaries
 kb/
+
+# What scripts/release-tarball.ts writes
+release-out/
