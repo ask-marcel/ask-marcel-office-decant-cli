@@ -20,4 +20,12 @@ describe('audit workflow', () => {
     expect(runs).toContain('bun audit --audit-level=high');
     expect(at(file, 'permissions')).toEqual({ contents: 'read' });
   });
+
+  // On the schedule only: the standard moves without a change here, so on a pull request that raises a
+  // dependency the check would be red for a reason that is not in the pull request, and would hold it.
+  it('fails each day when the vendored standard falls behind the repository it was copied from, and never on a pull request', async () => {
+    const pin = steps(at(await workflow('audit.yml'), 'jobs', 'audit')).find((step) => at(step, 'run') === 'bash scripts/check-skill-pin.sh');
+    expect(at(pin, 'env')).toEqual({ SKILL_PIN_UPSTREAM: 'https://github.com/vdelacou/atelier' });
+    expect(at(pin, 'if')).toBe("${{ !cancelled() && github.event_name == 'schedule' }}");
+  });
 });
