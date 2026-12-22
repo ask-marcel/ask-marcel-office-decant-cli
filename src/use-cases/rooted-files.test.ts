@@ -127,10 +127,12 @@ describe('a state that names the folder of the knowledge base it was written in'
 
     expect(await files.readText('/copy/kb/Calendar/notes.md')).toEqual({ ok: true, value: note });
     expect(await files.readText(COPIED)).toEqual({ ok: true, value: '{ not json' });
-    expect(await withKbRoot(createFilesFake({ texts: { '/copy/kb/.decant.json': '{"since":"2026-09-26"}' } }), '/copy/kb').readText('/copy/kb/.decant.json')).toEqual({
-      ok: true,
-      value: '{"since":"2026-09-26"}',
-    });
+    expect(await withKbRoot(createFilesFake({ texts: { '/copy/kb/.sync-settings.json': '{"since":"2026-09-26"}' } }), '/copy/kb').readText('/copy/kb/.sync-settings.json')).toEqual(
+      {
+        ok: true,
+        value: '{"since":"2026-09-26"}',
+      }
+    );
 
     await files.writeText('/copy/kb/Calendar/notes.md', note);
     await files.writeText(COPIED, '{ not json');

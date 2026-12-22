@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { parseKeptPrune, windowRefusal, withKeptPrune, withPruneKeysOf } from './prune-settings.ts';
 
-const FILE = 'kb/.decant.json';
+const FILE = 'kb/.sync-settings.json';
 const BASE = { settingsFile: FILE, today: '2026-12-02' };
 
 describe('the prune number kept in the settings file', () => {
@@ -45,10 +45,10 @@ describe('a window that a prune number refuses', () => {
       '--since-days 14 reaches further back than --prune-older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.'
     );
     expect(windowRefusal({ ...BASE, keptSinceDays: 14, namedPrune: { days: 7, option: '--older-than' } })).toBe(
-      'sinceDays 14 in kb/.decant.json reaches further back than --older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.'
+      'sinceDays 14 in kb/.sync-settings.json reaches further back than --older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.'
     );
     expect(windowRefusal({ ...BASE, namedSinceDays: 14, keptPrune: 7 })).toBe(
-      '--since-days 14 reaches further back than pruneDays 7 in kb/.decant.json: each sync gets back what prune deletes. Give --since-days 7 or less.'
+      '--since-days 14 reaches further back than pruneDays 7 in kb/.sync-settings.json: each sync gets back what prune deletes. Give --since-days 7 or less.'
     );
     expect(windowRefusal({ ...BASE, namedSinceDays: 7, keptPrune: 7 })).toBeUndefined();
   });
@@ -60,7 +60,7 @@ describe('a window that a prune number refuses', () => {
 
   it('a day given by hand before the prune limit is refused, a later day is not, and a kept first day is not', () => {
     expect(windowRefusal({ ...BASE, namedSince: '2026-01-01', keptPrune: 7 })).toBe(
-      '--since 2026-01-01 reaches before the prune limit 2026-11-25 (pruneDays 7 in kb/.decant.json): the next prune deletes what this run gets. Give a later day, or remove the number with --prune-older-than off.'
+      '--since 2026-01-01 reaches before the prune limit 2026-11-25 (pruneDays 7 in kb/.sync-settings.json): the next prune deletes what this run gets. Give a later day, or remove the number with --prune-older-than off.'
     );
     expect(windowRefusal({ ...BASE, namedSince: 'all', keptPrune: 7 })).toContain('--since all reaches before the prune limit 2026-11-25');
     expect(windowRefusal({ ...BASE, namedSince: '2026-11-25', keptPrune: 7 })).toBeUndefined();
