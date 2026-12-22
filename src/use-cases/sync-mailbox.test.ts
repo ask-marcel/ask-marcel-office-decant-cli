@@ -1248,6 +1248,17 @@ describe('reporting what did not reach the knowledge base', () => {
 });
 
 describe('when the mailbox or the disk refuses', () => {
+  // The logger hides `folder`, which can hold the name of a person. This one is a word of Graph, and
+  // the only thing that says which of the two folders could not be read.
+  it('a trash folder whose id cannot be read is logged by its well-known name, under a field the log keeps', async () => {
+    const { ok: succeeded, logger } = await run({ reader: { folders: [folder()], wellKnown: { deleteditems: { kind: 'permanent', message: 'forbidden' } } } });
+
+    expect(succeeded).toBe(true);
+    expect(logger.calls.filter((call) => call.event === 'mail.well-known-unread')).toEqual([
+      { level: 'warn', event: 'mail.well-known-unread', meta: { wellKnown: 'deleteditems', cause: 'permanent' } },
+    ]);
+  });
+
   it('a mailbox that cannot be listed ends the run with the reason', async () => {
     const { ok: succeeded } = await run({ reader: { failWith: { kind: 'auth', message: 'not authenticated' } } });
 

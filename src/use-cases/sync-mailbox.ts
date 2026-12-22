@@ -404,7 +404,7 @@ const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState): Promis
   let current = state;
   for (const key of unknownFolders(state.wellKnown)) {
     const id = await deps.reader.wellKnownFolderId(WELL_KNOWN_FOLDERS[key]);
-    if (!id.ok) deps.logger.warn('mail.well-known-unread', { folder: WELL_KNOWN_FOLDERS[key], cause: id.error.kind });
+    if (!id.ok) deps.logger.warn('mail.well-known-unread', { wellKnown: WELL_KNOWN_FOLDERS[key], cause: id.error.kind });
     if (id.ok && id.value !== undefined) current = withWellKnown(current, key, id.value);
   }
   return current;
