@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { resolve } from 'node:path';
+import { version } from '../package.json';
 import { buildDeps } from './composition/build-deps.ts';
 import type { BuiltDeps } from './composition/build-deps.ts';
 import { EXIT_BAD_OPTIONS, EXIT_DONE, EXIT_LOCKED, EXIT_STOPPED, exitCodeOf, exitCodeOfGet, pruneExitCode } from './composition/exit-code.ts';
@@ -29,6 +30,10 @@ const run = async (): Promise<number> => {
   // reads as a broken install to anything that checks.
   if (options.value.help) {
     printLine(USAGE);
+    return EXIT_DONE;
+  }
+  if (options.value.version === true) {
+    printLine(version);
     return EXIT_DONE;
   }
   const config = await readKeptConfig(
