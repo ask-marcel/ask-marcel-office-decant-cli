@@ -49,10 +49,11 @@ const urlNames = (libraries: ReadonlyArray<Manifest>): ReadonlyArray<string> =>
 
 // Two ranges for one package stop the release: a silent choice would give one of the libraries a
 // version it was never tested with.
-const mergedRanges = (packages: ReadonlyArray<Manifest>): Readonly<Record<string, string>> => {
+const mergedRanges = (packages: ReadonlyArray<Manifest>, tested: Readonly<Record<string, string>>): Readonly<Record<string, string>> => {
   const merged = new Map<string, string>();
-  for (const [name, range] of packages.flatMap(rangesOf)) {
-    if (!isRegistryRange(range) || COMMAND_ONLY.has(name)) continue;
+  for (const [name, asked] of packages.flatMap(rangesOf)) {
+    if (!isRegistryRange(asked) || COMMAND_ONLY.has(name)) continue;
+    const range = tested[name] ?? asked;
     const known = merged.get(name) ?? range;
     if (known !== range) throw new Error(`release-tarball: ${name} is asked for at ${known} and at ${range}`);
     merged.set(name, range);
@@ -60,12 +61,24 @@ const mergedRanges = (packages: ReadonlyArray<Manifest>): Readonly<Record<string
   return Object.fromEntries([...merged].toSorted(([a], [b]) => a.localeCompare(b, 'en')));
 };
 
-// What only the repository uses. `private` keeps its folder off npm, and this file could go there.
+// What only the repository uses. `private` keeps its folder off npm, and this file could go there. No
+// installer reads the `overrides` of a package it installs, so their ranges go into the dependencies:
+// a person gets the versions that the tests ran on.
 const REPOSITORY_ONLY: ReadonlySet<string> = new Set(['private', 'scripts', 'devDependencies', 'overrides']);
 
 export const releaseManifest = (own: Manifest, libraries: ReadonlyArray<Manifest>): Manifest => ({
   ...(Object.fromEntries(Object.entries(own).filter(([field]) => !REPOSITORY_ONLY.has(field))) as Manifest),
-  dependencies: mergedRanges([own, ...libraries]),
+  dependencies: mergedRanges([own, ...libraries], (own['overrides'] ?? {}) as Readonly<Record<string, string>>),
+});
+
+// What an `import` of a library needs. Its own file also names a person and his mail address.
+export const libraryManifest = ({ name, version, license }: Manifest): Manifest => ({
+  name,
+  version,
+  license,
+  type: 'module',
+  main: './dist/index.js',
+  exports: { '.': './dist/index.js' },
 });
 
 export const run = (argv: ReadonlyArray<string>, cwd: string, env: Readonly<Record<string, string | undefined>> = process.env): string => {
@@ -75,7 +88,7 @@ export const run = (argv: ReadonlyArray<string>, cwd: string, env: Readonly<Reco
   return ran.stdout.toString();
 };
 
-const readLibraries = async (): Promise<ReadonlyArray<Manifest>> =>
+export const readLibraries = async (): Promise<ReadonlyArray<Manifest>> =>
   Promise.all(
     rangesOf(program)
       .filter(([, range]) => range.startsWith('file:'))
@@ -110,6 +123,8 @@ export const inTemporaryFolder = async <T>(work: (folder: string) => Promise<T>)
   }
 };
 
+const writeManifest = async (folder: string, manifest: Manifest): Promise<number> => Bun.write(join(folder, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
 const build = async (out: string): Promise<string> =>
   inTemporaryFolder(async (folder) => {
     const target = join(folder, 'package');
@@ -119,7 +134,9 @@ const build = async (out: string): Promise<string> =>
     for (const [name, files] of inside) {
       for (const file of files) await Bun.write(join(target, INSIDE, name, file), Bun.file(join(ROOT, 'node_modules', name, file)));
     }
-    await Bun.write(join(target, 'package.json'), `${JSON.stringify(releaseManifest(program, await readLibraries()), null, 2)}\n`);
+    const libraries = await readLibraries();
+    for (const library of libraries) await writeManifest(join(target, INSIDE, library.name), libraryManifest(library));
+    await writeManifest(target, releaseManifest(program, libraries));
     await Bun.write(join(target, NOTICES), await notices(inside));
     // Sorted names, one owner and the time of the commit, so the bytes depend on the content alone.
     const time = run(['git', 'log', '-1', '--format=%ct'], ROOT).trim();
