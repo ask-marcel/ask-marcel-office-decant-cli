@@ -158,6 +158,17 @@ describe('skipping an update that ran a short time ago', () => {
     expect(JSON.parse(kept ?? '{}')).toEqual({ at: '2026-11-12T06:00:00.000Z', last_run: NOW });
   });
 
+  // Kept as a full one, it would make the next `update --max-age` skip the sources this one left out.
+  it('an update of some kinds of source is the last run only, and one that found none of them keeps nothing', async () => {
+    const mailOnly = await update({ ...UPDATE, scope: { only: ['mailbox'] } }, { lastAt: '2026-11-12T01:00:00.000Z' });
+    const noPeople = await update({ ...UPDATE, scope: { skip: ['people'] } }, { lastAt: '2026-11-12T01:00:00.000Z' });
+    const none = await update({ ...UPDATE, scope: { only: ['plan'] } }, { outcome: ok([]) });
+
+    expect(JSON.parse(mailOnly.kept ?? '{}')).toEqual({ at: '2026-11-12T01:00:00.000Z', last_run: NOW });
+    expect(JSON.parse(noPeople.kept ?? '{}')).toEqual({ at: '2026-11-12T01:00:00.000Z', last_run: NOW });
+    expect(none.kept).toBeUndefined();
+  });
+
   it('a sync that quit at the picker, with no source run, keeps nothing', async () => {
     expect((await update({ ...UPDATE, command: 'sync' }, { outcome: ok([]) })).kept).toBeUndefined();
   });

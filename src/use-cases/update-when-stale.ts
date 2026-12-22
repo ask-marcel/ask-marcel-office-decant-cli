@@ -1,5 +1,6 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import { parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
+import { isPartial } from '../domain/update-scope.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -71,16 +72,21 @@ const freshness = async (deps: UpdateWhenStaleDeps, now: string, maxAge: number 
   return ago < maxAge ? { ago, maxAge } : undefined;
 };
 
-// The record after a run that finished: an update is a full update and the last run, a named run or
-// a sync from the picker is the last run only, and keeps the time of the last full update.
+// An update that left a kind of source out is not a full one: counted as full, it would make the next
+// update with a max age skip the kinds nobody read.
+const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update' && !isPartial(input.scope ?? {});
+
+// The record after a run that finished: a full update is the last full update and the last run. A
+// named run, a sync from the picker or an update of some kinds is the last run only, and keeps the
+// time of the last full update.
 const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, at: string): Promise<string> =>
-  input.command === 'update' ? serializeLastUpdate(at, at) : serializeLastUpdate(await lastFullUpdate(deps), at);
+  isFullUpdate(input) ? serializeLastUpdate(at, at) : serializeLastUpdate(await lastFullUpdate(deps), at);
 
 // Kept for every run that finished, failed items included: a source that fails on every run would
 // otherwise turn the skip off for good. A run that stopped, a dry run and a sync that ran no source
 // keep nothing.
 const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, at: string, ran: ReadonlyArray<SourceRun>): Promise<void> => {
-  if (input.dryRun || (input.command !== 'update' && ran.length === 0)) return;
+  if (input.dryRun || (!isFullUpdate(input) && ran.length === 0)) return;
   const written = await deps.files.writeText(recordPath(deps), await recordAfter(deps, input, at));
   if (!written.ok) deps.logger.warn('lastUpdate.unkept', { cause: written.error.kind });
 };
