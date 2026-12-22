@@ -11,6 +11,8 @@ import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
+import { inScope } from '../domain/update-scope.ts';
+import type { UpdateScope } from '../domain/update-scope.ts';
 import { REACH_SHAPE, dayOf, parseReach, startDay } from '../domain/sync-window.ts';
 import type { Reach } from '../domain/sync-window.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
@@ -103,6 +105,8 @@ export type WholeKind = 'site' | 'loop' | 'team' | 'group' | 'todo' | 'notebook'
 
 export type RunSyncInput = {
   readonly command: 'sync' | 'update';
+  // The kinds of source an update takes and leaves out. Absent, it takes every source it holds.
+  readonly scope?: UpdateScope;
   readonly siteId?: string;
   readonly siteUrl?: string;
   readonly driveIds: ReadonlyArray<string>;
@@ -326,11 +330,12 @@ type Refreshing = { readonly source: SyncedSource; readonly step: Step };
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
   const known = await deps.listSyncedSources();
   if (!known.ok) return known;
+  const held = known.value.filter((source) => inScope(input.scope ?? {}, source.kind));
   const standing = STANDING.flatMap(({ kind, refresh }) => {
-    const source = known.value.find((candidate) => candidate.kind === kind);
+    const source = held.find((candidate) => candidate.kind === kind);
     return source === undefined ? [] : [{ source, step: () => refresh(deps, input) }];
   });
-  const each = EACH.flatMap(({ kind, refresh }) => known.value.filter((source) => source.kind === kind).map((source) => ({ source, step: () => refresh(deps, input, source) })));
+  const each = EACH.flatMap(({ kind, refresh }) => held.filter((source) => source.kind === kind).map((source) => ({ source, step: () => refresh(deps, input, source) })));
   return carryOn(deps, [...standing, ...each]);
 };
 

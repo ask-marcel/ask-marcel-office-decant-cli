@@ -39,9 +39,9 @@ export const sourceKey = (source: { readonly kind: SourceKind; readonly id: stri
 
 type SourceIdentity = { readonly kind: SourceKind; readonly id: string; readonly name: string };
 
-const KINDS: ReadonlyArray<SourceKind> = ['site', 'mailbox', 'group', 'todo', 'team', 'people', 'calendar', 'notebook', 'lists', 'plan', 'chats'];
+export const SOURCE_KINDS: ReadonlyArray<SourceKind> = ['site', 'mailbox', 'group', 'todo', 'team', 'people', 'calendar', 'notebook', 'lists', 'plan', 'chats'];
 
-const isSourceKind = (value: string | undefined): value is SourceKind => KINDS.some((kind) => kind === value);
+export const isSourceKind = (value: string | undefined): value is SourceKind => SOURCE_KINDS.some((kind) => kind === value);
 
 export const NEVER_RUN = 'never';
 

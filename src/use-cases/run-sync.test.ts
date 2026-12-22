@@ -1681,6 +1681,16 @@ describe('stopping where a source fails, and nowhere else', () => {
     expect(summaries?.map((summary) => summary.id)).toEqual(UPDATED);
   });
 
+  it('an update of the mail and the teams syncs those two and nothing else, and one that skips the people syncs every other source', async () => {
+    const seed = { synced: EVERY_KIND, savedNotebook: NOTEBOOK, savedPlan: PLAN };
+
+    const only = await run([], { command: 'update', scope: { only: ['mailbox', 'team'] } }, seed);
+    const skipping = await run([], { command: 'update', scope: { skip: ['people'] } }, seed);
+
+    expect(only.summaries?.map((summary) => summary.id)).toEqual(['me', TEAM.id]);
+    expect(skipping.summaries?.map((summary) => summary.id)).toEqual(UPDATED.filter((id) => id !== 'people'));
+  });
+
   for (const kind of ['calendar', 'people', 'group', 'todo', 'team', 'notebook'] as const) {
     it(`an update carries on past a ${kind} that fails, naming it and counting it failed, and syncs every source after it`, async () => {
       const {
