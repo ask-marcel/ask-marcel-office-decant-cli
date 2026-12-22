@@ -169,6 +169,17 @@ describe('skipping an update that ran a short time ago', () => {
     expect(none.kept).toBeUndefined();
   });
 
+  // The max age is read against the last full update, which an update of some kinds never moves.
+  it('an update of some kinds with a max age does nothing soon after a full update, and runs each time after an older one', async () => {
+    const some = { ...UPDATE, scope: { only: ['mailbox' as const] }, maxAgeMinutes: 60 };
+    const soon = await update(some, { lastAt: '2026-11-12T06:48:00.000Z' });
+    const later = await update(some, { lastAt: '2026-11-12T01:00:00.000Z' });
+
+    expect(soon.ran).toHaveLength(0);
+    expect(later.ran).toHaveLength(1);
+    expect(JSON.parse(later.kept ?? '{}')).toEqual({ at: '2026-11-12T01:00:00.000Z', last_run: NOW });
+  });
+
   it('a sync that quit at the picker, with no source run, keeps nothing', async () => {
     expect((await update({ ...UPDATE, command: 'sync' }, { outcome: ok([]) })).kept).toBeUndefined();
   });

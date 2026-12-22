@@ -48,6 +48,7 @@ import '../src/composition/options.ts';
 import '../src/composition/pdf-renders.ts';
 import '../src/composition/picker-view.ts';
 import '../src/composition/prune-plan.ts';
+import '../src/composition/run-input.ts';
 
 // --- src/presenter/ ---
 import '../src/presenter/render-picker.ts';
