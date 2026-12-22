@@ -153,6 +153,18 @@ A named run (for example `decant --mailbox`) that gets to the end writes its sta
 field `last_run` of `kb/.last-update.json`, and keeps the field `at` of the last update. `--max-age`
 reads only `at`. Thus a named run does not make a later update skip the other sources.
 
+To update some of the sources more often than the others, name their kinds:
+
+```bash
+decant update --only mailbox,chats,team
+decant update --skip people
+```
+
+`--only` syncs only these kinds, and `--skip` leaves these kinds out. The kinds are `site` (also a
+Loop workspace and a OneDrive), `mailbox`, `group`, `todo`, `team`, `people`, `calendar`, `notebook`,
+`lists`, `plan` and `chats`. A kind that the knowledge base does not hold is passed over with no
+message. Such an update is not a full update: it writes only `last_run`, as a named run does.
+
 ### What changed in each run
 
 Each run that changes one item or more writes `kb/_runs/<stamp>/changes.jsonl`: one JSON line for
@@ -518,6 +530,8 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--plans all` | Sync every Planner plan without the picker |
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
+| `--only <kinds>` | Only with `update`: sync only these kinds of source, with commas, for example `mailbox,chats,team` |
+| `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `people` |
 | `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
 | `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
