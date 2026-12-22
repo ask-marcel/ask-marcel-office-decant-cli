@@ -7,20 +7,20 @@ change this document in the same commit.
 The items that a run could not get are in a different file in the same folder,
 `problems.jsonl`. Its contract is in [problems-file.md](problems-file.md).
 
-## When decant writes the file
+## When ask-marcel-office-sync writes the file
 
-- decant writes one file for each run that changed one item or more. The run can be `update`, a
-  named run (for example `decant --mailbox`), a sync from the picker, or `decant prune`.
+- ask-marcel-office-sync writes one file for each run that changed one item or more. The run can be `update`, a
+  named run (for example `ask-marcel-office-sync --mailbox`), a sync from the picker, or `ask-marcel-office-sync prune`.
 - A sync that prunes after its run (`--prune-older-than`, or a kept number) writes the `pruned` rows
   in the same file, after the rows of the sync.
-- decant writes the rows while the run goes, not at the end. A source adds the row of an item to the
+- ask-marcel-office-sync writes the rows while the run goes, not at the end. A source adds the row of an item to the
   file before it saves the state that holds the item. Thus a row is on disk before the next run
   stops to give it again.
 - A run that changed no item writes no file.
 - A dry run writes no file.
-- `decant get` writes no change file.
+- `ask-marcel-office-sync get` writes no change file.
 
-At the end of a run, also a run that stopped with an error, decant prints one line on stdout when
+At the end of a run, also a run that stopped with an error, ask-marcel-office-sync prints one line on stdout when
 the file has one row or more:
 
 ```text
@@ -41,9 +41,9 @@ the process.
   that is not valid JSON.
 - A run got to the end if and only if `last_run` in `kb/.last-update.json` is equal to the `run` of
   its rows. A stopped or killed run does not change `last_run`.
-- A row can come again in the next run. This occurs when the process was killed after decant wrote
+- A row can come again in the next run. This occurs when the process was killed after ask-marcel-office-sync wrote
   the row and before it saved the state. The repeated row has the same `source_kind`, `source`,
-  `key`, `kind`, `what` and ids, and a later `run`. Thus decant gives each change one time or
+  `key`, `kind`, `what` and ids, and a later `run`. Thus ask-marcel-office-sync gives each change one time or
   more, never zero times. A caller must accept a row that it already has.
 
 ## The folder name
@@ -61,10 +61,10 @@ The folder of a run is `kb/_runs/<stamp>/`.
 
 ## Retention
 
-At the end of each run that is not a dry run, decant deletes each folder in `kb/_runs/` whose stamp
+At the end of each run that is not a dry run, ask-marcel-office-sync deletes each folder in `kb/_runs/` whose stamp
 is more than N days before the start of the run. A run with no row also does this. The option
-`--keep-runs <days>` sets N. The default is 7. decant does not touch a folder whose name is not a
-stamp. A folder that decant cannot delete stays, and the next run tries again.
+`--keep-runs <days>` sets N. The default is 7. ask-marcel-office-sync does not touch a folder whose name is not a
+stamp. A folder that ask-marcel-office-sync cannot delete stays, and the next run tries again.
 
 ## The row
 
@@ -128,7 +128,7 @@ A row has these fields only when its source writes them. A caller reads a missin
 
 | Field | Sources | Value |
 |---|---|---|
-| `thread_id` | mailbox, group | The id of the thread that decant gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
+| `thread_id` | mailbox, group | The id of the thread that ask-marcel-office-sync gives. It is the `key` of a thread row. A mail row has the thread of the mail. |
 | `new_message_ids` | mailbox and group, thread row; chats; team | The ids of the new messages. |
 | `removed_message_ids` | mailbox and group, thread row; chats; team | The ids of the messages that are gone. |
 | `edited_message_ids` | chats, team | The ids of the messages that a person edited. |
@@ -143,7 +143,7 @@ A row has these fields only when its source writes them. A caller reads a missin
 
 ## The mailbox rows
 
-The mailbox gives two types of rows. decant compares the thread before the write with the thread
+The mailbox gives two types of rows. ask-marcel-office-sync compares the thread before the write with the thread
 after the write.
 
 - A thread row: one row for each thread that a run writes, when the write changed one or more of
@@ -156,10 +156,10 @@ after the write.
 - The stable key of a mail is its `internetMessageId` (the RFC `Message-ID`). It stays the same
   when the mail moves, and Graph gives the mail a new id. The function `mailKey`
   (`src/domain/message-record.ts`) is the one place that reads this key. Each row, note and index
-  that names a mail by its key uses it. `decant get "<key>"` finds the mail by this key and writes
+  that names a mail by its key uses it. `ask-marcel-office-sync get "<key>"` finds the mail by this key and writes
   its thread.
-- decant pairs a message before and after by its Graph id, or by its `mailKey`. Thus a mail that
-  moved is not a new message and a removed message. A thread that decant wrote before it recorded
+- ask-marcel-office-sync pairs a message before and after by its Graph id, or by its `mailKey`. Thus a mail that
+  moved is not a new message and a removed message. A thread that ask-marcel-office-sync wrote before it recorded
   its messages has no key to pair. In such a thread, a mail that moved is one new id and one
   removed id.
 - `added`: a thread that is new in `kb/`. All its messages are in `new_message_ids`.
@@ -169,10 +169,10 @@ after the write.
 - `updated`: all other changes. `what` holds `new_message`, `removed_message`, `folder`, `flag`,
   `category`, `importance`, `read` and `draft_body`, as they apply.
 - `read`: you read a message, or you marked it as unread.
-- `draft_body`: you changed the text of a draft. A draft keeps its Graph id, so decant compares the
+- `draft_body`: you changed the text of a draft. A draft keeps its Graph id, so ask-marcel-office-sync compares the
   time of the last change in Graph (`lastModifiedDateTime`). Graph also changes this time for a
   flag, a category or a read. Thus `draft_body` comes only when no other mark of the draft changed.
-  decant does not compare this time for a message that is not a draft.
+  ask-marcel-office-sync does not compare this time for a message that is not a draft.
 - `who`: `me` when each new message is a draft or comes from one of your addresses (the letter case
   does not count). `other` when one or more new messages come from a different person. With no new
   message: `me` when the only change is `draft_body`, because a draft is in your mailbox. Else
@@ -180,7 +180,7 @@ after the write.
 - `when`: the received time of the newest new message. With no new message: the newest
   `lastModifiedDateTime` of the messages that changed. `null` when Graph gave no time, for example
   for a message that is gone.
-- No row: a thread that decant could not write, and a thread that decant wrote again with no change
+- No row: a thread that ask-marcel-office-sync could not write, and a thread that ask-marcel-office-sync wrote again with no change
   to its messages (for example, a file that a later run got).
 
 ### The mail rows
@@ -195,10 +195,10 @@ after the write.
 
 ### The first run after an upgrade
 
-A state file from before decant kept the read state and the change time has no value for them.
-decant does not compare a value that it did not keep. Thus the first run with the new version does
+A state file from before ask-marcel-office-sync kept the read state and the change time has no value for them.
+ask-marcel-office-sync does not compare a value that it did not keep. Thus the first run with the new version does
 not write each thread again and gives no `read` or `draft_body` row. Each thread gets the values the
-next time that decant writes it. After that, a read or an edit gives its row.
+next time that ask-marcel-office-sync writes it. After that, a read or an edit gives its row.
 
 The first run with the version that keeps the quoted part of each mail writes each thread note again
 one time. This run gives no row for these notes, because no mail and no mark changed.
@@ -213,20 +213,20 @@ one time. This run gives no row for these notes, because no mail and no mark cha
 A group inbox gives the thread rows of the mailbox, with the same rules, and these differences:
 
 - `source` is the name of the group with ` (group inbox)`, as the summary line shows it.
-- `key` and `thread_id` are the id of the thread that decant gives. It comes from the Graph id of the
+- `key` and `thread_id` are the id of the thread that ask-marcel-office-sync gives. It comes from the Graph id of the
   thread, which does not change.
 - `path` is relative to `kb/`, for example `Group inboxes/<group>/threads/<folder>/<note>.md`.
-- The ids in `new_message_ids` and `removed_message_ids` are the ids that decant gives each post:
+- The ids in `new_message_ids` and `removed_message_ids` are the ids that ask-marcel-office-sync gives each post:
   `<group id>|<thread id>|<post id>`. The note shows this id under the heading of each post, on the
   line `message_id`.
 - `who`: `me` when each new post comes from one of your addresses, `other` when one or more come from a
-  different person. If decant cannot read your addresses, each new post is from `other`.
+  different person. If ask-marcel-office-sync cannot read your addresses, each new post is from `other`.
 - A group inbox has no mail folders. Thus its rows have no `folder` and no `previous_folder`, and it
   gives no mail rows.
 - `removed`: the group no longer lists the thread. The note went to
   `kb/_archive/<day>/Group inboxes/...`.
-- Group threads have no delta in Graph. decant writes a thread again only when it has a new post. A
-  post that is gone from a thread gives `removed_message` only when decant writes the thread again.
+- Group threads have no delta in Graph. ask-marcel-office-sync writes a thread again only when it has a new post. A
+  post that is gone from a thread gives `removed_message` only when ask-marcel-office-sync writes the thread again.
 - The first run after the upgrade writes no thread again. A thread from before has the ids of its
   posts, so its next row has the correct ids.
 - The first run with the version that keeps the quoted part of each post writes each thread note
@@ -246,17 +246,17 @@ The chats give one row for each note of a chat and a day that a run writes or re
   the same. Its id is in `edited_message_ids`. `removed_message` is a message that a person deleted.
 - `removed`: no message of the day is left. The note went to `kb/_archive/<day of the run>/Chats/...`.
 - `who`: `me` when you wrote each new and each edited message, `other` when a different person wrote
-  one or more of them. Else `unknown`: Teams does not tell who deleted a message. decant compares the
+  one or more of them. Else `unknown`: Teams does not tell who deleted a message. ask-marcel-office-sync compares the
   writer of a message with the id of the signed-in user.
 - `when`: the time of the newest new message. `null` for an edit or a delete: Teams gives no time
   for them.
-- `archive_path`: decant moves the earlier note of a day to `kb/_archive/` before each write.
+- `archive_path`: ask-marcel-office-sync moves the earlier note of a day to `kb/_archive/` before each write.
 - No row: a day written again with the same messages, for example for a file or a picture that did
   not arrive before.
-- decant reads a chat again only when its last message changed. Thus an edit or a delete of an older
-  message gives its row when the chat gets a new message, and only for the days that decant reads
+- ask-marcel-office-sync reads a chat again only when its last message changed. Thus an edit or a delete of an older
+  message gives its row when the chat gets a new message, and only for the days that ask-marcel-office-sync reads
   again: the day of the last note and the days after it.
-- The first run after the upgrade writes no day again. A day that decant wrote before has no marks of
+- The first run after the upgrade writes no day again. A day that ask-marcel-office-sync wrote before has no marks of
   its messages. The next write of such a day gives `updated` with `what: ["content"]` and no ids, one
   time. After that, the rows have the ids.
 
@@ -278,16 +278,16 @@ holds the post and all its replies.
 - `removed`: the root post was deleted in Teams. `removed_message_ids` holds the post and its replies
   that were not deleted before.
 - `who`: `me` when you wrote each new and each edited message, `other` when a different person wrote
-  one or more of them. Else `unknown`: Graph does not tell who deleted a message. decant compares the
+  one or more of them. Else `unknown`: Graph does not tell who deleted a message. ask-marcel-office-sync compares the
   writer of a message with the id of the signed-in user.
 - `when`: the newest `lastModifiedDateTime` of the messages that changed. For `added` and `removed`,
   the `lastModifiedDateTime` of the post.
-- `archive_path`: decant moves the earlier note of a post to `kb/_archive/` before each write.
-- No row: a post that decant writes again with no new, edited or deleted message, for example after
+- `archive_path`: ask-marcel-office-sync moves the earlier note of a post to `kb/_archive/` before each write.
+- No row: a post that ask-marcel-office-sync writes again with no new, edited or deleted message, for example after
   a reaction.
-- decant reads the delta of each channel with the replies of each post (`expand: replies`). Graph
+- ask-marcel-office-sync reads the delta of each channel with the replies of each post (`expand: replies`). Graph
   gives a post again when its `lastModifiedDateTime` changes: a new reply changes it. When an edit
-  or a delete of a reply does not change it, decant sees that change with the next change of the post.
+  or a delete of a reply does not change it, ask-marcel-office-sync sees that change with the next change of the post.
 - The first run after the upgrade reads each channel again from the start, one time, because a cursor
   from before does not give the replies. It writes no post again that did not change, and it keeps
   the marks of the messages of each post. A post written before the marks gives `updated` with
@@ -320,9 +320,9 @@ a run adds, changes or removes.
   changes or when the item is removed. When they write a note again at the same path,
   `archive_path` is `null`.
 - No row: a change that the note does not show (for example, a new order of the cards in a bucket),
-  and a note that decant writes again only for its links or its ids.
+  and a note that ask-marcel-office-sync writes again only for its links or its ids.
 - Each To Do list is its own source. Thus a task that moves to a different list gives one `removed`
-  row in the old list and one `added` row in the new list. decant does not pair the two rows. The
+  row in the old list and one `added` row in the new list. ask-marcel-office-sync does not pair the two rows. The
   id of an event stays the same while the event stays in the default calendar. The id of a Planner
   task stays the same when it moves to a different bucket.
 
@@ -342,7 +342,7 @@ the run before. It does this only for the occurrences in the time that the two a
   occurrence, an occurrence that has an event row in the same run, and each occurrence of the first
   agenda.
 - No row: a change of `sensitivity` or of `show_as` (see `README.md`, The agenda).
-- decant records these rows before it writes the new agenda. Thus a run that is killed between the
+- ask-marcel-office-sync records these rows before it writes the new agenda. Thus a run that is killed between the
   two gives the rows again.
 
 ### The first run after the ids
@@ -362,7 +362,7 @@ gives one row for each file that a run converts, moves or removes.
 - `key` is the Graph id of the file (the drive item id). The id stays the same when the file gets a
   new name or moves to a different folder of the same library. A file that moves to a different
   library gives one `removed` row and one `added` row.
-- `path` is the note of the file: the first markdown file that decant wrote for it. For a
+- `path` is the note of the file: the first markdown file that ask-marcel-office-sync wrote for it. For a
   workbook, this is the note beside the workbook.
 - `added`: the file is new in `kb/`. `what` is empty.
 - `updated`: the content of the file changed (its `cTag`), with `what: ["content"]`. If the note
@@ -372,15 +372,15 @@ gives one row for each file that a run converts, moves or removes.
 - `removed`: the file is gone from the library. `when` is `null`.
 - `when`: `lastModifiedDateTime` of the file.
 - `who`, for `added` and `updated`: Graph gives the address of the person who changed the file
-  last. decant compares it with your addresses, which the mailbox sync keeps (the letter case does
+  last. ask-marcel-office-sync compares it with your addresses, which the mailbox sync keeps (the letter case does
   not count). `me`: one of your addresses. `other`: a different address. `unknown`: Graph gave no
-  address, or decant has no address of yours because the mailbox was never synced.
+  address, or ask-marcel-office-sync has no address of yours because the mailbox was never synced.
 - `who`, for `moved` and `removed`: `unknown`. A move of a folder does not change the person who
   changed the file last, and Graph does not tell who deleted a file.
-- `archive_path`: where the earlier note went under `kb/_archive/`. decant moves the earlier files
+- `archive_path`: where the earlier note went under `kb/_archive/`. ask-marcel-office-sync moves the earlier files
   of a file there before each new conversion.
-- No row: a file that decant leaves out for its kind or its size (it has no note), a file that
-  decant could not convert, and a file that decant converts again at the same version to get back
+- No row: a file that ask-marcel-office-sync leaves out for its kind or its size (it has no note), a file that
+  ask-marcel-office-sync could not convert, and a file that ask-marcel-office-sync converts again at the same version to get back
   a part that it could not read before. A folder and the `.pod` file of a Loop workspace give no
   row.
 
@@ -391,12 +391,12 @@ the ids does not have them. The first run of each library after the upgrade adds
 the front matter of each note on disk. It takes the ids from the state of the library, so it
 downloads no file and converts no file. This run gives no row for these notes.
 
-- decant does not change a note that already has `item_id`, or a note whose front matter it cannot
+- ask-marcel-office-sync does not change a note that already has `item_id`, or a note whose front matter it cannot
   read.
-- If decant cannot write a note, the report of the library names the file as failed. The next run
+- If ask-marcel-office-sync cannot write a note, the report of the library names the file as failed. The next run
   tries again.
 - When all notes of a library have the ids, the state of the library holds `idsStamped: true`, and
-  decant does not do this again.
+  ask-marcel-office-sync does not do this again.
 
 ## The rows of the pages of a notebook
 
@@ -417,7 +417,7 @@ A OneNote notebook gives one row for each page that a run writes, moves or remov
 - `archive_path`: where the earlier note went under `kb/_archive/`, when the note moved or the page
   is gone. A page that changes at the same path replaces its note, so this row has no
   `archive_path`.
-- No row: a page that decant could not read or write, and a page in a section that decant could
+- No row: a page that ask-marcel-office-sync could not read or write, and a page in a section that ask-marcel-office-sync could
   not list.
 
 ### The first run of a notebook after the ids
@@ -425,13 +425,13 @@ A OneNote notebook gives one row for each page that a run writes, moves or remov
 The note of a page has `page_id`, `section_id` and `notebook_id` in its front matter. The first run
 of each notebook after the upgrade adds the three ids to each note on disk that does not have them.
 It takes the ids from the state of the notebook, so it reads no page. This run gives no row for
-these notes. The rules are the same as for a library: decant does not change a note that has
-`page_id` or a note whose front matter it cannot read, the report names a note that decant could
+these notes. The rules are the same as for a library: ask-marcel-office-sync does not change a note that has
+`page_id` or a note whose front matter it cannot read, the report names a note that ask-marcel-office-sync could
 not write, and the state of the notebook then holds `idsStamped: true`.
 
 ## The rows of the SharePoint lists
 
-The lists of a site give one row for each list that a run writes, moves or removes. decant writes a
+The lists of a site give one row for each list that a run writes, moves or removes. ask-marcel-office-sync writes a
 list as one table, so a row tells that the table changed. It does not tell which rows of the list
 changed.
 
@@ -439,7 +439,7 @@ changed.
 - `key` is the Graph id of the list. The id stays the same when the list gets a new name.
 - `path` is the table of the list.
 - `added`: the list is new in `kb/`. `what` is empty.
-- `updated`: the rows or the columns of the list changed, with `what: ["content"]`. decant compares
+- `updated`: the rows or the columns of the list changed, with `what: ["content"]`. ask-marcel-office-sync compares
   a fingerprint of the shown columns and of the rows.
 - `moved`: the rows are the same, and the list has a new name, so its table is at a different
   path. `what` is empty.
@@ -449,7 +449,7 @@ changed.
 - `who` is always `unknown`.
 - `archive_path`: where the earlier table went under `kb/_archive/`, when the table moved or the
   list is gone. A table that changes at the same path replaces the earlier table.
-- No row: a list that decant could not read or write.
+- No row: a list that ask-marcel-office-sync could not read or write.
 
 The first run of the lists of a site after the ids adds `list_id` and `site_id` to each table on
 disk, with the same rules as for a notebook. The state of the lists then holds `idsStamped: true`.
@@ -468,13 +468,13 @@ The org chart (`_org-chart.md`) gives no row.
   - `content`: a different value that the page shows changed: the name, the address, a phone
     number, the office, the Teams or the reports.
   A new name moves the page, so this row also has `previous_path`.
-- `removed`: the person is in no Team that decant reads. `when` is `null`.
+- `removed`: the person is in no Team that ask-marcel-office-sync reads. `when` is `null`.
 - `when` is always `null`: the directory does not give the time of a change. `who` is always
   `unknown`.
 - `archive_path`: where the earlier page went under `kb/_archive/`, when the page moved or the
   person is gone.
-- No row: a page that decant writes again only for a new link to a different page, and a person
-  whose profile decant could not read.
+- No row: a page that ask-marcel-office-sync writes again only for a new link to a different page, and a person
+  whose profile ask-marcel-office-sync could not read.
 
 A page from a run before the rows has no record of its role. Its first change gives `content`,
 not `role`. The first run after the ids adds `user_id` to each page on disk, with the same rules as
@@ -482,7 +482,7 @@ for a notebook. The state of the directory then holds `idsStamped: true`.
 
 ## The pruned rows
 
-`decant prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
+`ask-marcel-office-sync prune --older-than <days>`, and a sync with a prune number, give one row for each unit that
 the prune deletes. A unit is one note with its own files: a mail thread, a thread of a group inbox,
 a post of a channel, a day of a chat, a OneNote page, an event, a task, a file of a library, a day
 folder of `kb/_archive/`, or an item of `kb/Picked/`.

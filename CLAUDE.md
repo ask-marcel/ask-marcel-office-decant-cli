@@ -12,10 +12,9 @@ test.
 
 ## What this repo is
 
-`decant`, a Bun CLI that mirrors Microsoft 365 sources into `kb/` as markdown for local agents to
-read. The name is the job: to decant is to pour the wine off the sediment, and what lands in `kb/`
-is what a reader or an agent can use, with Outlook's link wrappers and a notification's chrome left
-in the bottle. Sources:
+`ask-marcel-office-sync`, a Bun CLI that mirrors Microsoft 365 sources into `kb/` as markdown for local agents to
+read. What lands in `kb/` is what a reader or an agent can use, without Outlook's link wrappers and a
+notification's chrome. Sources:
 SharePoint document libraries and the Outlook mailbox (conversations, attachments, linked files).
 Graph access goes through the `ask-marcel-office-cli` package used as a **library**
 (`commands['<name>'].execute(graph, params)`), never by shelling out to its CLI binary.

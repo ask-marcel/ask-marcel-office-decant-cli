@@ -100,10 +100,10 @@ the dependency, so the adapter adds no deadline of its own; it only adds the ret
 `ASKMARCEL_TOKEN_<TIER>` variables, else from the token helper of the program
 `ask-marcel-office-auth`, which the package `ask-marcel-office-cli` installs. The
 library finds the helper through `ASKMARCEL_TOKEN_COMMAND`, then `~/.ask-marcel/token-helper.json`,
-then `ask-marcel-office-auth` on `PATH`. Thus `decant` needs no dependency on the auth package.
+then `ask-marcel-office-auth` on `PATH`. Thus `ask-marcel-office-sync` needs no dependency on the auth package.
 
 `createReadClient({ interactive })` and `createWriteClient({ interactive })` say if a person is at
-the computer. When the option is not given, the library uses `process.stdin.isTTY`. decant gives
+the computer. When the option is not given, the library uses `process.stdin.isTTY`. ask-marcel-office-sync gives
 `interactive: true` only for a sync that can ask questions (`asksAPerson` in
 `src/composition/options.ts`): `update`, `get` and a run with `--yes` give `false`. An interactive helper can open a browser to
 sign in. With `interactive: false`, the helper opens no browser and stops after 90 seconds at most,
@@ -117,7 +117,7 @@ library fills the bin names in its own messages.
 `convert-mail-attachment-to-pdf` and `convert-group-post-attachment-to-pdf` are in
 `@ask-marcel/office-write` since 3.0. `src/composition/pdf-renders.ts` adds these two commands to the
 registry, bound to `createWriteClient()`. Their effect is `transient-upload`, and the write gate
-always lets such a command run, so decant needs no write switch.
+always lets such a command run, so ask-marcel-office-sync needs no write switch.
 
 ## Teams chats
 
@@ -134,7 +134,7 @@ Params are listed with their canonical keys; `?` marks optional.
 | Command | Params | Ok-value |
 |---|---|---|
 | `search-all-accessible-sites` | `query?`, `countFiles?` | `{ value: site[], count, truncated?, ...counters }` |
-| `search-all-files` | `query`, `top?` (1 to 5000, default 100) | `{ value: driveItem[], count, truncated?: true, note? }`. decant gives `top: '5000'` to the `filetype:pod` search (Loop workspaces) and to the search by name. When the index has more files than the answer, `truncated` is `true`: decant uses the files found and writes a warn line (`workspaces.truncated` or `files.truncated`, with the count found) |
+| `search-all-files` | `query`, `top?` (1 to 5000, default 100) | `{ value: driveItem[], count, truncated?: true, note? }`. ask-marcel-office-sync gives `top: '5000'` to the `filetype:pod` search (Loop workspaces) and to the search by name. When the index has more files than the answer, `truncated` is `true`: ask-marcel-office-sync uses the files found and writes a warn line (`workspaces.truncated` or `files.truncated`, with the count found) |
 | `get-sharepoint-site-by-path` | `hostname`, `path` | one `site` |
 | `list-sharepoint-site-drives` | `siteId`, OData minus `skip` | `{ value: drive[] }` |
 | `get-drive-root-item` | `driveId`, `select?`, `expand?` | one `driveItem` |
@@ -145,7 +145,7 @@ Params are listed with their canonical keys; `?` marks optional.
 | `download-drive-item-as-pdf` | `driveId`, `itemId`, `tenantId?` | `{ contentType: 'application/pdf', size, base64 }`; a plain-text source short-circuits to `{ ..., text, passthrough: true, note }` |
 | `download-drive-item-as-markdown` | `driveId`, `itemId`, `tenantId?`, `includeMetadata?`, `inlineImages?`, `keepQuoted?`, `maxCells?` | `{ contentType: 'text/markdown' \| 'text/plain', size, text }` |
 | `convert-local-file-to-markdown` | `path`, `includeMetadata?`, `inlineImages?`, `keepQuoted?`, `includeImages?`, `maxCells?` | single file: `{ contentType, size, text }`; zip: `{ count, files: [{ path, contentType, size, text } \| { path, note }] }` |
-| `get-current-user` | `select?`, `expand?`, strict schema | one `user`. decant asks for `mail` and `userPrincipalName`, the addresses that the mailbox sends from. |
+| `get-current-user` | `select?`, `expand?`, strict schema | one `user`. ask-marcel-office-sync asks for `mail` and `userPrincipalName`, the addresses that the mailbox sends from. |
 | `list-mail-folders` | OData only, strict schema | `{ value: mailFolder[] }`; **no `wellKnownName` in v1.0**, so Junk/Deleted/Drafts/Outbox can only be matched by localised `displayName` |
 | `list-mail-child-folders` | `mailFolderId`, OData | `{ value: mailFolder[] }` |
 | `list-mail-folder-messages-delta` | `mailFolderId`, `top?`, `select?`, `filter?`, `expand?` (no `skip`, `orderby`) | `{ value: message[], '@odata.nextLink'?, '@odata.deltaLink'? }` |
