@@ -1,0 +1,58 @@
+# Changelog
+
+What a person or a program that runs decant has to know about each version. The reason for each
+change is in `git log`.
+
+Each version has one section: its number and its date, then `Changes for callers`, what a script or a
+reader of `kb/` has to change, or `None`, then what is new. A change that a caller can see adds its
+line under `Unreleased` in the same pull request. A release gives that section the number of
+`package.json` and its date, and starts a new `Unreleased`.
+
+## Unreleased
+
+### Changes for callers
+
+- **The sign-in is a program of its own.** Run `ask-marcel-office-auth login` one time before the
+  first run. `decant update`, `decant get` and a run with `--yes` never open a browser: with a lapsed
+  sign-in they stop with exit code 1.
+- **`--no-ocr` and `--ocr-lang` are gone.** decant saves a picture and does not read its text. A
+  command that has one of these options stops with exit code 2.
+- **Exit code 4 is new**: another decant process uses the same knowledge base, and this run did
+  nothing. A run that writes holds `kb/.decant.lock`.
+- **The mailbox also reads the drafts, the bin and the junk.** Only the outbox is left out.
+- **A run prints new lines on stdout**: `changes: <path>` when it changed something, and
+  `problems: <path>` when it could not get something. Find each by its start.
+- **The quoted part of a message is under a marker line** in the notes of the mail and the group
+  inboxes: `<!-- decant:quoted-part -->`. Each such note is written again one time after the
+  upgrade, with no row in the change file.
+- **The notes name the ids of their item** and of the source it is in. The first run after the upgrade
+  writes the notes of the calendar, To Do and Planner again, with no row in the change file.
+- On Windows, a sync refuses an export folder with a path longer than 108 characters.
+
+### Added
+
+- `decant get <address, id or path>`: one file, one mail conversation, or one file of the disk.
+- The Teams chats: `--chats all` and `--chat <name>`.
+- The change file and the problem file of each run, in `kb/_runs/`, and `--keep-runs`.
+- `decant prune`, and `--prune-older-than` for a prune after each sync.
+- `--sites all`, `--loop all`, `--teams all`, `--groups all`, `--todo-lists all`, `--notebooks all`,
+  `--plans all`, `--lists all` and `--onedrive`. Source flags can be combined in one command.
+- `update --max-age <minutes>`, `--since-days <n>` and `--convert-timeout <seconds>`.
+- `Calendar/_agenda.jsonl`: each occurrence from 7 days back to 14 days forward.
+
+### Changed
+
+- Each file converts in a child process with a time limit, so one file cannot stop a run.
+- A file or a chat that you have no access to is left in place and named, not counted as failed.
+
+### Security
+
+- `mammoth` 1.12.3 (GHSA-fp33-4hh4-xjj5, high): a `.docx` made to be slow could hold up a run.
+
+## 0.1.1 (2026-11-12)
+
+The version on npm. It is older than all of the above.
+
+## 0.1.0 (2026-09-03)
+
+The first release: the document libraries of SharePoint and an Outlook mailbox as markdown.
