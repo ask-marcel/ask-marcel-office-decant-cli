@@ -96,6 +96,50 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(recorded[1]).toEqual({ name: 'convert-calendar-event-attachment-to-markdown', params: { eventId: 'AAMkAGI-event', attachmentId: 'att-1', includeMetadata: 'true' } });
   });
 
+  it('a file on an invitation is converted in a child process with its metadata, and an embedded email still by Graph', async () => {
+    const recorded: Recorded[] = [];
+    const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];
+    const attachments = [
+      { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-other', name: 'Map.pdf', contentBytes: Buffer.from('%PDF').toString('base64') },
+      { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-file', name: 'Venues.xlsx', contentBytes: Buffer.from('PK sheet').toString('base64') },
+      { '@odata.type': '#microsoft.graph.itemAttachment', id: 'att-item', name: 'Re: Venues' },
+    ];
+    const reader = createCalendarReaderFromCall(
+      async (name, params) => {
+        recorded.push({ name, params });
+        return ok(name === 'get-calendar-event' ? { id: 'AAMkAGI-event', attachments } : { text: '# Re: Venues' });
+      },
+      async (bytes, name, params) => {
+        children.push({ text: new TextDecoder().decode(bytes), name, params });
+        return ok({ text: '| Venue | Cost |' });
+      }
+    );
+
+    expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-file')).toEqual({ ok: true, value: '| Venue | Cost |' });
+    expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-item')).toEqual({ ok: true, value: '# Re: Venues' });
+    expect(children).toEqual([{ text: 'PK sheet', name: 'Venues.xlsx', params: { includeMetadata: 'true' } }]);
+    expect(recorded.map((call) => call.name)).toEqual(['get-calendar-event', 'get-calendar-event', 'convert-calendar-event-attachment-to-markdown']);
+    expect(recorded[0]?.params).toEqual({ eventId: 'AAMkAGI-event', select: 'id', expand: 'attachments' });
+  });
+
+  it('a file on an invitation that passes the time limit fails with the limit as its reason, and an event that will not read fails the same way', async () => {
+    const attachment = { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-file', name: 'Agenda.docx', contentBytes: 'UEs=' };
+    const late = createCalendarReaderFromCall(
+      async () => ok({ attachments: [attachment] }),
+      async () => err({ type: 'api_error', message: 'the conversion took longer than 120 s and was stopped' })
+    );
+    const unread = createCalendarReaderFromCall(
+      async () => err({ kind: 'permanent', message: 'Graph is busy' }),
+      async () => ok({ text: 'never asked' })
+    );
+
+    expect(await late.attachmentMarkdown('AAMkAGI-event', 'att-file')).toEqual({
+      ok: false,
+      error: { kind: 'permanent', message: 'the conversion took longer than 120 s and was stopped' },
+    });
+    expect(await unread.attachmentMarkdown('AAMkAGI-event', 'att-file')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
+  });
+
   it('the occurrences of a range are asked of the calendar view with the fields the agenda shows, page after page, and a failing page fails the read', async () => {
     const occurrence = (id: string, day: string): Record<string, unknown> => ({
       id,

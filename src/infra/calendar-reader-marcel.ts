@@ -4,7 +4,8 @@ import { canonicalCursor } from '../domain/utilities/graph-cursor.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from '../use-cases/ports/calendar-reader.ts';
-import type { MarcelCall } from './drive-reader-marcel.ts';
+import { fileAttachmentOf, textFrom } from './drive-reader-marcel.ts';
+import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { listOf, readString } from './mail-reader-marcel.ts';
 
 // The delta takes a page size and nothing else, and answers `id, type, start, end` per event, so
@@ -36,10 +37,25 @@ const attachmentOf = (raw: unknown): EventAttachment | undefined => {
   return id === undefined ? undefined : { id, name: readString(raw, 'name') ?? id, contentType: readString(raw, 'contentType') ?? '', size: readNumber(raw, 'size') };
 };
 
-export const createCalendarReaderFromCall = (call: MarcelCall): CalendarReader => {
+// One attachment out of an event read with its attachments. Graph gives the bytes as `contentBytes`; the
+// library copies them to `base64` for a mail or a post, and here nothing does.
+const fileOnEvent = (raw: unknown, attachmentId: string): ReturnType<typeof fileAttachmentOf> => {
+  const attachments = typeof raw === 'object' && raw !== null && 'attachments' in raw && Array.isArray(raw.attachments) ? raw.attachments : [];
+  const found: unknown = attachments.find((entry: unknown) => readString(entry, 'id') === attachmentId);
+  return typeof found === 'object' && found !== null ? fileAttachmentOf({ ...found, base64: readString(found, 'contentBytes') }) : undefined;
+};
+
+// `convertBytes` converts a file on an event in a child process with a time limit: an invitation comes
+// from outside, and a file made to be slow would hold up the whole run. Absent, the library converts it here.
+export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): CalendarReader => {
   const page = async (name: string, params: Record<string, string>): Promise<Result<EventDeltaPage, CalendarReaderError>> => {
     const raw = await call(name, params);
     return raw.ok ? ok(parseEventDelta(raw.value)) : raw;
+  };
+
+  const markdownFromGraph = async (eventId: string, attachmentId: string): Promise<Result<string, CalendarReaderError>> => {
+    const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true' });
+    return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
   };
 
   return {
@@ -81,10 +97,14 @@ export const createCalendarReaderFromCall = (call: MarcelCall): CalendarReader =
       );
     },
     // With its metadata, the way a mail attachment is converted, so the library's own stamp on the
-    // text says what it converted; the document drops that stamp for one of its own.
+    // text says what it converted; the document drops that stamp for one of its own. The library has no
+    // command for the bytes of one attachment of an event, so the event is read with all of them.
     attachmentMarkdown: async (eventId, attachmentId) => {
-      const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true' });
-      return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+      if (convertBytes === undefined) return markdownFromGraph(eventId, attachmentId);
+      const raw = await call('get-calendar-event', { eventId, select: 'id', expand: 'attachments' });
+      if (!raw.ok) return raw;
+      const file = fileOnEvent(raw.value, attachmentId);
+      return file === undefined ? markdownFromGraph(eventId, attachmentId) : textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
     },
     // Read whole before it is handed back: half an agenda would read as occurrences that are gone. The
     // `seen` set ends a cursor that points at itself.
