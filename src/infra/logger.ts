@@ -2,8 +2,25 @@ import { createLogger, format, transports } from 'winston';
 import type { Logger } from '../use-cases/ports/logger.ts';
 
 // Secrets plus the natural identifiers this sync handles (rule 27): mail subjects,
-// bodies, participants and file names are content, never log fields.
-const REDACTED_KEYS = new Set(['password', 'token', 'authorization', 'apikey', 'secret', 'email', 'phone', 'subject', 'body', 'participants', 'filename', 'path', 'weburl']);
+// bodies, participants and file names are content, never log fields. The name of a site, of a linked
+// file or of the folder a source is kept in can hold the name of a person.
+const REDACTED_KEYS = new Set([
+  'password',
+  'token',
+  'authorization',
+  'apikey',
+  'secret',
+  'email',
+  'phone',
+  'subject',
+  'body',
+  'participants',
+  'name',
+  'filename',
+  'folder',
+  'path',
+  'weburl',
+]);
 
 const redactFormat = format((info) => {
   for (const key of Object.keys(info)) {

@@ -45,6 +45,19 @@ describe('logging what the sync is doing', () => {
     expect(written.join('')).toContain('01ABC');
   });
 
+  it('the name of a site or of a linked file, and the folder a source is kept in, are redacted: each can hold the name of a person', async () => {
+    captureStderr();
+    const logger = createWinstonLogger('info');
+
+    logger.warn('linked.failed', { itemId: '01ABC', name: 'Evaluation of Jane Doe.docx', cause: 'permanent' });
+    logger.warn('sync.site-name-collision', { siteId: 'contoso,1,2', name: 'Jane Doe and Li Wei' });
+    logger.warn('sync-state.unreadable', { folder: 'Teams chats/Jane Doe', cause: 'invalid-json' });
+    await settle();
+
+    expect(written.join('')).not.toContain('Jane Doe');
+    for (const kept of ['01ABC', 'permanent', 'contoso,1,2', 'invalid-json']) expect(written.join('')).toContain(kept);
+  });
+
   it('an event below the configured level is not written at all', async () => {
     captureStderr();
     const logger = createWinstonLogger('error');

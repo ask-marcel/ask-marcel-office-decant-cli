@@ -533,6 +533,16 @@ describe('following the SharePoint files a conversation points at', () => {
     expect(logger.calls.some((call) => call.event === 'linked.failed')).toBe(true);
   });
 
+  it('a linked document that cannot be written is logged with the kind of the failure and no path, which can hold a name', async () => {
+    const { logger } = await run({
+      reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
+      drive: items,
+      files: { failWritesMatching: '_linked/' },
+    });
+
+    expect(logger.calls.find((call) => call.event === 'linked.failed')?.meta).toEqual({ itemId: '01ABC', name: 'Rapport.docx', cause: 'write-failed' });
+  });
+
   it('a message whose links cannot be looked up leaves the conversation intact', async () => {
     const { outcome, files } = await run({
       reader: { conversations: { [CONV]: [message()] }, failMessages: { m1: { kind: 'transient', message: 'timeout' } }, bodies: { m1: 'body' } },
