@@ -18,7 +18,7 @@ describe('land workflow', () => {
   it('lands only after a green ci run of a pull request from this repository, and LAND_ON_GREEN=off stops it', async () => {
     const condition = String(at(await landJob(), 'if'));
     expect(condition).toBe(
-      "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && vars.LAND_ON_GREEN != 'off'"
+      "github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && vars.LAND_ON_GREEN != 'off' && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')"
     );
   });
 

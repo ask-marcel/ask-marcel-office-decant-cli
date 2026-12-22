@@ -24,6 +24,8 @@ jobs:
       - name: no landed or day-old branch (rule 38)
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || github.ref_name }}
+          # release/ is the script's own default; a dependabot/ branch waits for the owner, who merges it by hand
+          KEEP_BRANCHES: '^(release|dependabot)/'
         run: bash scripts/check-branches.sh
       - name: main is the default branch and protected, merges rebase only (rule 38)
         if: ${{ !cancelled() }}
