@@ -213,7 +213,8 @@ seconds: 12.0 people People
 ```
 
 A line gives the seconds, the kind of source and its name. A source that failed has no name on its
-line. The time to list the sources before the first one is in no line.
+line. A source that fails before its sync starts, for example a team whose channels decant cannot
+list, gets no line. The time to list the sources before the first one is in no line.
 
 The first run after an upgrade from a version with no ids in the notes of the calendar, To Do and
 Planner writes each of these notes again, to add the ids. This run gives no row for these notes.
@@ -2049,7 +2050,7 @@ Read once at startup, in `src/composition/config.ts`:
 | Variable | Meaning | Default |
 |---|---|---|
 | `KB_ROOT` | Folder the knowledge base is written to. `--out` has priority over it | `kb` |
-| `KB_LOG_LEVEL` | Winston level; logs go to stderr, output to stdout | `error` |
+| `KB_LOG_LEVEL` | Winston level; logs go to stderr, output to stdout. Each log line is JSON and has a `timestamp` in UTC | `error` |
 
 ## Development
 
