@@ -12,7 +12,7 @@ afterAll(() => {
 
 describe('the lock file of a knowledge base on disk', () => {
   it('the first create makes the file and its folder, and a second create finds the file there and leaves it', async () => {
-    const path = join(root, 'first-run', 'kb', '.decant.lock');
+    const path = join(root, 'first-run', 'kb', '.sync.lock');
     const lock = createLockFileAt(path);
 
     expect(await lock.create('one')).toEqual({ ok: true, value: 'created' });
@@ -22,7 +22,7 @@ describe('the lock file of a knowledge base on disk', () => {
   });
 
   it('a removed lock is gone, and a remove of a lock that is not there is no error', async () => {
-    const path = join(root, 'removed', '.decant.lock');
+    const path = join(root, 'removed', '.sync.lock');
     const lock = createLockFileAt(path);
     await lock.create('one');
 
@@ -34,7 +34,7 @@ describe('the lock file of a knowledge base on disk', () => {
   it('a lock in a folder that is a file cannot be made, and the cause says so', async () => {
     const blocker = join(root, 'blocker');
     writeFileSync(blocker, 'a file');
-    const made = await createLockFileAt(join(blocker, '.decant.lock')).create('one');
+    const made = await createLockFileAt(join(blocker, '.sync.lock')).create('one');
 
     expect(made.ok === false && made.error.kind).toBe('write-failed');
   });
