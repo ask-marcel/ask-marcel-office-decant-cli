@@ -4,32 +4,70 @@
 //   bun scripts/check-release-tarball.ts <tarball>
 //
 // Bun and npm each install it in an empty folder with an empty home. The installed program answers
-// --version and --help, and converts a workbook of the disk, which needs both the library and SheetJS from inside
-// the package. Needs the npm registry. It signs in to nothing.
+// --version and --help, and converts a workbook of the disk, which needs both the library and SheetJS
+// from inside the package. Needs the npm registry. It signs in to nothing.
 
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { INSIDE, inTemporaryFolder, insidePackages, isRegistryRange, rangesOf, readLibraries, run } from './release-tarball.ts';
 import type { Manifest } from './release-tarball.ts';
 import { NOTICES, inlinedPackages, noticeProblems } from './third-party-notices.ts';
-import { INSIDE, inTemporaryFolder, insidePackages, isRegistryRange, rangesOf, run } from './release-tarball.ts';
 
+const ROOT = join(import.meta.dir, '..');
 const FOREIGN_SCOPE = '@ask-marcel/';
-const STRAY = /\.test\.ts$|^src\/test-helpers\/|\.tgz$/;
+const TEST_ONLY = /\.test\.ts$|^src\/test-helpers\//;
 
-type Inside = ReadonlyArray<readonly [string, ReadonlyArray<string>]>;
+// Every field that a release may have. One that is not here can bring in a package (`optionalDependencies`,
+// `peerDependencies`), run a command (`scripts`) or name a person (`author`).
+const FIELDS = new Set(['name', 'version', 'description', 'keywords', 'license', 'homepage', 'repository', 'bugs', 'type', 'module', 'bin', 'files', 'engines', 'dependencies']);
+const LIBRARY_FIELDS = new Set(['name', 'version', 'license', 'type', 'main', 'exports']);
 
-export const releaseProblems = (manifest: Manifest, files: ReadonlyArray<string>, inside: Inside): ReadonlyArray<string> => {
-  const expected = inside.flatMap(([name, own]) => own.map((file) => `${INSIDE}/${name}/${file}`));
-  return [
-    ...rangesOf(manifest)
-      .filter(([, range]) => !isRegistryRange(range))
-      .map(([name, range]) => `package.json asks for ${name} at ${range}`),
-    ...rangesOf(manifest)
-      .filter(([name]) => name.startsWith(FOREIGN_SCOPE))
-      .map(([name]) => `package.json asks npm for ${name}, a name that belongs to somebody else`),
-    ...expected.filter((file) => !files.includes(file)).map((file) => `${file} is missing`),
-    ...files.filter((file) => STRAY.test(file)).map((file) => `${file} does not belong in a release`),
-  ];
+const fieldProblems = (label: string, manifest: Manifest, known: ReadonlySet<string>): ReadonlyArray<string> =>
+  Object.keys(manifest)
+    .filter((field) => !known.has(field))
+    .map((field) => `${label} has the field ${field}`);
+
+export const libraryProblems = (library: Manifest): ReadonlyArray<string> => fieldProblems(`the package.json of ${library.name}`, library, LIBRARY_FIELDS);
+
+export const manifestProblems = (manifest: Manifest): ReadonlyArray<string> => [
+  ...fieldProblems('package.json', manifest, FIELDS),
+  ...rangesOf(manifest)
+    .filter(([, range]) => !isRegistryRange(range))
+    .map(([name, range]) => `package.json asks for ${name} at ${range}`),
+  ...rangesOf(manifest)
+    .filter(([name]) => name.startsWith(FOREIGN_SCOPE))
+    .map(([name]) => `package.json asks npm for ${name}, a name that belongs to somebody else`),
+];
+
+// The files of a release: the committed sources with no test, the libraries, and the texts beside them.
+export const releaseFiles = (committed: ReadonlyArray<string>, inside: ReadonlyArray<readonly [string, ReadonlyArray<string>]>): ReadonlyArray<string> => [
+  ...['package.json', 'README.md', 'LICENSE', NOTICES],
+  ...committed.filter((file) => file.startsWith('src/') && !TEST_ONLY.test(file)),
+  ...inside.flatMap(([name, own]) => own.map((file) => `${INSIDE}/${name}/${file}`)),
+];
+
+export const fileProblems = (files: ReadonlyArray<string>, expected: ReadonlyArray<string>): ReadonlyArray<string> => [
+  ...expected.filter((file) => !files.includes(file)).map((file) => `${file} is missing`),
+  ...files.filter((file) => !expected.includes(file)).map((file) => `${file} does not belong in a release`),
+];
+
+const packageOf = (specifier: string): string =>
+  specifier
+    .split('/')
+    .slice(0, specifier.startsWith('@') ? 2 : 1)
+    .join('/');
+
+// What the code imports has to come from inside the package or from the registry.
+export const importProblems = (imported: ReadonlyArray<string>, manifest: Manifest, inside: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const known = new Set([...inside, ...rangesOf(manifest).map(([name]) => name)]);
+  const wanted = new Set(imported.filter((specifier) => !/^(?:\.|node:|bun(?::|$))/.test(specifier)).map(packageOf));
+  return [...wanted].filter((name) => !known.has(name)).map((name) => `the code imports ${name}, and package.json does not ask for it`);
 };
+
+// `tested`: the version of each package that the tests of this repository ran on.
+export const versionProblems = (manifest: Manifest, tested: Readonly<Record<string, string>>): ReadonlyArray<string> =>
+  rangesOf(manifest)
+    .filter(([name, range]) => !Bun.semver.satisfies(tested[name] ?? '', range))
+    .map(([name, range]) => `package.json asks for ${name} at ${range}, and the tests ran on ${tested[name] ?? 'none'}`);
 
 // The caller's environment with an empty home, and nothing that points Bun, npm, the program or a
 // sign-in at the real one.
@@ -74,18 +112,52 @@ const installProblems = async (tarball: string, manifest: Manifest, { label, arg
     }
   });
 
-const check = async (tarball: string): Promise<ReadonlyArray<string>> => {
-  // By its name from its own folder: GNU tar reads the colon of a Windows path as a host.
-  const listed = run(['tar', '-tzf', basename(tarball)], dirname(tarball)).split(/\r?\n/);
-  const files = listed.filter((file) => file !== '' && !file.endsWith('/')).map((file) => file.replace(/^package\//, ''));
-  const manifest = JSON.parse(run(['tar', '-xzOf', basename(tarball), 'package/package.json'], dirname(tarball))) as Manifest;
-  const textOf = (file: string): string => run(['tar', '-xzOf', basename(tarball), `package/${file}`], dirname(tarball));
-  const bundles = files.filter((file) => file.startsWith(INSIDE) && file.endsWith('dist/index.js')).map(textOf);
-  const notices = noticeProblems(files.includes(NOTICES) ? textOf(NOTICES) : undefined, bundles.flatMap(inlinedPackages));
-  const installed: ReadonlyArray<string>[] = [];
-  for (const install of INSTALLS) installed.push(await installProblems(tarball, manifest, install));
-  return [...releaseProblems(manifest, files, await insidePackages()), ...notices, ...installed.flat()];
+const importsOf = async (folder: string, files: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
+  const transpiler = new Bun.Transpiler({ loader: 'ts' });
+  const texts = await Promise.all(files.filter((file) => /\.ts$|dist\/index\.js$/.test(file)).map(async (file) => Bun.file(join(folder, file)).text()));
+  // The scan refuses the first line of a program, `#!/usr/bin/env bun`.
+  return texts.flatMap((text) => transpiler.scanImports(text.replace(/^#!.*/, '')).map(({ path }) => path));
 };
+
+const testedVersions = async (manifest: Manifest): Promise<Readonly<Record<string, string>>> =>
+  Object.fromEntries(
+    await Promise.all(rangesOf(manifest).map(async ([name]) => [name, ((await Bun.file(join(ROOT, 'node_modules', name, 'package.json')).json()) as Manifest).version] as const))
+  );
+
+const readProblems = async (folder: string, files: ReadonlyArray<string>, manifest: Manifest): Promise<ReadonlyArray<string>> => {
+  const inside = await insidePackages();
+  const wrong = [...manifestProblems(manifest), ...fileProblems(files, releaseFiles(run(['git', 'ls-files', 'src'], ROOT).split(/\r?\n/), inside))];
+  if (wrong.length > 0) return wrong;
+  const libraries = (await readLibraries()).map(({ name }) => join(folder, INSIDE, name));
+  const manifests = await Promise.all(libraries.map(async (library) => (await Bun.file(join(library, 'package.json')).json()) as Manifest));
+  const bundles = await Promise.all(libraries.map(async (library) => Bun.file(join(library, 'dist/index.js')).text()));
+  return [
+    ...manifests.flatMap(libraryProblems),
+    ...noticeProblems(await Bun.file(join(folder, NOTICES)).text(), bundles.flatMap(inlinedPackages)),
+    ...importProblems(
+      await importsOf(folder, files),
+      manifest,
+      inside.map(([name]) => name)
+    ),
+    ...versionProblems(manifest, await testedVersions(manifest)),
+  ];
+};
+
+const check = async (tarball: string): Promise<ReadonlyArray<string>> =>
+  inTemporaryFolder(async (work) => {
+    // By its name from its own folder: GNU tar reads the colon of a Windows path as a host.
+    await Bun.write(join(work, basename(tarball)), Bun.file(tarball));
+    const listed = run(['tar', '-tzf', basename(tarball)], work).split(/\r?\n/);
+    run(['tar', '-xzf', basename(tarball)], work);
+    const files = listed.filter((file) => file !== '' && !file.endsWith('/')).map((file) => file.replace(/^package\//, ''));
+    const manifest = (await Bun.file(join(work, 'package', 'package.json')).json()) as Manifest;
+    const wrong = await readProblems(join(work, 'package'), files, manifest);
+    // A tarball that reads wrong is not installed: one of its names can be a package of somebody else.
+    if (wrong.length > 0) return wrong;
+    const installed: ReadonlyArray<string>[] = [];
+    for (const install of INSTALLS) installed.push(await installProblems(tarball, manifest, install));
+    return installed.flat();
+  });
 
 const main = async (tarball: string | undefined): Promise<number> => {
   const problems = tarball === undefined ? ['give the tarball to check'] : await check(resolve(tarball));
