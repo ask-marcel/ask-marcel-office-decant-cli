@@ -2100,7 +2100,9 @@ dependency nobody touched turns a run red.
 Nobody presses merge. When `ci` passes on a pull request, `.github/workflows/land.yml` runs
 `scripts/land-on-green.sh` from `main`: it waits for the other checks on the head, refuses a pull
 request that is behind `main`, then lands it by rebase and deletes its branch. A draft, a pull
-request from a fork, and the repository variable `LAND_ON_GREEN=off` are left alone. A refusal is a
+request from a fork, a Dependabot branch, and the repository variable `LAND_ON_GREEN=off` are left
+alone: the weekly pull requests of Dependabot (`.github/dependabot.yml`) wait for the owner, who
+merges each one by hand. A refusal is a
 red `land` run under Actions; rebase onto `main` and push, and CI runs again and lands it. A merge
 made this way starts no `ci` run on `main`, so the run on the pull request is the one that counts.
 

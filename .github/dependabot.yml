@@ -1,0 +1,31 @@
+# .github/dependabot.yml - Dependabot proposes, a person lands
+#
+# Each week Dependabot opens pull requests for the Bun packages and for the pinned actions of
+# .github/workflows/. The minor and patch updates of an ecosystem come in one grouped pull request; a
+# major update comes alone. land.yml skips a dependabot/ branch: the owner reads each pull request and
+# merges it by hand. branches.yml does not count such a branch as stale while it waits. The prefixes
+# pass the commit-msg hook: Dependabot adds the colon and the subject. The two Microsoft 365 libraries
+# are tarballs in vendor/, which Dependabot does not raise. scripts/dependabot.test.ts holds this file
+# and both skips.
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      bun-minor-and-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci(deps)
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
