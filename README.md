@@ -2027,6 +2027,9 @@ Read once at startup, in `src/composition/config.ts`:
 
 ## Development
 
+[CHANGELOG.md](CHANGELOG.md) says what a caller has to change for each version. A change that a caller
+can see adds its line there, under `Unreleased`.
+
 This repo follows the atelier standard: Clean Architecture, TDD with hand-written fakes,
 `Result<T, E>` at every IO boundary. See `CLAUDE.md`.
 
