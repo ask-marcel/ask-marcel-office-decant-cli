@@ -234,7 +234,7 @@ describe('the file naming each item a run changed, written as the run goes', () 
     const { log, logger } = open({ folders: ['2026-11-01T09-00-00.000Z'], failRemove: true });
     await log.record([newThread]);
     expect(await log.close(7)).toBe(FILE);
-    expect(logger.calls).toEqual([{ level: 'warn', event: 'runs.unremoved', meta: { folder: '2026-11-01T09-00-00.000Z', cause: 'write-failed' } }]);
+    expect(logger.calls).toEqual([{ level: 'warn', event: 'runs.unremoved', meta: { run: '2026-11-01T09-00-00.000Z', cause: 'write-failed' } }]);
   });
 
   // The source stops before it saves its state, so the next run gives the row again.

@@ -31,7 +31,7 @@ const removeExpired = async (deps: ChangeLogDeps, startedAt: string, keepDays: n
   if (!names.ok) return;
   for (const name of expiredRunFolders(names.value, startedAt, keepDays)) {
     const removed = await deps.removeFolder(`${root}/${name}`);
-    if (!removed.ok) deps.logger.warn('runs.unremoved', { folder: name, cause: removed.error.kind });
+    if (!removed.ok) deps.logger.warn('runs.unremoved', { run: name, cause: removed.error.kind });
   }
 };
 
