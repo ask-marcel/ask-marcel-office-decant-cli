@@ -32,7 +32,7 @@ const redactFormat = format((info) => {
 export const createWinstonLogger = (level: string): Logger => {
   const winston = createLogger({
     level,
-    format: format.combine(redactFormat(), format.json()),
+    format: format.combine(redactFormat(), format.timestamp(), format.json()),
     transports: [new transports.Console({ stderrLevels: ['info', 'warn', 'error'] })],
   });
   return {
