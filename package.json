@@ -1,6 +1,7 @@
 {
   "name": "ask-marcel-decant",
   "version": "0.1.1",
+  "private": true,
   "description": "Pour your Microsoft 365 into plain markdown, sediment left behind.",
   "keywords": [
     "microsoft-365",
