@@ -31,10 +31,16 @@ describe('the package.json of the release', () => {
     });
   });
 
-  it('refuses two ranges for one package, since only one of them could be installed', () => {
-    const other: Manifest = { name: '@example/write', version: '1.0.0', dependencies: { zod: '^3.0.0' } };
+  it('takes the range of an override, since no installer reads the overrides of a package', () => {
+    const own: Manifest = { ...program, overrides: { unpdf: '^1.7.5' } };
 
-    expect(() => releaseManifest(program, [library, other])).toThrow('zod');
+    expect(releaseManifest(own, [library]).dependencies).toEqual({ unpdf: '^1.7.5', winston: '^3.19.0', zod: '^4.6.6' });
+  });
+
+  it('refuses two ranges for one package, since only one of them could be installed', () => {
+    const other: Manifest = { name: '@example/write', version: '1.0.0', dependencies: { winston: '^2.0.0' } };
+
+    expect(() => releaseManifest(program, [library, other])).toThrow('winston');
   });
 });
 
