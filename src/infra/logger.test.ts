@@ -58,6 +58,18 @@ describe('logging what the sync is doing', () => {
     for (const kept of ['01ABC', 'permanent', 'contoso,1,2', 'invalid-json']) expect(written.join('')).toContain(kept);
   });
 
+  it('each line says when it was written, in UTC, so the time between two of them can be read', async () => {
+    captureStderr();
+    const before = new Date().toISOString();
+
+    createWinstonLogger('info').info('sync.started');
+    await settle();
+
+    const { timestamp } = JSON.parse(written.join('')) as { readonly timestamp: string };
+    expect(new Date(timestamp).toISOString()).toBe(timestamp);
+    expect(timestamp >= before).toBe(true);
+  });
+
   it('an event below the configured level is not written at all', async () => {
     captureStderr();
     const logger = createWinstonLogger('error');
