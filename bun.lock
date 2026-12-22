@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "decant",
+      "name": "ask-marcel-office-sync",
       "dependencies": {
         "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.0.0-20261222.tgz",
         "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.0.0-20261222.tgz",

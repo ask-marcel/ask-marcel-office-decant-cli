@@ -219,7 +219,7 @@ const run = async (
     savedPlan: async () => seeds.savedPlan,
     cachedSites: async () => seeds.cached,
     storedSince: async () => {
-      if (seeds.unreadableSince === true) return err({ step: 'readSince', cause: 'bad-since', message: 'kb/.decant.json does not say a day like 2026-01-31, or all' });
+      if (seeds.unreadableSince === true) return err({ step: 'readSince', cause: 'bad-since', message: 'kb/.sync-settings.json does not say a day like 2026-01-31, or all' });
       return ok(seeds.firstRun === true ? undefined : (seeds.stored ?? 'all'));
     },
     rememberSince: async (since) => {
@@ -1750,7 +1750,7 @@ describe('reaching back as far as the first run was told to', () => {
     expect(prompt.shown).toContain(
       [
         '',
-        'How far back should decant reach? From this day on it syncs mail, group inboxes, Teams posts,',
+        'How far back should ask-marcel-office-sync reach? From this day on it syncs mail, group inboxes, Teams posts,',
         'Teams chats, the calendar, library files and OneNote pages; To Do, Planner, lists and people',
         'always come whole.',
         'The answer is kept for every later run; run with --since <day|all> or --since-days <n> to change it.',

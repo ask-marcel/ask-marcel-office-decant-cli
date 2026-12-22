@@ -63,7 +63,7 @@ describe('reading a file on the disk the way a library file is read', () => {
     expect(recorded).toEqual([{ name: 'extract-local-file-images', params: { path: DECK }, local: true }]);
   });
 
-  // The render uploads the file to OneDrive. decant does not send a file of the disk there.
+  // The render uploads the file to OneDrive. ask-marcel-office-sync does not send a file of the disk there.
   it('a PDF render is refused as unrenderable, and no command is called', async () => {
     const { reader, recorded } = readerFor({});
 

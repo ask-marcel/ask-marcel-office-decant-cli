@@ -3,10 +3,10 @@ import { WINDOWS_PATH_LIMIT } from '../domain/kb-path.ts';
 export type Config = {
   readonly logLevel: string;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: what Windows accepts, less the folders in front of
+  // How long a path may be as ask-marcel-office-sync writes it: what Windows accepts, less the folders in front of
   // the knowledge base on disk. Absent when the run was given no way to resolve the folder.
   readonly pathBudget?: number;
-  // Why the knowledge base folder is refused: on Windows, a folder too long for the paths decant
+  // Why the knowledge base folder is refused: on Windows, a folder too long for the paths ask-marcel-office-sync
   // writes below it. Absent when the folder is accepted.
   readonly rootRefusal?: string;
   // If a person is at the computer: only then can a lapsed sign-in open a browser.
@@ -25,7 +25,7 @@ export type ConfigInput = {
   // Turns the knowledge base folder into the absolute path it is on disk. Given rather than called
   // here, since the answer depends on the folder the run was started in.
   readonly resolvePath?: (path: string) => string;
-  // A `decant get`: it writes one note, and a write that Windows refuses says the path and its
+  // An `ask-marcel-office-sync get`: it writes one note, and a write that Windows refuses says the path and its
   // length, so its folder is not refused at the start.
   readonly getsOne?: boolean;
   readonly interactive: boolean;
@@ -63,7 +63,7 @@ const kbRootFor = (named: string, platform: string | undefined): string => {
 const pathBudgetFor = (kbRoot: string, resolvePath: ((path: string) => string) | undefined): number | undefined =>
   resolvePath === undefined ? undefined : WINDOWS_PATH_LIMIT - (resolvePath(kbRoot).length - kbRoot.length);
 
-// The deepest path decant makes from its own names, below the knowledge base folder: the note of a
+// The deepest path ask-marcel-office-sync makes from its own names, below the knowledge base folder: the note of a
 // mail thread with the file a write puts beside it. `/Mailbox/threads/` (17), the thread folder (a
 // day of 10, an id of 10, a name of 40 and two dashes: 62), `/` (1), the note (a name of 60 and
 // `.md`: 63), and the 8 characters of the write. Names that come from the source (a plan, a bucket,
@@ -78,7 +78,7 @@ const rootRefusalFor = (kbRoot: string, input: ConfigInput): string | undefined 
   const most = WINDOWS_PATH_LIMIT - ROOM_BELOW_ROOT;
   return folder.length <= most
     ? undefined
-    : `the folder ${folder} has ${folder.length} characters, and decant needs ${ROOM_BELOW_ROOT} below it: use a folder of at most ${most} characters`;
+    : `the folder ${folder} has ${folder.length} characters, and ask-marcel-office-sync needs ${ROOM_BELOW_ROOT} below it: use a folder of at most ${most} characters`;
 };
 
 // The only module that reads the environment: every other layer takes its values as parameters, so

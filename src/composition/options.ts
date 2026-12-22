@@ -45,7 +45,7 @@ export type Options = {
   readonly every: ReadonlyArray<WholeKind>;
   // Asked for the usage and nothing else. A flag rather than a command, because it can be asked
   // beside real work and has to win there: printing the usage and doing nothing is the safe reading
-  // of `decant --mailbox --help`, where the alternative is a sync nobody meant to start.
+  // of `ask-marcel-office-sync --mailbox --help`, where the alternative is a sync nobody meant to start.
   readonly help: boolean;
   // Asked for its version, as a person does who reports a problem: printed, and nothing else is done.
   readonly version?: boolean;
@@ -341,7 +341,7 @@ const namesSource = (options: Options): boolean =>
 // flags by their names, not by their values, because `--concurrency 4` gives the default value.
 const GET_FLAGS: ReadonlySet<string> = new Set(['--out', '--max-size-mb', '--convert-timeout', '--help', '-h']);
 
-// With no address, a request for help still wins: `decant get --help` asks for the usage.
+// With no address, a request for help still wins: `ask-marcel-office-sync get --help` asks for the usage.
 const checkedGet = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
   if (options.target === undefined) return options.help ? ok(options) : err({ kind: 'bad-option', message: GET_TAKES });
   if (namesSource(options)) return err({ kind: 'bad-option', message: 'get takes one address or id, and no source' });
@@ -385,7 +385,7 @@ const checkedCommand = (options: Options, named: ReadonlyArray<string>): Result<
   return options.command === 'get' ? checkedGet(options, named) : checkedPruneKeep(options);
 };
 
-// Before, the last command word replaced the first, and `decant update get <address>` ran a get.
+// Before, the last command word replaced the first, and `ask-marcel-office-sync update get <address>` ran a get.
 const checked = (options: Options, named: ReadonlyArray<string>): Result<Options, OptionsError> => {
   const commands = named.filter((token) => COMMANDS.has(token));
   if (commands.length > 1) return err({ kind: 'bad-option', message: `give only one command, not ${commands[0]} and ${commands[1]}` });
@@ -400,7 +400,7 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
 export const asksAPerson = (options: Options): boolean => options.command === 'sync' && !options.assumeYes;
 
 // The command a run that writes holds the knowledge base under. A dry run writes nothing, so it
-// takes no lock and can run beside another decant.
+// takes no lock and can run beside another ask-marcel-office-sync.
 export const lockCommand = (options: Options): Command | undefined => (options.dryRun ? undefined : options.command);
 
 export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, OptionsError> => {
@@ -419,9 +419,9 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
 };
 
 export const USAGE = [
-  'Usage: decant [update] [options]',
-  '       decant get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
-  '       decant prune --older-than <days> [--dry-run] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
+  'Usage: ask-marcel-office-sync [update] [options]',
+  '       ask-marcel-office-sync get <address, id or path> [--out <folder>] [--max-size-mb <n>] [--convert-timeout <seconds>]',
+  '       ask-marcel-office-sync prune --older-than <days> [--dry-run] [--prune-skip <kinds>] [--prune-keep-folder <name>] [--prune-keep-list <file>]',
   '',
   '  update              sync every source already in the export folder, without asking anything',
   '  get <address|id>    fetch one thing into the Picked folder and print the path of its note:',
@@ -476,7 +476,7 @@ export const USAGE = [
   '  --notebooks all     sync every OneNote notebook',
   '  --plans all         sync every Planner plan',
   '  --chats all         sync every Teams chat: one-to-one, group and meeting chats',
-  '                      source flags combine: decant --teams all --sites all --mailbox syncs all three',
+  '                      source flags combine: ask-marcel-office-sync --teams all --sites all --mailbox syncs all three',
   '  --refresh           list the sites afresh instead of showing the ones last seen',
   '  --timezone <zone>   IANA zone the knowledge base counts its days in, and keep it for every later run',
   "                      (default the zone an earlier run kept, else this machine's)",
