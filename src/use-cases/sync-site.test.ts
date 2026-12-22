@@ -881,6 +881,16 @@ describe('naming the step, cause and payload behind every outcome', () => {
     expect(failed?.meta).toMatchObject({ itemId: '01ABC' });
   });
 
+  it('a document that cannot be written is logged with the kind of the failure and no path, which can hold a name; the report keeps the whole reason', async () => {
+    const { notes, logger } = await run({
+      reader: { pages: [{ items: [item()], skipped: 0, deltaLink: 'c1' }] },
+      files: { failWritesMatching: 'Contrat' },
+    });
+
+    expect(logger.calls.find((call) => call.event === 'convert.failed')?.meta).toEqual({ itemId: '01ABC', reason: 'write-failed' });
+    expect(notes?.failed.map((entry) => entry.reason).join('')).toContain('Contrat.docx');
+  });
+
   it('an earlier version that cannot be put aside before a rename is logged with its path and the cause', async () => {
     const known = serializeSiteState({
       version: 1,

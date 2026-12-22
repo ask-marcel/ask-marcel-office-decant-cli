@@ -42,6 +42,7 @@ import type { ArchiveCut, ReportEntry, ReportNotes, ReportRun } from '../domain/
 import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason } from '../domain/report.ts';
 import type { ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
+import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { ConvertFile } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
@@ -637,7 +638,7 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
     maxBytes: input.maxBytes,
   });
   if (outcome.kind === 'failed') {
-    deps.logger.warn('convert.failed', { itemId: item.id, reason: outcome.reason });
+    deps.logger.warn('convert.failed', { itemId: item.id, reason: causeKind(outcome.reason) });
     for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
     const entry = nextFailure(driveState.retry[item.id], item, outcome.reason);
     // The ledger's own list names an item that has run out of tries, so reporting it here as well

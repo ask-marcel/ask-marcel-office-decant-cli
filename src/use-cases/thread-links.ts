@@ -15,6 +15,7 @@ import { freeName } from '../domain/thread-card.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { versionOf } from '../domain/drive-item.ts';
+import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import { ATTACHMENTS_FOLDER } from './thread-files.ts';
 import type { Files } from './ports/files.ts';
@@ -385,7 +386,7 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   });
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   if (outcome.kind === 'converted') return { record: { paths: outcome.outputs }, lastModified, modifiedBy, version, ...leftOutOf(name, outcome.leftOut) };
-  deps.logger.warn(outcome.kind === 'skipped' ? 'linked.skipped' : 'linked.failed', { itemId, name, cause: outcome.reason });
+  deps.logger.warn(outcome.kind === 'skipped' ? 'linked.skipped' : 'linked.failed', { itemId, name, cause: causeKind(outcome.reason) });
   if (outcome.kind === 'failed') return { failed: { path: name, reason: outcome.reason } };
   // The reason names the file at the SOURCE, not the link. A message can point at a document under
   // any words it likes, and `.docx, which this tool does not read` about a recording is a lie the
