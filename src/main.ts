@@ -8,7 +8,9 @@ import { preparePrune } from './composition/prune-plan.ts';
 import type { PreparedPrune } from './composition/prune-plan.ts';
 import { dayIn } from './domain/zoned-day.ts';
 import { readKeptConfig } from './composition/kept-zone.ts';
-import type { Config } from './composition/config.ts';
+import { OLD_LOCK_FILE, takeOverOldFiles } from './composition/old-names.ts';
+import { readConfig } from './composition/config.ts';
+import type { Config, ConfigInput } from './composition/config.ts';
 import { asksAPerson, lockCommand, parseOptions, USAGE } from './composition/options.ts';
 import type { Options } from './composition/options.ts';
 import { MB, runInputOf } from './composition/run-input.ts';
@@ -19,6 +21,15 @@ import { createBunFiles } from './infra/files-bun.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { printLine } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
+
+// The exit code of a run that the files under the old name stop, or nothing when the run can go on.
+const refusedByOldFiles = async (input: ConfigInput): Promise<number | undefined> => {
+  const { kbRoot } = readConfig(input);
+  const taken = await takeOverOldFiles({ files: createBunFiles(), oldLock: createLockFileAt(`${kbRoot}/${OLD_LOCK_FILE}`), alive: processAlive, kbRoot });
+  if (taken.ok) return undefined;
+  printLine(taken.error.message);
+  return taken.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
+};
 
 const run = async (): Promise<number> => {
   const options = parseOptions(process.argv.slice(2));
@@ -36,20 +47,20 @@ const run = async (): Promise<number> => {
     printLine(version);
     return EXIT_DONE;
   }
-  const config = await readKeptConfig(
-    {
-      env: process.env,
-      out: options.value.out,
-      platform: process.platform,
-      resolvePath: resolve,
-      getsOne: options.value.command === 'get',
-      interactive: asksAPerson(options.value),
-      timezone: options.value.timezone,
-      convertTimeoutSeconds: options.value.convertTimeoutSeconds,
-      machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    },
-    createBunFiles()
-  );
+  const input: ConfigInput = {
+    env: process.env,
+    out: options.value.out,
+    platform: process.platform,
+    resolvePath: resolve,
+    getsOne: options.value.command === 'get',
+    interactive: asksAPerson(options.value),
+    timezone: options.value.timezone,
+    convertTimeoutSeconds: options.value.convertTimeoutSeconds,
+    machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+  const refused = await refusedByOldFiles(input);
+  if (refused !== undefined) return refused;
+  const config = await readKeptConfig(input, createBunFiles());
   if (config.rootRefusal !== undefined) {
     printLine(config.rootRefusal);
     return EXIT_BAD_OPTIONS;
@@ -62,7 +73,7 @@ const run = async (): Promise<number> => {
   }
   const command = lockCommand(options.value);
   if (command === undefined) return work(options, config, pruning.value);
-  // One decant process on one knowledge base: a run that writes holds it until its end.
+  // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
   const lock = createLockFileAt(`${config.kbRoot}/${LOCK_FILE}`);
   const hold = createHoldStore({ lock, alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot: config.kbRoot });
   const held = await hold(command, async () => work(options, config, pruning.value));
@@ -78,7 +89,7 @@ const keepPrune = async (deps: BuiltDeps, pruning: PreparedPrune): Promise<void>
   if (!kept.ok) deps.logger.warn('prune.unkept', { cause: kept.error.kind });
 };
 
-// `decant prune`: the request always has a number here, since a prune with none was refused before.
+// `ask-marcel-office-sync prune`: the request always has a number here, since a prune with none was refused before.
 const prune = async (deps: BuiltDeps, options: Options, pruning: PreparedPrune): Promise<number> => {
   if (pruning.request === undefined) return EXIT_BAD_OPTIONS;
   const pruned = await deps.runPrune({ ...pruning.request, keepRunsDays: options.keepRunsDays });
