@@ -22,7 +22,7 @@ describe('the messages of a chat as one document to convert', () => {
 
     expect(parts).toEqual([
       {
-        html: ['<p>decantmessage0boundary</p>', '<p>first</p>', '<p>decantmessage1boundary</p>', '<p><b>third</b></p>', ''].join('\n'),
+        html: ['<p>syncmessage0boundary</p>', '<p>first</p>', '<p>syncmessage1boundary</p>', '<p><b>third</b></p>', ''].join('\n'),
         at: [0, 2],
       },
     ]);
@@ -37,14 +37,14 @@ describe('the messages of a chat as one document to convert', () => {
     const parts = conversionParts([small, small, large, small, wide, small], 100);
 
     expect(parts.map((part) => part.at)).toEqual([[0, 1], [2], [3], [4], [5]]);
-    expect(parts[0]?.html).toBe(['<p>decantmessage0boundary</p>', small, '<p>decantmessage1boundary</p>', small, ''].join('\n'));
-    expect(parts[1]?.html).toBe(['<p>decantmessage0boundary</p>', large, ''].join('\n'));
+    expect(parts[0]?.html).toBe(['<p>syncmessage0boundary</p>', small, '<p>syncmessage1boundary</p>', small, ''].join('\n'));
+    expect(parts[1]?.html).toBe(['<p>syncmessage0boundary</p>', large, ''].join('\n'));
   });
 
   it('a heading in a message becomes bold text, so it cannot break the outline of the note', () => {
     const parts = conversionParts(['<h2 style="margin:0">Agenda</h2><p>one</p><H1>Top</H1>'], LIMIT);
 
-    expect(parts[0]?.html).toBe(['<p>decantmessage0boundary</p>', '<p><strong>Agenda</strong></p><p>one</p><p><strong>Top</strong></p>', ''].join('\n'));
+    expect(parts[0]?.html).toBe(['<p>syncmessage0boundary</p>', '<p><strong>Agenda</strong></p><p>one</p><p><strong>Top</strong></p>', ''].join('\n'));
   });
 
   it('a link whose title only repeats its address loses the title, and a title with other words stays', () => {
@@ -60,7 +60,7 @@ describe('the messages of a chat as one document to convert', () => {
 
     expect(parts[0]?.html).toBe(
       [
-        '<p>decantmessage0boundary</p>',
+        '<p>syncmessage0boundary</p>',
         `<a href="${echoed}" target="_blank">site</a>` + `<A href="${echoed}">again</A>` + '<a href="https://example.com/plan" title="Open the plan">plan</a>',
         '',
       ].join('\n')
@@ -73,7 +73,7 @@ describe('the markdown of a converted document, given back to its messages', () 
 
   it('the markdown is cut at the boundaries, and each message gets its part with no space around it', () => {
     const markdown = [
-      'decantmessage0boundary',
+      'syncmessage0boundary',
       '',
       '> **Jane Doe**',
       '> ',
@@ -81,7 +81,7 @@ describe('the markdown of a converted document, given back to its messages', () 
       '',
       'Yes, **here**.',
       '',
-      'decantmessage1boundary  ',
+      'syncmessage1boundary  ',
       '',
       '| Port | ETA |',
       '| --- | --- |',
@@ -92,19 +92,19 @@ describe('the markdown of a converted document, given back to its messages', () 
   });
 
   it('a markdown answer with a boundary missing, added, out of order, or with words before the first one gives nothing, so the plain text stays', () => {
-    expect(partMarkdown(part, 'decantmessage0boundary\n\nonly one')).toBeUndefined();
-    expect(partMarkdown(part, 'decantmessage0boundary\n\na\n\ndecantmessage1boundary\n\nb\n\ndecantmessage2boundary\n\nc')).toBeUndefined();
-    expect(partMarkdown(part, 'decantmessage1boundary\n\na\n\ndecantmessage0boundary\n\nb')).toBeUndefined();
-    expect(partMarkdown(part, 'stray\n\ndecantmessage0boundary\n\na\n\ndecantmessage1boundary\n\nb')).toBeUndefined();
+    expect(partMarkdown(part, 'syncmessage0boundary\n\nonly one')).toBeUndefined();
+    expect(partMarkdown(part, 'syncmessage0boundary\n\na\n\nsyncmessage1boundary\n\nb\n\nsyncmessage2boundary\n\nc')).toBeUndefined();
+    expect(partMarkdown(part, 'syncmessage1boundary\n\na\n\nsyncmessage0boundary\n\nb')).toBeUndefined();
+    expect(partMarkdown(part, 'stray\n\nsyncmessage0boundary\n\na\n\nsyncmessage1boundary\n\nb')).toBeUndefined();
     expect(partMarkdown(part, '')).toBeUndefined();
   });
 
   it('a boundary inside a line of a message is not a boundary', () => {
-    expect(partMarkdown({ html: '', at: [0] }, 'decantmessage0boundary\n\nsee decantmessage1boundary here')).toEqual(['see decantmessage1boundary here']);
+    expect(partMarkdown({ html: '', at: [0] }, 'syncmessage0boundary\n\nsee syncmessage1boundary here')).toEqual(['see syncmessage1boundary here']);
   });
 
   it('a picture marker comes back without the backslashes the converter put on it', () => {
-    const markdown = ['decantmessage0boundary', '', String.raw`Look \[\[picture 1\]\] and \[\[picture 12\]\], not \[this\].`].join('\n');
+    const markdown = ['syncmessage0boundary', '', String.raw`Look \[\[picture 1\]\] and \[\[picture 12\]\], not \[this\].`].join('\n');
 
     expect(partMarkdown({ html: '', at: [0] }, markdown)).toEqual([String.raw`Look ${pictureMarker(0)} and ${pictureMarker(11)}, not \[this\].`]);
   });
