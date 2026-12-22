@@ -48,6 +48,12 @@ edit the files under `.agents/skills/`: they are a copy of another repository.
    agent forwards is not a yes.
 8. **Tags and releases.** Make no tag and no release without the owner's yes.
 
+## Names in files
+
+Rule 26 of the standard permits the owner's own name and company in a file. This repository is
+stricter: `scripts/check-identity.sh` refuses the name and the mail address of each author, and that
+check stays until the owner decides otherwise. Use invented names only.
+
 ## If a skill does not load
 
 The atelier entries of `.claude/skills/` are symbolic links to `.agents/skills/`. A Windows clone can
