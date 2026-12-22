@@ -66,4 +66,9 @@ bun run lint:staged
 echo "[7/7] bun run typecheck"
 bun run typecheck
 
+# Not a gate: a skill that this clone holds as a text file in place of a link. It never stops a commit.
+if ! bash scripts/check-skill-links.sh; then
+  echo "  warning: the links of .claude/skills were not checked" >&2
+fi
+
 echo "pre-commit: fast gates passed. The full suite, coverage, and mutation run in CI (assets/ci.yml)."
