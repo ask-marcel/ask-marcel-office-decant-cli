@@ -35,7 +35,8 @@ edit the files under `.agents/skills/`: they are a copy of another repository.
    asking first. The repository is public, so everyone can see what you push.
 3. **To open is to merge.** `.github/workflows/land.yml` merges a green pull request by itself, but not
    a draft. So a yes to open a pull request that is not a draft, or to mark a draft ready, is a yes
-   to merge it. Say so when you ask, or open a draft.
+   to merge it. Say so when you ask, or open a draft. A Dependabot pull request does not land by
+   itself: the owner merges it by hand.
 4. **New tests need no question.** You can add a new test or a new example without asking first (rule
    24 of the standard asks first). List the new tests when you show the commits.
 5. **Existing tests need their own yes.** Get it before you change or delete an existing test or test
