@@ -1,11 +1,11 @@
-# decant
+# ask-marcel-office-sync
 
-Pour your Microsoft 365 into plain markdown, sediment left behind.
+Your Microsoft 365 as plain markdown files, for people and local agents.
 
 A Bun CLI that mirrors Microsoft 365 content into a local `kb/` folder as markdown, so agents
 running on this machine can read company knowledge without calling Microsoft Graph themselves.
 
-To decant is to pour the wine off the sediment. That is the job: Outlook's link wrappers were a
+The job is to keep what a reader can use and to leave out the rest: Outlook's link wrappers were a
 third of one vault by weight, a notification's icons are named by machine ids nothing can read, and
 a picture's words belong under the picture rather than in a file of their own. What lands in `kb/`
 is what a reader, or an agent, can actually use.
@@ -32,32 +32,32 @@ the tag `v3.0.0`. The sign-in is the program `ask-marcel-office-auth` of `ask-ma
 ## Requirements
 
 - [Bun](https://bun.sh) 1.2 or newer
-- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` of [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli). Install it from a clone of that repo: its [CONTRIBUTING.md](https://github.com/ask-marcel/ask-marcel-office-cli/blob/main/CONTRIBUTING.md) gives the build. Do not install `@ask-marcel/office-auth` from npm: the package there is a placeholder that is not from this project. Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, a `decant` run that asks you questions (the picker) can open a browser where you sign in again. `decant update`, `decant get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
+- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` of [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli). Install it from a clone of that repo: its [CONTRIBUTING.md](https://github.com/ask-marcel/ask-marcel-office-cli/blob/main/CONTRIBUTING.md) gives the build. Do not install `@ask-marcel/office-auth` from npm: the package there is a placeholder that is not from this project. Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, an `ask-marcel-office-sync` run that asks you questions (the picker) can open a browser where you sign in again. `ask-marcel-office-sync update`, `ask-marcel-office-sync get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
 
 ## Install
 
-Get decant in one of two ways:
+Get ask-marcel-office-sync in one of two ways:
 
-- **With the auto-chef skill.** The program of [ask-marcel](https://github.com/ask-marcel/ask-marcel) holds decant and the sign-in. There is nothing else to install.
+- **With the Ask Marcel skill.** The program of [ask-marcel](https://github.com/ask-marcel/ask-marcel) holds ask-marcel-office-sync and the sign-in. There is nothing else to install.
 - **From a clone of this repo:**
 
 ```bash
-git clone https://github.com/ask-marcel/ask-marcel-office-decant-cli.git
-cd ask-marcel-office-decant-cli
+git clone https://github.com/ask-marcel/ask-marcel-office-sync.git
+cd ask-marcel-office-sync
 bun install
 bun run sync --help
 ```
 
-In a clone, `bun run sync` replaces `decant` in the commands below. `bun test` runs the suite.
+In a clone, `bun run sync` replaces `ask-marcel-office-sync` in the commands below. `bun test` runs the suite.
 
-The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
+The package `ask-marcel-office-sync` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
 do not use it. `package.json` is marked `private`, so nobody can publish a new one while the libraries in
 `vendor/` are not in a registry.
 
 ## Run
 
 ```bash
-decant
+ask-marcel-office-sync
 ```
 
 Lists what you can read, grouped by what it is: the SharePoint sites, the Loop workspaces, your
@@ -73,8 +73,8 @@ Your Loop workspaces are on that list too, shown as `Loop - <workspace>`. A work
 pages in a container no site listing returns, so they are found through the `.pod` manifest each one
 carries; from there a workspace is synced exactly like a site, and `update` refreshes it with the
 rest. A workspace nobody has opened may be missing from the index for a while: sync it by container
-id with `--site-id` when that happens. decant reads a maximum of 5000 manifests. If the index has
-more, decant shows the workspaces that it found and writes the warn line `workspaces.truncated` to
+id with `--site-id` when that happens. ask-marcel-office-sync reads a maximum of 5000 manifests. If the index has
+more, ask-marcel-office-sync shows the workspaces that it found and writes the warn line `workspaces.truncated` to
 the log (set `KB_LOG_LEVEL=warn` to see it on standard error).
 
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
@@ -84,17 +84,17 @@ more than one site takes every library in each without asking, since the point o
 together is not being asked once per site. Each site is summarised as it finishes.
 
 To sync groups of sources without the picker, give a flag for each group. You can give many flags in
-one command, and decant syncs all of them in one run:
+one command, and ask-marcel-office-sync syncs all of them in one run:
 
 ```bash
-decant --since 2026-11-12 --teams all --sites all --mailbox --calendar
+ask-marcel-office-sync --since 2026-11-12 --teams all --sites all --mailbox --calendar
 ```
 
 `--sites all` takes every SharePoint site with all its libraries. It does not take the Loop
 workspaces or your OneDrive: use `--loop all` and `--onedrive` for them. A Team takes all its
-channels. If two flags name the same source, decant syncs it one time.
+channels. If two flags name the same source, ask-marcel-office-sync syncs it one time.
 
-decant gets the list of each group before it syncs a source. If it cannot get a list, the run stops
+ask-marcel-office-sync gets the list of each group before it syncs a source. If it cannot get a list, the run stops
 before it writes anything. The sources sync in the order of the picker, and the mailbox, the calendar,
 the people directory and the Teams chats sync last. When one source fails, the run stops there, as with `all` at the
 picker.
@@ -102,12 +102,12 @@ picker.
 To refresh everything already synced, without being asked anything:
 
 ```bash
-decant update
+ask-marcel-office-sync update
 ```
 
 That form is safe to schedule: it never opens a browser, also in a terminal. A lapsed sign-in ends
 the run with exit code 1 and a message that tells you to run `ask-marcel-office-auth login`, instead
-of waiting for input. `decant get` and a run with `--yes` do the same. Any other source that fails is named as it fails, listed
+of waiting for input. `ask-marcel-office-sync get` and a run with `--yes` do the same. Any other source that fails is named as it fails, listed
 in `kb/_sync-report.md` under the ones to try again, and passed over, so the sources after it are
 still refreshed.
 
@@ -118,30 +118,30 @@ The exit code tells a script how the run ended:
 | 0 | The run finished, and no item failed. |
 | 3 | The run finished, and one or more items failed. `kb/_sync-report.md` names them. |
 | 1 | The run stopped before the end, for example because the sign-in lapsed. |
-| 2 | decant did not accept the options. |
-| 4 | Another decant process uses the same knowledge base. decant did nothing. |
+| 2 | ask-marcel-office-sync did not accept the options. |
+| 4 | Another ask-marcel-office-sync process uses the same knowledge base. ask-marcel-office-sync did nothing. |
 
-`decant prune` uses the same codes: 3 when a file stays (it is in `kb/.sync-aside.json`).
+`ask-marcel-office-sync prune` uses the same codes: 3 when a file stays (it is in `kb/.sync-aside.json`).
 
 A script that copies the knowledge base after each run (a backup, or a commit to git) can continue
 after 0 and after 3.
 
-Only one decant process at a time writes to one knowledge base. Each run that writes (`update`, a
-named run, a sync from the picker, `get`, `prune`) makes the file `kb/.decant.lock` at its start. The file
+Only one ask-marcel-office-sync process at a time writes to one knowledge base. Each run that writes (`update`, a
+named run, a sync from the picker, `get`, `prune`) makes the file `kb/.sync.lock` at its start. The file
 holds the process id, the start time and the command. The run deletes the file at its end, also
 after an error. A second run on the same knowledge base stops at once with exit code 4. Its message
 gives the process id, the command and the start time of the first run. A dry run makes no lock
 file and is not stopped by one. If the process in the file does not run any more (for example, the
-computer stopped), the next run takes the lock. To remove a lock by hand, make sure that no decant
-process runs, then delete `kb/.decant.lock`.
+computer stopped), the next run takes the lock. To remove a lock by hand, make sure that no ask-marcel-office-sync
+process runs, then delete `kb/.sync.lock`.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 
 ```bash
-decant update --max-age 60
+ask-marcel-office-sync update --max-age 60
 ```
 
-If the last update started less than 60 minutes before, decant does nothing and ends with code 0. It
+If the last update started less than 60 minutes before, ask-marcel-office-sync does nothing and ends with code 0. It
 does not connect to Microsoft 365 and does not change `kb/_sync-report.md`. Each update that gets to
 the end writes its start time in `kb/.last-update.json`, also an update with failed items (code 3)
 and an update with no `--max-age`. A stopped update and a dry run do not write it. Thus a scheduled
@@ -149,7 +149,7 @@ and an update with no `--max-age`. A stopped update and a dry run do not write i
 `kb/.last-update.json` is missing, cannot be read, or gives a time after the time of the machine,
 the update runs.
 
-A named run (for example `decant --mailbox`) that gets to the end writes its start time in the
+A named run (for example `ask-marcel-office-sync --mailbox`) that gets to the end writes its start time in the
 field `last_run` of `kb/.last-update.json`, and keeps the field `at` of the last update. `--max-age`
 reads only `at`. Thus a named run does not make a later update skip the other sources.
 
@@ -172,17 +172,17 @@ each time when the last full update is older, also when the last update of the s
 Each run that changes one item or more writes `kb/_runs/<stamp>/changes.jsonl`: one JSON line for
 each item that the run added, changed, moved or removed. `<stamp>` is the start time of the run in
 UTC with each `:` changed to `-`, for example `2026-11-17T09-00-02.123Z`, so the folders sort by
-time. After the file, decant prints its path on stdout on a line of its own:
+time. After the file, ask-marcel-office-sync prints its path on stdout on a line of its own:
 
 ```text
 changes: /data/kb/_runs/2026-11-17T09-00-02.123Z/changes.jsonl
 ```
 
-decant writes each row before it saves the state of the item. Thus a run that stops, or that you
+ask-marcel-office-sync writes each row before it saves the state of the item. Thus a run that stops, or that you
 kill, keeps the rows of what it wrote, and the next run can give a row again. A run got to the end
 if `last_run` in `kb/.last-update.json` is equal to the `run` field of its rows.
 
-A run with no change and a dry run write no file and print no line. decant deletes the `_runs/`
+A run with no change and a dry run write no file and print no line. ask-marcel-office-sync deletes the `_runs/`
 folders that are more than 7 days old at the end of each run. `--keep-runs <days>` changes this
 number. The mailbox, the group inboxes, the Teams channels, the Teams chats, the calendar, the To Do
 lists, the Planner plans, the files of the libraries (SharePoint sites, OneDrive, Loop workspaces),
@@ -193,7 +193,7 @@ Each run that could not get one item or more also writes `kb/_runs/<stamp>/probl
 the same folder: one JSON line for each item that failed, that failed 3 times, or that you cannot
 open at the source (`no-access`). The line of a file from a Teams chat or a mail gives the id of
 the message and the link of the file. Thus a program can list the files that you
-cannot open, and you can ask their owners for access. After the `changes:` line, decant prints the
+cannot open, and you can ask their owners for access. After the `changes:` line, ask-marcel-office-sync prints the
 path of the file on a line of its own:
 
 ```text
@@ -222,7 +222,7 @@ To do this, the calendar reads each event of `kb/Calendar/` one time.
 
 The mailbox gives a row for each thread that changed: a new or removed message, a flag, a category,
 an importance, a read, or an edited draft. It also gives a row for each mail that moved to a
-different folder, with the `Message-ID` of the mail as its key. `decant get "<key>"` writes the
+different folder, with the `Message-ID` of the mail as its key. `ask-marcel-office-sync get "<key>"` writes the
 thread of that mail. A group inbox gives the same thread rows, with the id of the group, and with no
 folder. The Teams chats give a row for each note of a chat and a day: a new message, an edited
 message, or a deleted message. A Teams channel gives a row for each post: a new reply, an edited
@@ -230,25 +230,25 @@ message, a deleted reply, or a deleted post.
 
 ### Get one file or one mail conversation
 
-`decant get` gets one item, not a full source. It takes one value:
+`ask-marcel-office-sync get` gets one item, not a full source. It takes one value:
 
 ```bash
-decant get "https://contoso.sharepoint.com/sites/Pepco/Shared Documents/QBR.pptx"
-decant get AAMkAGI2TG93AAA=
-decant get "C:\Users\me\Desktop\Roadmap.pptx"
+ask-marcel-office-sync get "https://contoso.sharepoint.com/sites/Pepco/Shared Documents/QBR.pptx"
+ask-marcel-office-sync get AAMkAGI2TG93AAA=
+ask-marcel-office-sync get "C:\Users\me\Desktop\Roadmap.pptx"
 ```
 
-| Value | What decant gets |
+| Value | What ask-marcel-office-sync gets |
 |---|---|
-| The address of a file on SharePoint or OneDrive | That file. This can be the `webUrl` of the file, or a link from "Copy link". decant finds the library and the file from the address, so you do not give two ids |
+| The address of a file on SharePoint or OneDrive | That file. This can be the `webUrl` of the file, or a link from "Copy link". ask-marcel-office-sync finds the library and the file from the address, so you do not give two ids |
 | The id of a mail message | The full conversation of that message, with its attachments and its linked files |
-| The RFC `Message-ID` of a mail, for example `"<abc@example.com>"`. This is the `key` of a `moved` mail row in the change file and the `internet_message_id` of a message in a thread note. You can give it with or without the angle brackets | The same conversation. If the mailbox has two copies of the mail, for example one in Sent Items and one in Inbox, decant uses the first copy. The two copies are in the same conversation |
+| The RFC `Message-ID` of a mail, for example `"<abc@example.com>"`. This is the `key` of a `moved` mail row in the change file and the `internet_message_id` of a message in a thread note. You can give it with or without the angle brackets | The same conversation. If the mailbox has two copies of the mail, for example one in Sent Items and one in Inbox, ask-marcel-office-sync uses the first copy. The two copies are in the same conversation |
 | The id of a conversation (the `conversationId` that `ask-marcel` prints) | That conversation |
 | The address of a mail in Outlook on the web, on `outlook.office.com`, `outlook.office365.com` or `outlook.cloud.microsoft`. This can be the `webLink` of the message | The same conversation |
 | The path of a file on the disk: with a drive letter (`C:\…`), a UNC path (`\\server\…`), a path that starts with `/`, `./` or `../`, a path with a `\`, or a file name with an extension (`Roadmap.pptx`, in the current folder) | That file, read with no sign-in and no call to Microsoft 365 (see `kb/Picked/Local/` below) |
 
-decant prints the path of the markdown file on the standard output, and nothing else there. Thus a
-script or an agent can read the file immediately. The exit code is 0 for success. If decant cannot
+ask-marcel-office-sync prints the path of the markdown file on the standard output, and nothing else there. Thus a
+script or an agent can read the file immediately. The exit code is 0 for success. If ask-marcel-office-sync cannot
 get the item, it prints the cause and the exit code is 1. The cause has the same words as the
 report of a sync. If no file is at the address, or if you
 cannot open the file, the cause is `no file is at this address, or you cannot open it`. Microsoft 365
@@ -264,15 +264,15 @@ kb/Picked/
   Local/Roadmap-1a2b3c4d.pptx.md                     a file of the disk
 ```
 
-The kind of the file sets the files that decant writes adjacent to the text:
+The kind of the file sets the files that ask-marcel-office-sync writes adjacent to the text:
 
-| Kind | Files that decant writes |
+| Kind | Files that ask-marcel-office-sync writes |
 |---|---|
 | Document (`.docx`, `.txt`, `.html` and the other text kinds), invitation (`.ics`), shortcut (`.url`) | Only the text, `QBR.docx.md` |
 | Presentation (`.pptx`, `.ppt`) and `.rtf` | The text and a PDF of the slides, `QBR.pptx.md` and `QBR.pptx.pdf` |
 | Workbook, PDF, picture and `.svg` | The text and the original file, `Budget.xlsx.md` and `Budget.xlsx` |
 | Saved email (`.eml`) | A folder `Fwd.eml/` that holds the text `Fwd.eml.md` and each file that the email carried |
-| Archive (`.zip`) | A folder `Pack.zip/` that holds the archive and one text file for each file in it. For an archive, decant prints the path of this folder |
+| Archive (`.zip`) | A folder `Pack.zip/` that holds the archive and one text file for each file in it. For an archive, ask-marcel-office-sync prints the path of this folder |
 
 The pictures of a Word document or a workbook go in the folder `<name>.media/`, adjacent to the
 text. If the folders of the file are too deep for the path limit of Windows, the file goes directly
@@ -284,7 +284,7 @@ A file on the disk goes in `kb/Picked/Local/`, with the same files as a file of 
 has a hash of its folder. Thus the same file goes to the same path each time, and two files with the
 same name from two folders go to two paths. The note gives `source: local file` and the name of the
 file, but not the full path of the disk, because that path holds the name of the user of the
-computer. decant reads the file with no call to Microsoft 365, thus this get needs no sign-in.
+computer. ask-marcel-office-sync reads the file with no call to Microsoft 365, thus this get needs no sign-in.
 `--max-size-mb` and `--convert-timeout` apply. `--convert-timeout` stops the text conversion, but not
 the read of the pictures of the file, as for a file of a library. A file that needs a PDF render cannot use OneDrive
 from the disk: a presentation (`.pptx`) gives its text and a note that the slides were not
@@ -299,22 +299,22 @@ and a message that names the flag.
 ### How far back
 
 The first run that has something to sync asks how far back to reach: a day such as `2025-01-01`, a
-number of days such as `7`, or `all`. The answer is kept in `kb/.decant.json`, and every later run
+number of days such as `7`, or `all`. The answer is kept in `kb/.sync-settings.json`, and every later run
 reaches back to the same day without asking, `update` included. A number of days is kept as the
-number, not as a day (see A window that moves). From that day on, decant syncs mail, group inboxes, Teams posts,
+number, not as a day (see A window that moves). From that day on, ask-marcel-office-sync syncs mail, group inboxes, Teams posts,
 Teams chats, the calendar, library files and OneNote pages, each by its own date: a message by the
 day it arrived, a chat message by the day it was written, a group thread by its last post, a post or
 a page by its last change, a file by its last
 edit, an event by the day it starts (a recurring series is kept whatever day it began, since it may
 be running still). To Do lists, Planner plans, SharePoint lists and the people directory always
 come whole: they say how things stand now, and a board missing its old open tasks would mislead.
-decant finds these dates in UTC, and the dates of calendar events in the zone of the knowledge base
+ask-marcel-office-sync finds these dates in UTC, and the dates of calendar events in the zone of the knowledge base
 (see Time zone).
 
 To move the day, run once with `--since`, which keeps the new day for every run after it:
 
 ```bash
-decant update --since 2024-06-01
+ask-marcel-office-sync update --since 2024-06-01
 ```
 
 Moving the day earlier fetches what the narrower reach left out, on each source's next run: a source
@@ -323,7 +323,7 @@ reads the source again once (the mailbox and a Teams channel from the new day, t
 whole) and writes only what it had left out. Moving the day later deletes
 nothing: what is already in `kb/` stays. `update` and a run that names a source by flag never ask;
 with no day kept yet, they reach everything. Clearing `kb/` clears the day with it, and the next run
-asks again. A day that cannot be read, mistyped by hand in `kb/.decant.json`, stops the run rather
+asks again. A day that cannot be read, mistyped by hand in `kb/.sync-settings.json`, stops the run rather
 than syncing everything; `--since` sets it again.
 
 #### A window that moves
@@ -331,10 +331,10 @@ than syncing everything; `--since` sets it again.
 To reach back a number of days from the day of each run, run once with `--since-days`:
 
 ```bash
-decant update --since-days 7
+ask-marcel-office-sync update --since-days 7
 ```
 
-decant keeps the number (`"sinceDays": 7` in `kb/.decant.json`), not the day. Each later run starts
+ask-marcel-office-sync keeps the number (`"sinceDays": 7` in `kb/.sync-settings.json`), not the day. Each later run starts
 its window that number of days before its own day, counted in the zone of the knowledge base (see
 Time zone). Thus a run on 17 November with `7` reaches from 10 November, and a run on 20 November
 reaches from 13 November. `0` reaches from the day of the run. The number must be a whole number
@@ -344,24 +344,24 @@ from 0 to 36500. Each other value stops the run with exit code 2.
   day.
 - One run cannot have `--since` and `--since-days` together. The run stops with exit code 2.
 - A dry run uses the window and keeps nothing.
-- When the window moves forward, decant deletes nothing. What is already in `kb/` stays until a
+- When the window moves forward, ask-marcel-office-sync deletes nothing. What is already in `kb/` stays until a
   prune deletes it (see Prune old notes).
-- A `kb/.decant.json` written before this option, with a day or `all`, stays valid.
+- A `kb/.sync-settings.json` written before this option, with a day or `all`, stays valid.
 
-For the mailbox and for Teams channels, decant sends the day to Microsoft Graph. Thus a first run
+For the mailbox and for Teams channels, ask-marcel-office-sync sends the day to Microsoft Graph. Thus a first run
 reads only the mail and the posts from that day on, and a first run with the day of today is short.
-For the other sources, decant reads the full list from Graph and then applies the day.
+For the other sources, ask-marcel-office-sync reads the full list from Graph and then applies the day.
 
-Graph returns a maximum of 5,000 messages for a mail folder that is read from a day. decant counts
+Graph returns a maximum of 5,000 messages for a mail folder that is read from a day. ask-marcel-office-sync counts
 the messages that each such folder returns. Before a folder gets to that limit (at 4,000 messages),
-decant reads that folder whole one time. Thus no mail is lost.
+ask-marcel-office-sync reads that folder whole one time. Thus no mail is lost.
 
 A mail folder that is read from a day has one limit. If you change the flag or the category of a
 message that arrived before the day, it is possible that Graph does not report the change. The note
-of that thread then keeps the earlier mark until decant writes the thread again.
+of that thread then keeps the earlier mark until ask-marcel-office-sync writes the thread again.
 
 A run that stops can leave a queue of library files for the next run. If the next run has a later
-day, decant removes from that queue each file that is not in `kb/` and that was last edited before
+day, ask-marcel-office-sync removes from that queue each file that is not in `kb/` and that was last edited before
 the day. A return to the earlier day reads the library whole, and these files then come back.
 
 ### Prune old notes
@@ -371,35 +371,35 @@ stopped being live more than a number of days before the day of the run. Microso
 source, so a deleted note can come back. A prune makes no call to Microsoft 365.
 
 ```bash
-decant prune --older-than 30 --dry-run
+ask-marcel-office-sync prune --older-than 30 --dry-run
 ```
 
 ```bash
-decant prune --older-than 30
+ask-marcel-office-sync prune --older-than 30
 ```
 
 ```bash
-decant update --prune-older-than 30
+ask-marcel-office-sync update --prune-older-than 30
 ```
 
-- `decant prune --older-than <days>` does one prune.
-- `--prune-older-than <days>` on a sync keeps the number in `kb/.decant.json` (`"pruneDays"`). That
+- `ask-marcel-office-sync prune --older-than <days>` does one prune.
+- `--prune-older-than <days>` on a sync keeps the number in `kb/.sync-settings.json` (`"pruneDays"`). That
   run and each later sync prune after the sync. A sync that stops (for example, the sign-in lapsed)
   does no prune. `--prune-older-than off` removes the number.
-- `decant prune` with no `--older-than` uses the kept number. With no number at all, it stops with
-  exit code 2. There is no default number: with no number, decant deletes nothing.
-- The number of days is a whole number from 1 to 36500. decant counts the days in the time zone of
+- `ask-marcel-office-sync prune` with no `--older-than` uses the kept number. With no number at all, it stops with
+  exit code 2. There is no default number: with no number, ask-marcel-office-sync deletes nothing.
+- The number of days is a whole number from 1 to 36500. ask-marcel-office-sync counts the days in the time zone of
   the knowledge base, as for `--since-days`.
 - `--dry-run` deletes nothing and writes nothing. It gives each unit that the prune deletes, and the
   reason why each old unit stays.
 - `--prune-skip <kinds>` leaves out kinds of source, with commas: `mailbox`, `calendar`, `todo`,
   `plan`, `site`, `loop`, `notebook`, `team`, `group`, `chats`, `archive` or `picked`.
 - `--prune-keep-folder <name>` keeps each thread that has a mail in this mail folder. Give the option
-  again for more folders. decant keeps these two options with the number.
+  again for more folders. ask-marcel-office-sync keeps these two options with the number.
 - `--prune-keep-list <file>` keeps each unit of the file. Write one unit on each line:
   `<source_kind> <source> <key>`, the three fields of a row of the change file (see The change file).
-  Separate the fields with tabs, or with spaces when the key has no space. decant skips an empty line
-  and a line that starts with `#`. decant reads the file at each prune and does not keep it.
+  Separate the fields with tabs, or with spaces when the key has no space. ask-marcel-office-sync skips an empty line
+  and a line that starts with `#`. ask-marcel-office-sync reads the file at each prune and does not keep it.
 
 A window that reaches further back than the prune number stops the run with exit code 2, because
 each sync would get back what the prune deletes. An example is `--since-days 14` with
@@ -411,7 +411,7 @@ mail thread with its `_attachments/` and `_linked/` files, a thread of a group i
 channel, a day of a chat, a OneNote page, an event, a task, a file of a library (a SharePoint site, a
 OneDrive or a Loop workspace) with its converted copies, a day folder of `_archive/`, or an item of
 `Picked/`. A live unit stays. For a unit that is not live, the age counts
-from the last moment that it was live, never from its start. When decant cannot tell, the unit stays.
+from the last moment that it was live, never from its start. When ask-marcel-office-sync cannot tell, the unit stays.
 
 | Unit | Live while | Age counts from |
 |---|---|---|
@@ -425,17 +425,17 @@ from the last moment that it was live, never from its start. When decant cannot 
 | Recurring series | The rule has no end, or its last day is not before the limit day | The day after the last day of the rule |
 | To Do task, Planner task | It is not completed, or it repeats | The day that it was completed |
 | `_archive/<day>/` | (never) | The day of the folder |
-| `Picked/` item, also in `Picked/Local/` | (never) | The time that `decant get` wrote its files |
+| `Picked/` item, also in `Picked/Local/` | (never) | The time that `ask-marcel-office-sync get` wrote its files |
 | People, SharePoint lists | Always | Never pruned |
 
-A unit of the keep list stays. These units also stay, because decant cannot tell their age:
+A unit of the keep list stays. These units also stay, because ask-marcel-office-sync cannot tell their age:
 
-- A thread written before decant kept the flags of its mails. It stays until a new mail comes.
+- A thread written before ask-marcel-office-sync kept the flags of its mails. It stays until a new mail comes.
 - A series whose rule ends after a number of occurrences.
 - A thread of a group inbox, a OneNote page or a file of a library that a sync must try again, and a
   file of a library that is in the queue of its sync.
 - Each file of a library, when the state of the mailbox, of a group inbox or of the chats is there
-  and decant cannot read it (`links not known`).
+  and ask-marcel-office-sync cannot read it (`links not known`).
 - An event or a task that no sync wrote since this version. Each sync of To Do and Planner keeps
   the day of completion of each task. The calendar keeps the end of an event when it writes the event.
 
@@ -453,19 +453,19 @@ units of a kind that `--prune-skip` leaves out all stay, so each of their links 
 
 **What a prune deletes for one unit.** The note and the files of its folder, its lines in
 `Mailbox/_meta/*.jsonl`, `_index.md` and `_board.md`, and the folders that the delete makes empty.
-decant writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
+ask-marcel-office-sync writes the `_index.md` of a channel, of a chat, of `Chats/` and of a library again from the
 units that stay. In
 `Calendar/_agenda.jsonl`, the line of the occurrence stays with `"note": null`, as a sync writes an
 occurrence that has no note. A picture of `Mailbox/_inline/` goes only when no thread that stays
 shows it. The pictures of `Picked/Mailbox/_inline/` stay. A pruned unit does not go to `_archive/`.
 The next calendar sync writes the note of a series again when one of its exceptions was pruned.
 
-**The rows.** Each pruned unit gives one row with `"kind": "pruned"` in the change file. `decant
+**The rows.** Each pruned unit gives one row with `"kind": "pruned"` in the change file. `ask-marcel-office-sync
 prune` writes its own `kb/_runs/<stamp>/changes.jsonl` and prints the `changes:` line. A sync that
 prunes writes the rows after its own rows, in the same file.
 
 **No return with no cause.** Each state that a prune changes keeps the limit day of its last prune
-(`"prunedBefore"`). When decant reads a source whole (a refused cursor, a lost cursor file, the
+(`"prunedBefore"`). When ask-marcel-office-sync reads a source whole (a refused cursor, a lost cursor file, the
 4,000-mail rule, To Do, Planner and OneNote at each run), it does not write again a unit that the
 state does not hold and that a prune would delete now. A unit with a cause comes back in full, with an
 `added` row: a new reply in the thread, a new post, an open flag, a later end, a task opened again, an
@@ -476,7 +476,7 @@ again. For a site, one library that reaches further back removes the mark of eac
 
 **A prune that stops.** The prune writes the rows first, then the state, then it deletes the files.
 The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
-the state was saved, the next prune deletes these files first. A file that decant cannot delete goes
+the state was saved, the next prune deletes these files first. A file that ask-marcel-office-sync cannot delete goes
 into `kb/.sync-aside.json`, the run ends with exit code 3, and the next run tries to delete it again.
 A second prune with the same number deletes nothing.
 
@@ -492,7 +492,7 @@ or a junction out of that folder.
 
 ### Time zone
 
-decant uses one time zone for each knowledge base. The zone sets these values:
+ask-marcel-office-sync uses one time zone for each knowledge base. The zone sets these values:
 
 - the day folder of a mail thread
 - the time of each message in a thread note
@@ -501,21 +501,21 @@ decant uses one time zone for each knowledge base. The zone sets these values:
 - the day folder of a Teams post
 - the days on each `_index.md` page.
 
-decant keeps the zone in `kb/.decant.json`, together with the day from How far back. Each later run
+ask-marcel-office-sync keeps the zone in `kb/.sync-settings.json`, together with the day from How far back. Each later run
 uses the kept zone, also on a machine in a different zone. With no zone kept, a run uses the zone of
 the machine. Thread notes and calendar notes give the zone in their `timezone:` line.
 
-To change the zone, run one time with `--timezone`. decant keeps the new zone for all later runs:
+To change the zone, run one time with `--timezone`. ask-marcel-office-sync keeps the new zone for all later runs:
 
 ```bash
-decant update --timezone Asia/Shanghai
+ask-marcel-office-sync update --timezone Asia/Shanghai
 ```
 
 A dry run keeps nothing. The change does not move a thread folder that is already in `kb/`.
 
 ### Options
 
-You can give many source flags in one command. decant syncs all the sources that they name.
+You can give many source flags in one command. ask-marcel-office-sync syncs all the sources that they name.
 
 | Option | Meaning |
 |---|---|
@@ -532,7 +532,7 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--lists <site>` | Sync the lists of one SharePoint site without the picker, by its name, its id or its address |
 | `--lists all` | Sync the lists of every SharePoint site without the picker. Loop workspaces and your OneDrive are not included (see What a SharePoint lists sync writes) |
 | `--plan <title>` | Sync one Planner plan without the picker, by its title among the plans listed or by its id |
-| `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. decant keeps the chat for `update` (see What a Teams chats sync writes) |
+| `--chat <name>` | Sync one Teams chat without the picker, by its topic, by the name of a person in it, or by its id. ask-marcel-office-sync keeps the chat for `update` (see What a Teams chats sync writes) |
 | `--sites all` | Sync every SharePoint site with all its libraries, without the picker. Loop workspaces and your OneDrive are not included |
 | `--loop all` | Sync every Loop workspace without the picker |
 | `--onedrive` | Sync your OneDrive without the picker |
@@ -557,17 +557,17 @@ You can give many source flags in one command. decant syncs all the sources that
 | `--dry-run` | Report what would be done and write nothing |
 | `--max-size-mb <n>` | Skip files larger than this (default 50) |
 | `--concurrency <n>` | How many items to convert at once (default 4); `1` is strictly sequential |
-| `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). decant tries the file again on the next run (see Time limit of a conversion) |
+| `--convert-timeout <seconds>` | Stop the conversion of one file after this time (default 120). ask-marcel-office-sync tries the file again on the next run (see Time limit of a conversion) |
 | `--refresh` | List the sites afresh instead of drawing the picker from the ones last seen |
-| `--timezone <zone>` | IANA zone of the knowledge base, for example `Asia/Shanghai`. decant keeps it for all later runs (see Time zone). Default: the kept zone, or the zone of this machine |
+| `--timezone <zone>` | IANA zone of the knowledge base, for example `Asia/Shanghai`. ask-marcel-office-sync keeps it for all later runs (see Time zone). Default: the kept zone, or the zone of this machine |
 
 ## What lands in `kb/`
 
 ```
 kb/
-  .decant.json                      how far back the runs reach (a day, a number of days, or all), the time zone,
+  .sync-settings.json                      how far back the runs reach (a day, a number of days, or all), the time zone,
                                     and the prune number, if any (see Prune old notes)
-  .decant.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
+  .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
   _runs/<stamp>/changes.jsonl       one line for each item that the run changed (see What changed
@@ -576,7 +576,7 @@ kb/
                                     changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
-  Picked/...                        the items that `decant get` fetched one at a time (see Get one
+  Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
   _archive/2026-10-13/...           the earlier copy of each file, under the day of the run that
                                     moved it: deleted at the source, renamed, moved, or replaced by
@@ -634,7 +634,7 @@ kb/
       2026-09-10/                   the day each post was first posted
         Venue for the offsite.md    the post and its replies, as one thread
   Chats/
-    .sync-state.json                the chats that decant follows, and each day filed
+    .sync-state.json                the chats that ask-marcel-office-sync follows, and each day filed
     _index.md                       every chat, the latest message first
     <Chat>/                         the topic, the meeting title, or the names of the other people
       _index.md                     every day of the chat, the latest first
@@ -655,24 +655,24 @@ to work. The `_index.md` file of each library lists the documents, with the docu
 last at the top. Each line shows the day of the change, the path as a link, and the person who made
 the change.
 
-When you rename or move a document at the source, decant converts it again at its new path. Thus
+When you rename or move a document at the source, ask-marcel-office-sync converts it again at its new path. Thus
 the front matter, the `source:` link and the links to its pictures show the new place. The earlier
 files of the document go to `_archive/`.
 
 When you rename or move a folder, Microsoft Graph sends the folder only, and not the documents in
-it. Thus the state of each library keeps its folders by id. decant reads each document under the old
+it. Thus the state of each library keeps its folders by id. ask-marcel-office-sync reads each document under the old
 path of the folder again by id, and converts it at its new path. A document that Graph no longer has
 goes to `_archive/`.
 
-When decant reads a library whole, it gets a list of each document of the library. Thus decant moves
+When ask-marcel-office-sync reads a library whole, it gets a list of each document of the library. Thus ask-marcel-office-sync moves
 to `_archive/` each recorded document that is not in that list. The report names each such document
 with `no longer at the source`. A run with an earlier `--since` day reads each library whole and
 compares the result with the state.
 
-Before an edit replaces a document, a task or a Teams post, decant moves the earlier version to
+Before an edit replaces a document, a task or a Teams post, ask-marcel-office-sync moves the earlier version to
 `_archive/<day of the run>/`. There, it keeps the path that it had in `kb/`. A file that you delete,
 rename or move at the source goes there too. If the folder of that day already holds the path,
-decant uses `<day>-2`, then `<day>-3`. Thus decant never writes over an archived copy, and the
+ask-marcel-office-sync uses `<day>-2`, then `<day>-3`. Thus ask-marcel-office-sync never writes over an archived copy, and the
 knowledge base keeps each earlier version without git. A move also deletes each folder that it makes
 empty.
 
@@ -683,7 +683,7 @@ written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging
 
 ### Names on disk
 
-decant makes each name safe on Windows, macOS and Linux:
+ask-marcel-office-sync makes each name safe on Windows, macOS and Linux:
 
 - A character that Windows does not accept in a name (`/ \ : * ? " < > |`) becomes `_`.
 - A name that Windows keeps for a device (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to
@@ -697,28 +697,28 @@ decant makes each name safe on Windows, macOS and Linux:
 - The pictures of a document are numbered in sequence: `image-01.png`, `image-02.jpeg`.
 
 Windows does not accept a path longer than 259 characters, counted from the drive letter, unless
-long paths are on for the whole machine. decant measures where the export folder is on the disk and
+long paths are on for the whole machine. ask-marcel-office-sync measures where the export folder is on the disk and
 cuts a name when its path is too long. The cut name keeps its extension and gets 8 characters
 of a hash of the full name, for example `Contrat de service avec le fournis-4db6e62d.docx.md`.
-decant keeps room below each name for what it adds later, such as the pictures of a document and
+ask-marcel-office-sync keeps room below each name for what it adds later, such as the pictures of a document and
 the `_archive/` folder. If a write still fails because its path is too long, the report gives the
 length of the path that Windows refused. A write goes first to a temporary file, 8 characters longer
 than the path, so the report can give 8 characters more than the path of the note.
 
-decant cuts the name of a file, but not the name of a folder. The deepest path that decant makes
+ask-marcel-office-sync cuts the name of a file, but not the name of a folder. The deepest path that ask-marcel-office-sync makes
 from its own names is the note of a mail thread: 151 characters below the export folder. Thus on
-Windows, a sync (`decant`, `decant update`, or a source that you name) refuses an export folder
+Windows, a sync (`ask-marcel-office-sync`, `ask-marcel-office-sync update`, or a source that you name) refuses an export folder
 longer than 108 characters, counted from the drive letter. The run stops with exit code 2 and a
 message that gives the length of the folder. Windows counts a short folder name, for example
 `C:/Users/ABCDEF~1`, as you write it. A folder name that comes from the source (a plan, a bucket, a
 folder of a site) has no length limit. Below such a folder, a path can still be too long, and the
 report gives its length.
 
-`decant get` writes one item, thus it accepts an export folder of all lengths. decant cuts the names
+`ask-marcel-office-sync get` writes one item, thus it accepts an export folder of all lengths. ask-marcel-office-sync cuts the names
 to the room that the folder leaves. If the path of the note is still too long, the get stops with
-exit code 1. The message gives the path that Windows refused and its length. If decant cannot write
+exit code 1. The message gives the path that Windows refused and its length. If ask-marcel-office-sync cannot write
 an attachment or a linked file of a conversation, the get also stops with exit code 1. The message
-gives the path of the note, and the path and the length of each file that decant did not write.
+gives the path of the note, and the path and the length of each file that ask-marcel-office-sync did not write.
 
 Every generated markdown file opens with where it came from. A `source` that is a real SharePoint or
 OneDrive link carries `?web=1`, so clicking it opens the browser viewer directly instead of prompting
@@ -759,7 +759,7 @@ downloads no file for this.
 | url | one markdown file linking where the shortcut goes, when that is a web address |
 | eml | a folder: the message as markdown, and every file it carried taken out of the base64 it travelled in |
 | zip | a folder that holds the archive and one markdown file for each document in it (a zip attached to a message also gets a manifest with the text of each file) |
-| jpg, png, gif, webp, bmp, tiff, heic | the image, plus a markdown note pointing at it. The note says: "decant does not read the text of a picture. Open the file beside this note." |
+| jpg, png, gif, webp, bmp, tiff, heic | the image, plus a markdown note pointing at it. The note says: "ask-marcel-office-sync does not read the text of a picture. Open the file beside this note." |
 | svg | the file, plus a markdown note pointing at it |
 | anything else | left in SharePoint and named in `_sync-report.md` |
 
@@ -768,10 +768,10 @@ a formula, a second sheet, a number format and a chart survive nowhere but the f
 markdown names it under `original:`. Every other document kind is markdown alone, since for text the
 markdown is the content.
 
-decant puts a zip file of a library into a folder with the full name of the zip file, for example
+ask-marcel-office-sync puts a zip file of a library into a folder with the full name of the zip file, for example
 `Livraison.zip/`. The markdown of each file in the zip file goes into this folder too, in the folders
 that the zip file holds. A zip file can hold all its files in one folder with the name of the zip
-file. Then decant does not make that folder again. A saved email (`.eml`) of a library also goes into
+file. Then ask-marcel-office-sync does not make that folder again. A saved email (`.eml`) of a library also goes into
 a folder with its full name, for example `Fwd.eml/`.
 
 A zip file that is attached to a message, or that a message links to, goes into a different folder.
@@ -799,34 +799,34 @@ description, which repeats the mail the invitation rode in on.
 
 ### Pictures and scanned PDF files
 
-decant does not read the text of a picture. It keeps each picture and each scanned PDF as a file, and
+ask-marcel-office-sync does not read the text of a picture. It keeps each picture and each scanned PDF as a file, and
 the markdown has a link to the file. An agent that can read pictures opens the file from the link.
-decant needs no Python.
+ask-marcel-office-sync needs no Python.
 
 Older versions had the options `--ocr`, `--no-ocr` and `--ocr-lang`. These options are now
 unknown options: a run that gives one of them stops with exit code 2. Remove them from your scripts.
 
-A knowledge base that an older version wrote with `--ocr` can have OCR data. decant does not read
+A knowledge base that an older version wrote with `--ocr` can have OCR data. ask-marcel-office-sync does not read
 this data and does not delete it:
 
 - The folder `kb/_meta/ocr` holds the text that OCR read. You can delete it.
 - A note can have OCR text below a picture, and a markdown companion can have a line `ocr: ...`. The
-  text and the line stay until decant writes that note again, for example when its source changes.
-- A state file that an older version wrote still loads. decant does not get its pictures again.
+  text and the line stay until ask-marcel-office-sync writes that note again, for example when its source changes.
+- A state file that an older version wrote still loads. ask-marcel-office-sync does not get its pictures again.
 
-A Word document in a library keeps its pictures in the text. decant writes each picture to a
+A Word document in a library keeps its pictures in the text. ask-marcel-office-sync writes each picture to a
 `<name>.media/` folder adjacent to the markdown, and the text has a link to the file. The names show
 the sequence in the text: `image-01.png`, `image-02.jpeg`. A picture that the document shows more
 than one time is one file.
 
-An Excel workbook does not give the position of its pictures. Thus decant gets the pictures of a
+An Excel workbook does not give the position of its pictures. Thus ask-marcel-office-sync gets the pictures of a
 workbook as a different step, and writes them in the section `## Images` at the end of the markdown.
 Each entry is a link to its picture. A Word document that is attached to a message
 also gets the section `## Images`. The converter of an attachment cannot put the pictures in the
 text. The head of a thread does not show these pictures, because the markdown of the document has a
 link to each picture.
 
-decant gets the pictures of a Word document and of an Excel workbook only. decant keeps a PDF
+ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
 on the disk in a file that you can open.
 
@@ -880,19 +880,19 @@ the old page to `_archive/`.
 
 ### Time limit of a conversion
 
-decant converts each file in a child process of its own. One file cannot stop the run: a workbook
+ask-marcel-office-sync converts each file in a child process of its own. One file cannot stop the run: a workbook
 of millions of cells can take many minutes and a lot of memory to read. When a conversion takes
-longer than `--convert-timeout` (default 120 seconds), decant stops the child process. The file then
+longer than `--convert-timeout` (default 120 seconds), ask-marcel-office-sync stops the child process. The file then
 fails with the reason `the conversion took longer than 120 s and was stopped`, and the other files
 continue. When the child process stops on its own, for example because it has no more memory, the
 reason gives the exit code and the last line of the error.
 
-This failure is the same as other failures. decant tries the file again on the next run, three runs
+This failure is the same as other failures. ask-marcel-office-sync tries the file again on the next run, three runs
 in all (see What did not make it in). If a file always needs more time, set a longer limit for one
 run:
 
 ```bash
-decant update --convert-timeout 900
+ask-marcel-office-sync update --convert-timeout 900
 ```
 
 The limit applies to the conversion only. The download of a file has its own limit of 5 minutes.
@@ -908,37 +908,37 @@ moved aside because the source no longer has them.
 
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
 in all. This applies to each source. After the third run, the report of the source names the item
-one time, in a list of its own. decant does not try the item again until it changes at the source.
-The report of the whole run names each item that decant gave up on, on each run. Attachments and
+one time, in a list of its own. ask-marcel-office-sync does not try the item again until it changes at the source.
+The report of the whole run names each item that ask-marcel-office-sync gave up on, on each run. Attachments and
 linked files in the mailbox and in group inboxes are different: the report names such a file one
-time, when decant gives up on it.
+time, when ask-marcel-office-sync gives up on it.
 
-A line of the report gives the cause that Microsoft 365 or decant gave, for example
-`invalidRequest`. decant tries each failed item again, so the line does not say that an error is
+A line of the report gives the cause that Microsoft 365 or ask-marcel-office-sync gave, for example
+`invalidRequest`. ask-marcel-office-sync tries each failed item again, so the line does not say that an error is
 permanent.
 
 A linked file that you do not have access to is not a failure. Microsoft 365 refuses it with
 `accessDenied` (status 403), and your browser shows "You need access". This applies to a file
 linked from a mail, from a group inbox thread or from a chat. The report names the file in the
-list of files that decant left in place, with the reason `no access`. The note or the card gives
+list of files that ask-marcel-office-sync left in place, with the reason `no access`. The note or the card gives
 the same reason.
 
-decant does not try such a file again, and the run does not end with exit code 3 for this cause.
-To get the file, ask its owner for access. decant reads the file again when the thread
+ask-marcel-office-sync does not try such a file again, and the run does not end with exit code 3 for this cause.
+To get the file, ask its owner for access. ask-marcel-office-sync reads the file again when the thread
 or the day of the chat changes.
 
-In one run, decant tries a call again after a server error or a throttle of Microsoft 365, with a
+In one run, ask-marcel-office-sync tries a call again after a server error or a throttle of Microsoft 365, with a
 wait between the tries. The library cannot read the answer that Microsoft 365 gives for some files,
-for example a `.json` file. For such a file, decant does not wait and does not try again in the run.
+for example a `.json` file. For such a file, ask-marcel-office-sync does not wait and does not try again in the run.
 The cause starts with `the library cannot read this file`. The next run tries the file again.
 
-decant reads some things on each run, for example a profile or a section of a notebook. After three
+ask-marcel-office-sync reads some things on each run, for example a profile or a section of a notebook. After three
 failed runs, such a thing is still read, but it is not named as a failure again.
 
-If decant cannot read the pictures, the slide render or the scanned pages of a document, it writes
+If ask-marcel-office-sync cannot read the pictures, the slide render or the scanned pages of a document, it writes
 the document without them. The report names the document in the list of failures, and the next run
 converts it again, three runs in all. When an edit makes a document too large, or locks it with a
-password, decant does not convert it. Its line in the report then gives the folder in `_archive/`
+password, ask-marcel-office-sync does not convert it. Its line in the report then gives the folder in `_archive/`
 that holds its earlier version.
 
 A password is
@@ -950,7 +950,7 @@ the converter, failing as a malformed workbook, and coming back on every run. A 
 the runs that did leave something behind.
 
 `kb/_sync-report.md`, one level up, holds the same thing for the run as a whole, so twenty sources
-do not mean twenty files to open. decant writes it again only when its content changes, the time
+do not mean twenty files to open. ask-marcel-office-sync writes it again only when its content changes, the time
 aside, so its time is the time of the last run that changed it. It always covers every source: the ones the run touched get their counts and their lists, and every other
 source already in `kb/` is named with the date it last ran, so a source that was not rechecked is
 never mistaken for one with nothing wrong. A group inbox is named as one, `Northwind Projects 2026
@@ -1007,7 +1007,7 @@ the importance and the categories. It has only the parts that have a value, and 
 importance only when it is high or low. For a draft, the line has `not sent` after the folder. For
 a message that you did not read, the line has `unread` after the folder. A message that you read has
 no word for its read state.
-decant does not know the name of a subfolder of Outbox. Thus a message in such a subfolder has no
+ask-marcel-office-sync does not know the name of a subfolder of Outbox. Thus a message in such a subfolder has no
 folder in its line.
 
 The line of ids gives the Graph id of the message (`message_id`), its RFC `Message-ID`
@@ -1017,12 +1017,12 @@ post in a group inbox has no line of ids.
 
 #### The quoted part of a message
 
-decant keeps the quoted part of each message: the reply chain or the forwarded mail below the text
+ask-marcel-office-sync keeps the quoted part of each message: the reply chain or the forwarded mail below the text
 of the sender. The section of the message gives the text of the sender first. Then it gives this
 line, alone on its line, and then the quoted part:
 
 ```
-<!-- decant:quoted-part -->
+<!-- ask-marcel-office-sync:quoted-part -->
 ```
 
 The marker line is an HTML comment, so a Markdown viewer does not show it. A message with no quoted
@@ -1030,13 +1030,13 @@ part has no marker line, and its section is the same as before this change.
 
 The quoted part has no blank lines at its start and at its end. Each line of the quoted part that
 starts with `#` gets `> ` (a `>` and one space) at its start. Thus no line of the quoted part looks
-like the `## ` heading of a message. decant does not change the other lines of the quoted part. Thus
+like the `## ` heading of a message. ask-marcel-office-sync does not change the other lines of the quoted part. Thus
 the quoted part keeps its `**From:**` and `**Sent:**` lines, and its Outlook links.
 
 A forward with no text of its own gives its heading and its line of data, then the marker line, then
 the forwarded mail. A picture in the quoted part is shown in the same way as a picture in the text of
 the sender. The files of the message, and a picture that the text does not show, come after the text
-of the sender, before the marker line. decant follows only the SharePoint links in the text of the
+of the sender, before the marker line. ask-marcel-office-sync follows only the SharePoint links in the text of the
 sender. A link that is only in the quoted part gives no file in `_linked/`.
 
 A quoted part can hold the text of an earlier message of the same thread. Thus a note can give the
@@ -1053,7 +1053,7 @@ the messages. Each run writes the file again from the state. The fields are:
 | `from`, `from_email` | The name and the address of the sender. |
 | `to`, `to_emails`, `cc`, `cc_emails` | The names and the addresses in To and in Cc. |
 | `subject` | The subject of the message. |
-| `folder` | The name of the folder of the message. It is empty when decant does not know the folder. |
+| `folder` | The name of the folder of the message. It is empty when ask-marcel-office-sync does not know the folder. |
 | `flag` | `open`, `complete`, or empty for no flag. |
 | `categories`, `importance` | The categories of the message, and `low`, `normal` or `high`. |
 | `attachments`, `linked_files` | The names of the files that the message carried, and of the SharePoint files that it links to. |
@@ -1061,14 +1061,14 @@ the messages. Each run writes the file again from the state. The fields are:
 | `note` | The path of the thread note from `kb/`. |
 | `position` | The place of the message in its thread, for example `2/5`. |
 | `thread_id`, `message_id`, `internet_message_id` | The thread id, the Graph id and the RFC `Message-ID`. |
-| `is_read` | `true` when you read the message, `false` when you did not. `null` when decant does not know yet: see below. |
-| `web_link` | The address that opens the message in Outlook on the web. Empty when decant does not know it yet. |
-| `quoted_words` | The last field. The number of words in the quoted part of the message, without the `> ` marks. `0` when the message has no quoted part. A line with no `quoted_words` field is a line that decant cannot give a number for yet: see below. |
+| `is_read` | `true` when you read the message, `false` when you did not. `null` when ask-marcel-office-sync does not know yet: see below. |
+| `web_link` | The address that opens the message in Outlook on the web. Empty when ask-marcel-office-sync does not know it yet. |
+| `quoted_words` | The last field. The number of words in the quoted part of the message, without the `> ` marks. `0` when the message has no quoted part. A line with no `quoted_words` field is a line that ask-marcel-office-sync cannot give a number for yet: see below. |
 
-decant wrote the threads of an earlier version with no read state and no `web_link`. A message of
-such a thread has `is_read: null` and an empty `web_link` until decant writes its thread again.
-A message that decant did not read again since the quoted part was kept has no `quoted_words` field.
-decant never writes `0` for such a message.
+ask-marcel-office-sync wrote the threads of an earlier version with no read state and no `web_link`. A message of
+such a thread has `is_read: null` and an empty `web_link` until ask-marcel-office-sync writes its thread again.
+A message that ask-marcel-office-sync did not read again since the quoted part was kept has no `quoted_words` field.
+ask-marcel-office-sync never writes `0` for such a message.
 
 For example, this PowerShell command shows the mail that you received on the day before today:
 
@@ -1078,7 +1078,7 @@ Get-Content kb/Mailbox/_meta/messages.jsonl -Encoding UTF8 | ConvertFrom-Json |
   Format-Table time, from, subject, folder
 ```
 
-decant writes a thread again when the thread gets a new message. It also writes a thread again when
+ask-marcel-office-sync writes a thread again when the thread gets a new message. It also writes a thread again when
 a message of the thread gets a new flag, category, importance or folder, when you read a message or
 mark it as unread, and when you change the text of a draft. When a folder gets a new name, decant
 writes again each thread with a message in that folder. When you only open a message that you read
