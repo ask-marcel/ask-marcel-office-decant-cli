@@ -35,10 +35,20 @@ describe('what the command line hands to a run', () => {
 
   it('a source named by its id, the day to reach back to and the settings of the run reach it too', () => {
     const named = inputOf(
-      '--site-id s-1 --drive-id d-1 --group-id g-1 --todo-list l-1 --team t-1 --notebook n-1 --lists s-2 --plan p-1 --since 2026-01-01 --keep-runs 3 --concurrency 2 --refresh'
+      '--site-id s-1 --site-url https://contoso.sharepoint.com/sites/espace --drive-id d-1 --group-id g-1 --todo-list l-1 --team t-1 --notebook n-1 --lists s-2 --plan p-1 --since 2026-01-01 --keep-runs 3 --concurrency 2 --refresh'
     );
 
-    expect(named).toMatchObject({ siteId: 's-1', driveIds: ['d-1'], groupId: 'g-1', todoListId: 'l-1', teamId: 't-1', notebookId: 'n-1', listsSite: 's-2', planId: 'p-1' });
+    expect(named).toMatchObject({
+      siteId: 's-1',
+      siteUrl: 'https://contoso.sharepoint.com/sites/espace',
+      driveIds: ['d-1'],
+      groupId: 'g-1',
+      todoListId: 'l-1',
+      teamId: 't-1',
+      notebookId: 'n-1',
+      listsSite: 's-2',
+      planId: 'p-1',
+    });
     expect(named).toMatchObject({ since: '2026-01-01', keepRunsDays: 3, concurrency: 2, refresh: true });
     expect(inputOf('--mailbox --since-days 7').sinceDays).toBe(7);
   });
