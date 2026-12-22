@@ -488,10 +488,10 @@ describe('the join block an invitation mail carries', () => {
 });
 
 // The library writes its own line where the quoted part of a body starts (`--mark-quoted true`); the
-// note gives decant's marker there instead, then the quoted part as the mail had it.
+// note gives ask-marcel-office-sync's marker there instead, then the quoted part as the mail had it.
 describe('keeping the quoted part of each message, below a marker', () => {
   const LIBRARY_LINE = '<!-- ask-marcel:quoted-part -->';
-  const MARKER = '<!-- decant:quoted-part -->';
+  const MARKER = '<!-- ask-marcel-office-sync:quoted-part -->';
   const HEADERS = ['**Subject:** RE: Budget', '**From:** Eva Xie <eva@example.com>', '**To:** Dana Farrow', '**Date:** 2026-05-12'].join('\n');
   const quoted = (...lines: ReadonlyArray<string>): string =>
     ['**From:** Dana Farrow <dana@example.com>', '**Sent:** 11 May 2026 17:02', '**To:** Eva Xie', '', ...lines].join('\n');

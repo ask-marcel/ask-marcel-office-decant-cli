@@ -7,7 +7,7 @@ const LIBRARY_LINE = '<!-- ask-marcel:quoted-part -->';
 // follows. A reader of the note cuts a section at it: the README gives it, so never reword it. A
 // comment, so a Markdown viewer does not show it, and the converter drops the comments of a mail, so a
 // body does not hold it by chance.
-export const QUOTED_PART_MARKER = '<!-- decant:quoted-part -->';
+export const QUOTED_PART_MARKER = '<!-- ask-marcel-office-sync:quoted-part -->';
 
 // What the sender wrote, and the quoted part with no blank lines at its ends: empty when there is none.
 export type SplitBody = { readonly own: string; readonly quoted: string };
