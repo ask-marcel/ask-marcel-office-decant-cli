@@ -541,13 +541,13 @@ describe('converting one document out of a library', () => {
     expect(written).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
   });
 
-  it('a photo is kept as it is, with a companion that names it and says that decant does not read the text of a picture', async () => {
+  it('a photo is kept as it is, with a companion that names it and says that ask-marcel-office-sync does not read the text of a picture', async () => {
     const { outcome, files } = await run({ name: 'Tableau.jpg', path: 'Tableau.jpg' });
     const written = files.written.get('kb/Espace Contoso/Documents/Tableau.jpg.md') ?? '';
 
     expect(outcome.kind).toBe('converted');
     expect(written).toContain('image: ./Tableau.jpg');
-    expect(written).toContain('decant does not read the text of a picture');
+    expect(written).toContain('ask-marcel-office-sync does not read the text of a picture');
     expect(written).not.toContain('No text could be read');
     expect(written).not.toContain('ocr:');
   });
@@ -584,9 +584,9 @@ describe('converting one document out of a library', () => {
     expect(files.written.get('kb/Espace Contoso/Documents/Livraison.zip/pages/week2.html.md')).toContain('Back to [the summary](../index.html.md).');
   });
 
-  // The folder is compared with the name the archive has at the source, not with the name decant made
+  // The folder is compared with the name the archive has at the source, not with the name ask-marcel-office-sync made
   // safe or cut for the path.
-  it('an archive whose name decant made safe still unpacks without the folder named for it', async () => {
+  it('an archive whose name ask-marcel-office-sync made safe still unpacks without the folder named for it', async () => {
     const entries = [{ path: 'Plans: Q3/notes.docx', text: '# Notes' }];
     const { files } = await run({ name: 'Plans: Q3.zip', path: 'Plans: Q3.zip' }, { reader: { archiveEntries: entries } });
 
