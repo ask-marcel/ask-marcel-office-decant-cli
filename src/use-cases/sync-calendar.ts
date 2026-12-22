@@ -207,10 +207,9 @@ const keptLinks = (earlier: ReadonlyArray<string>, folder: string): ReadonlyArra
       return { name: name.slice(0, -MARKDOWN.length), file: `${folder.slice(folder.lastIndexOf('/') + 1)}/${name}` };
     });
 
-// Markdown only: the library converts an event's attachment and nothing fetches its bytes, so there
-// is no PDF and no original the way a mail attachment has. One the library will not render, which
-// is a picture, is left out and said to be, with the library's reason; one that fails for any other
-// reason is a failure to try again. The event lands either way, without it.
+// Markdown only: the bytes are read to convert the file and are not kept, so there is no PDF and no
+// original the way a mail attachment has. One that gives no text, a picture or an archive, is left
+// out and said to be, with the reason; one that fails for any other reason is a failure to try again. The event lands either way, without it.
 const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file: string, before: EventRecord | undefined): Promise<Attached> => {
   if (!event.hasAttachments) return NONE;
   const earlier = earlierAttachments(before);

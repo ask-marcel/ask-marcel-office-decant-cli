@@ -45,6 +45,11 @@ const fileOnEvent = (raw: unknown, attachmentId: string): ReturnType<typeof file
   return typeof found === 'object' && found !== null ? fileAttachmentOf({ ...found, base64: readString(found, 'contentBytes') }) : undefined;
 };
 
+// What the child process made of a file. An archive answers the files inside it and no text: the calendar
+// writes one note for each attachment, so an archive is left out with a reason, not written as an empty note.
+const textOfFile = (raw: Awaited<ReturnType<ConvertBytes>>): Result<string, CalendarReaderError> =>
+  raw.ok && readString(raw.value, 'text') === undefined ? err({ kind: 'unrenderable', message: 'the file gives no text of its own, as an archive does' }) : textFrom(raw);
+
 // `convertBytes` converts a file on an event in a child process with a time limit: an invitation comes
 // from outside, and a file made to be slow would hold up the whole run. Absent, the library converts it here.
 export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): CalendarReader => {
@@ -104,7 +109,7 @@ export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: Co
       const raw = await call('get-calendar-event', { eventId, select: 'id', expand: 'attachments' });
       if (!raw.ok) return raw;
       const file = fileOnEvent(raw.value, attachmentId);
-      return file === undefined ? markdownFromGraph(eventId, attachmentId) : textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
+      return file === undefined ? markdownFromGraph(eventId, attachmentId) : textOfFile(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
     },
     // Read whole before it is handed back: half an agenda would read as occurrences that are gone. The
     // `seen` set ends a cursor that points at itself.

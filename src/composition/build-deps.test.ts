@@ -374,6 +374,64 @@ describe('wiring the command together', () => {
     expect(typeof deps.runSync).toBe('function');
   });
 
+  // The calendar reader takes the child process as an argument it can do without, so a wiring that forgot
+  // it would build, and convert a file from outside in the run itself with no limit.
+  it('a file on an invitation is converted in the child process the time limit stops, and its note holds the text of that child', async () => {
+    const event = {
+      id: 'evt-1',
+      subject: 'Weekly sync',
+      type: 'singleInstance',
+      hasAttachments: true,
+      lastModifiedDateTime: '2026-09-01T10:00:00Z',
+      start: { dateTime: '2026-09-12T07:00:00.0000000', timeZone: 'UTC' },
+      end: { dateTime: '2026-09-12T08:00:00.0000000', timeZone: 'UTC' },
+      attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-1', name: 'Agenda.docx', contentBytes: 'UEs=' }],
+    };
+    const answers: Readonly<Record<string, unknown>> = {
+      'list-calendar-events-delta': { value: [event], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/me/events/delta?$deltatoken=abc' },
+      'get-calendar-event': event,
+      'list-calendar-event-attachments': { value: [{ id: 'att-1', name: 'Agenda.docx', size: 2 }] },
+      'convert-calendar-event-attachment-to-markdown': { text: 'converted in the run itself' },
+      'list-calendar-view': { value: [] },
+    };
+    const files = createFilesFake({ directories: { kb: [] } });
+    const converted: string[] = [];
+    const deps = buildDeps(configFor({}), {
+      files,
+      logger: createLoggerFake(),
+      prompt: createPromptFake(),
+      clock: createClockFake(),
+      reader: createDriveReaderFake(),
+      mail: createMailReaderFake(),
+      group: createGroupReaderFake(),
+      todo: createTodoReaderFake(),
+      team: createTeamReaderFake(),
+      people: createPeopleReaderFake(),
+      chat: createChatReaderFake(),
+      notebook: createNotebookReaderFake(),
+      list: createListReaderFake(),
+      plan: createPlanReaderFake(),
+      api: {
+        graph: {},
+        fs: {},
+        commands: Object.fromEntries(Object.entries(answers).map(([name, value]) => [name, { execute: async () => ({ ok: true as const, value }) }])),
+      },
+      child: {
+        path: async () => ({ ok: true, value: {} }),
+        bytes: async (_bytes, name) => {
+          converted.push(name);
+          return { ok: true, value: { text: 'the agenda of the child' } };
+        },
+      },
+    });
+
+    const ran = await deps.runSync({ command: 'sync', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, calendar: true, since: 'all' });
+
+    expect(ran.ok).toBe(true);
+    expect(converted).toEqual(['Agenda.docx']);
+    expect([...files.written.values()].join('\n')).toContain('the agenda of the child');
+  });
+
   it('every part it builds for itself is built without asking anything of the network or the disk', () => {
     // Nothing injected, so each `??` falls through to the real constructor. Building one reaches
     // nothing: the sign-in ladder runs on the first Graph call, and the readers only hold the api.
