@@ -22,6 +22,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The mailbox also reads the drafts, the bin and the junk.** Only the outbox is left out.
 - **A run prints new lines on stdout**: `changes: <path>` when it changed something, and
   `problems: <path>` when it could not get something. Find each by its start.
+  A line `seconds: <seconds> <kind> <name>` for each source that ran comes before these two.
 - **The quoted part of a message is under a marker line** in the notes of the mail and the group
   inboxes: `<!-- decant:quoted-part -->`. Each such note is written again one time after the
   upgrade, with no row in the change file.
@@ -44,6 +45,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - `update --only <kinds>` and `update --skip <kinds>`: an update of some kinds of source. It does not
   move the time that `--max-age` reads.
 - `Calendar/_agenda.jsonl`: each occurrence from 7 days back to 14 days forward.
+- A `timestamp`, in UTC, in each log line on stderr.
 
 ### Changed
 
