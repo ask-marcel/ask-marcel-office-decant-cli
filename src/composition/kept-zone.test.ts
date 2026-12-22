@@ -9,7 +9,7 @@ describe('the zone a knowledge base keeps', () => {
   // A run in Germany counted its days in Berlin time and one in Shanghai counts them there. Read
   // before the run is built, the kept zone makes every run count where the knowledge base does.
   it('a run counts its days in the zone its knowledge base keeps, and in its own when the knowledge base keeps none', async () => {
-    const files = createFilesFake({ texts: { 'export/.decant.json': '{ "since": "2026-10-12", "timezone": "Asia/Shanghai" }' } });
+    const files = createFilesFake({ texts: { 'export/.sync-settings.json': '{ "since": "2026-10-12", "timezone": "Asia/Shanghai" }' } });
 
     expect(await readKeptConfig({ ...INPUT, out: 'export' }, files)).toMatchObject({ kbRoot: 'export', timezone: 'Asia/Shanghai' });
     expect(await readKeptConfig({ ...INPUT, out: 'export', timezone: 'Europe/Paris' }, files)).toMatchObject({ timezone: 'Europe/Paris' });
@@ -17,10 +17,10 @@ describe('the zone a knowledge base keeps', () => {
   });
 
   it('a knowledge base that keeps a count of days keeps the count, not a day, when its zone changes', async () => {
-    const files = createFilesFake({ texts: { 'kb/.decant.json': '{ "sinceDays": 7, "timezone": "Asia/Shanghai" }' } });
+    const files = createFilesFake({ texts: { 'kb/.sync-settings.json': '{ "sinceDays": 7, "timezone": "Asia/Shanghai" }' } });
 
     await keepZone(files, createLoggerFake(), 'kb', 'Europe/Paris');
 
-    expect(files.written.get('kb/.decant.json')).toBe('{\n  "sinceDays": 7,\n  "timezone": "Europe/Paris"\n}\n');
+    expect(files.written.get('kb/.sync-settings.json')).toBe('{\n  "sinceDays": 7,\n  "timezone": "Europe/Paris"\n}\n');
   });
 });

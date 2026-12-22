@@ -68,7 +68,7 @@ export type PreparedPrune = { readonly request?: PruneRequest; readonly settings
 const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefined): Promise<Result<ReadonlySet<string>, string>> => {
   if (file === undefined) return ok(new Set());
   const text = await files.readText(file);
-  if (!text.ok) return err(`--prune-keep-list: decant cannot read ${file}: ${text.error.message}`);
+  if (!text.ok) return err(`--prune-keep-list: ask-marcel-office-sync cannot read ${file}: ${text.error.message}`);
   const list = parseKeepList(text.value);
   return list.ok ? list : err(`--prune-keep-list: line ${list.error.line} of ${file} is not "<source_kind> <source> <key>"`);
 };

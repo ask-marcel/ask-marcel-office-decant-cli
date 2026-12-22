@@ -4,7 +4,7 @@ import { ALL, startDay } from './sync-window.ts';
 import { parseJson } from './utilities/parse-json.ts';
 
 // The kinds of source a prune can leave out: the sources it prunes, a Loop workspace apart from the
-// other sites, the archive and what `decant get` fetched. People and SharePoint lists are never
+// other sites, the archive and what `ask-marcel-office-sync get` fetched. People and SharePoint lists are never
 // pruned, so they are not here.
 export const PRUNE_KINDS = ['mailbox', 'calendar', 'todo', 'plan', 'site', 'loop', 'notebook', 'team', 'group', 'chats', 'archive', 'picked'] as const;
 
@@ -34,7 +34,7 @@ export const parsePruneKinds = (text: string): Result<ReadonlyArray<PruneKind>, 
   return names.every(isPruneKind) ? ok(names.filter(isPruneKind)) : err({ kind: 'bad-prune' });
 };
 
-// What `update --prune-older-than` keeps in `kb/.decant.json` for each later sync.
+// What `update --prune-older-than` keeps in `kb/.sync-settings.json` for each later sync.
 export type KeptPrune = { readonly days: number; readonly skip: ReadonlyArray<PruneKind>; readonly keepFolders: ReadonlyArray<string> };
 
 const PRUNE_KEYS = ['pruneDays', 'pruneSkip', 'pruneKeepFolders'] as const;

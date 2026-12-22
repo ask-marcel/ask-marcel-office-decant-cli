@@ -7,7 +7,7 @@ import { readConfig } from './config.ts';
 
 // What a knowledge base keeps beside it for the runs after: how far back they reach, and the zone
 // they count their days in.
-export const SETTINGS_FILE = '.decant.json';
+export const SETTINGS_FILE = '.sync-settings.json';
 
 // Read before the run is built, since every source is built counting its days in one zone. The
 // folder comes first: the file sits in whichever knowledge base this run writes to.

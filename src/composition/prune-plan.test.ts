@@ -5,7 +5,7 @@ import { parseOptions } from './options.ts';
 import type { Options } from './options.ts';
 import { preparePrune, prunePlanOf } from './prune-plan.ts';
 
-const FILE = 'kb/.decant.json';
+const FILE = 'kb/.sync-settings.json';
 
 const options = (line: string): Options => {
   const parsed = parseOptions(line.split(' '));
@@ -21,7 +21,7 @@ describe('what a run does about prune', () => {
       err('--since-days 14 reaches further back than --prune-older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.')
     );
     expect(plan('prune --older-than 7', '{"sinceDays": 14}')).toEqual(
-      err('sinceDays 14 in kb/.decant.json reaches further back than --older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.')
+      err('sinceDays 14 in kb/.sync-settings.json reaches further back than --older-than 7: each sync gets back what prune deletes. Give --since-days 7 or less.')
     );
   });
 
@@ -67,12 +67,12 @@ describe('the prune a run gets ready before its lock', () => {
     );
 
     expect(prepared.ok && prepared.value.request).toEqual({ days: 30, skip: [], keepFolders: [], dryRun: false, keepList: new Set(['mailbox\tMailbox\ta3f9c1e0d2']) });
-    expect(prepared.ok && prepared.value.settings?.path).toBe('kb/.decant.json');
+    expect(prepared.ok && prepared.value.settings?.path).toBe('kb/.sync-settings.json');
   });
 
   it('a keep list that does not read, or a line of it with too few fields, refuses the run', async () => {
     expect(await preparePrune(options('prune --older-than 7 --prune-keep-list keep.txt'), 'kb', read({}), '2026-12-02')).toEqual(
-      err('--prune-keep-list: decant cannot read keep.txt: no such file: keep.txt')
+      err('--prune-keep-list: ask-marcel-office-sync cannot read keep.txt: no such file: keep.txt')
     );
     expect(await preparePrune(options('prune --older-than 7 --prune-keep-list keep.txt'), 'kb', read({ 'keep.txt': '\nmailbox a3f9c1e0d2\n' }), '2026-12-02')).toEqual(
       err('--prune-keep-list: line 2 of keep.txt is not "<source_kind> <source> <key>"')
