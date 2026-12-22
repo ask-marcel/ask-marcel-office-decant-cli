@@ -280,6 +280,32 @@ describe('skipping an update that ran a short time ago', () => {
   });
 });
 
+describe('an update of some kinds of source', () => {
+  it('--only names the kinds to sync and --skip the kinds to leave out, a kind given twice counting once', () => {
+    expect(parse('update --only mailbox,chats --only team,chats')).toMatchObject({ ok: true, value: { command: 'update', scope: { only: ['mailbox', 'chats', 'team'] } } });
+    expect(parse('update --skip people --only site')).toMatchObject({ ok: true, value: { scope: { only: ['site'], skip: ['people'] } } });
+    expect(parse('update')).toMatchObject({ ok: true, value: { command: 'update' } });
+    expect(parse('update')).not.toHaveProperty('value.scope');
+  });
+
+  it('a word that is not a kind of source is refused with the kinds there are', () => {
+    expect(parse('update --only mail')).toEqual({
+      ok: false,
+      error: {
+        kind: 'bad-option',
+        message: '--only expects kinds from site, mailbox, group, todo, team, people, calendar, notebook, lists, plan, chats, with commas, got: mail',
+      },
+    });
+    expect(parse('update --skip ,')).toMatchObject({ ok: false, error: { kind: 'bad-option' } });
+  });
+
+  it('both are refused without update: a sync names its sources by their own flags', () => {
+    for (const line of ['--only mailbox', '--mailbox --skip people']) {
+      expect(parse(line)).toEqual({ ok: false, error: { kind: 'bad-option', message: '--only and --skip work only with update' } });
+    }
+  });
+});
+
 describe('asking for one thing', () => {
   it('get with the address of a file asks for that file', () => {
     expect(parse('get https://contoso.sharepoint.com/sites/Pepco/Shared%20Documents/QBR.pptx')).toMatchObject({

@@ -6,6 +6,8 @@ import type { GetTarget } from '../domain/get-target.ts';
 import { err, ok } from '../domain/result.ts';
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
 import type { WholeKind } from '../use-cases/run-sync.ts';
+import { SOURCE_KINDS_SHAPE, parseSourceKinds } from '../domain/update-scope.ts';
+import type { UpdateScope } from '../domain/update-scope.ts';
 import { PRUNE_DAYS_SHAPE, PRUNE_KINDS_SHAPE, parsePruneDays, parsePruneKinds } from '../domain/prune-settings.ts';
 import type { PruneKind } from '../domain/prune-settings.ts';
 
@@ -48,6 +50,8 @@ export type Options = {
   readonly since?: string;
   // How many days back from today the run reaches, kept as a count so the window moves each day.
   readonly sinceDays?: number;
+  // The kinds of source an update takes, and the ones it leaves out. Absent: every kind.
+  readonly scope?: UpdateScope;
   // An update that finished less than this many minutes ago makes this one do nothing.
   readonly maxAgeMinutes?: number;
   // How many days of `_runs/` folders, the change files, to keep.
@@ -122,6 +126,8 @@ const FLAGS_WITH_VALUE = new Set([
   '--since',
   '--since-days',
   '--max-age',
+  '--only',
+  '--skip',
   '--keep-runs',
   '--timezone',
   '--out',
@@ -216,6 +222,16 @@ const withPruneSkip: ValueFlag = (options, value) => {
   return ok({ ...options, pruneSkip: [...new Set([...(options.pruneSkip ?? []), ...kinds.value])] });
 };
 
+// `--only` and `--skip`: a kind named twice, in one value or in two, counts once.
+const withKinds = (part: keyof UpdateScope): [string, ValueFlag] => [
+  `--${part}`,
+  (options, value) => {
+    const kinds = parseSourceKinds(value);
+    if (!kinds.ok) return err({ kind: 'bad-option', message: `--${part} expects ${SOURCE_KINDS_SHAPE}, got: ${value}` });
+    return ok({ ...options, scope: { ...options.scope, [part]: [...new Set([...(options.scope?.[part] ?? []), ...kinds.value])] } });
+  },
+];
+
 // The chats are one source, so `all` here follows every chat of it and lists no kind of source.
 const withChats: ValueFlag = (options, value) => (value === 'all' ? ok({ ...options, chats: true }) : err({ kind: 'bad-option', message: `--chats expects all, got: ${value}` }));
 
@@ -248,6 +264,8 @@ const VALUE_FLAGS: ReadonlyMap<string, ValueFlag> = new Map<string, ValueFlag>([
   ['--since', withSince],
   ['--since-days', withSinceDays],
   ['--max-age', withMaxAge],
+  withKinds('only'),
+  withKinds('skip'),
   ['--keep-runs', withKeepRuns],
   ['--timezone', withTimezone],
   ['--out', withOut],
@@ -369,6 +387,7 @@ const checked = (options: Options, named: ReadonlyArray<string>): Result<Options
   const commands = named.filter((token) => COMMANDS.has(token));
   if (commands.length > 1) return err({ kind: 'bad-option', message: `give only one command, not ${commands[0]} and ${commands[1]}` });
   if (options.maxAgeMinutes !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--max-age works only with update' });
+  if (options.scope !== undefined && options.command !== 'update') return err({ kind: 'bad-option', message: '--only and --skip work only with update' });
   if (options.since !== undefined && options.sinceDays !== undefined) return err({ kind: 'bad-option', message: 'give --since or --since-days, not both' });
   return checkedCommand(options, named);
 };
@@ -417,6 +436,8 @@ export const USAGE = [
   '  --since-days <n>    reach back n days from the day of each run, and keep the count for every later run',
   '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
+  '  --only <kinds>      with update: sync only these kinds of source, with commas: mailbox,chats,team',
+  '  --skip <kinds>      with update: leave these kinds of source out, with commas: people',
   '  --keep-runs <days>  keep the change and problem files of kb/_runs/ for this many days (default 7)',
   '  prune --older-than <days>',
   '                      delete each note, and its files, that stopped being live more than this many days ago',

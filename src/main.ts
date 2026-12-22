@@ -117,6 +117,7 @@ const work = async (options: { readonly value: Options }, config: Config, prunin
     every: options.value.every,
     since: options.value.since,
     sinceDays: options.value.sinceDays,
+    scope: options.value.scope,
     maxAgeMinutes: options.value.maxAgeMinutes,
     keepRunsDays: options.value.keepRunsDays,
     refresh: options.value.refresh,
