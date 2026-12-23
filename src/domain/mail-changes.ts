@@ -81,11 +81,13 @@ const MARKS: ReadonlyArray<readonly [ChangeWhat, (pair: Pair) => boolean]> = [
 const isMine = (held: MessageRecord, own: ReadonlySet<string>): boolean => held.draft || own.has((held.from?.address ?? '').toLowerCase());
 
 // Who wrote the new mails. With none, only a draft edit is surely yours: Graph does not tell who
-// moved, marked, read or deleted a mail.
+// moved, marked, read or deleted a mail. While your addresses are not known, a mail that is no draft can be
+// from you or from another person.
 const whoWrote = (added: ReadonlyArray<MessageRecord>, what: ReadonlyArray<ChangeWhat>, ownAddresses: ReadonlyArray<string>): ChangeWho => {
   if (added.length === 0) return what.length === 1 && what[0] === 'draft_body' ? 'me' : 'unknown';
   const own = new Set(ownAddresses.map((address) => address.toLowerCase()));
-  return added.every((held) => isMine(held, own)) ? 'me' : 'other';
+  if (added.every((held) => isMine(held, own))) return 'me';
+  return own.size === 0 ? 'unknown' : 'other';
 };
 
 const newest = (times: ReadonlyArray<string | undefined>): string | undefined =>

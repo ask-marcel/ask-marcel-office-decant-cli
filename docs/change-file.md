@@ -193,7 +193,8 @@ after the write.
 - `who`: `me` when each new message is a draft or comes from one of your addresses (the letter case
   does not count). `other` when one or more new messages come from a different person. With no new
   message: `me` when the only change is `draft_body`, because a draft is in your mailbox. Else
-  `unknown`, because Graph does not tell who moved, marked, read or deleted a mail.
+  `unknown`, because Graph does not tell who moved, marked, read or deleted a mail. Also `unknown` when
+  ask-marcel-office-sync never could read your addresses and a new message is not a draft.
 - `when`: the received time of the newest new message. With no new message: the newest
   `lastModifiedDateTime` of the messages that changed. `null` when Graph gave no time, for example
   for a message that is gone.
@@ -237,7 +238,8 @@ A group inbox gives the thread rows of the mailbox, with the same rules, and the
   `<group id>|<thread id>|<post id>`. The note shows this id under the heading of each post, on the
   line `message_id`.
 - `who`: `me` when each new post comes from one of your addresses, `other` when one or more come from a
-  different person. If ask-marcel-office-sync cannot read your addresses, each new post is from `other`.
+  different person. If ask-marcel-office-sync cannot read your addresses, it uses those that the mailbox sync
+  keeps. Without them, `unknown`.
 - A group inbox has no mail folders. Thus its rows have no `folder` and no `previous_folder`, and it
   gives no mail rows.
 - `removed`: the group no longer lists the thread. The note went to
