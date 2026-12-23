@@ -10,6 +10,7 @@ import { underName } from '../domain/mail-state.ts';
 import { NO_ACCESS_REASON } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
+import { sameWrite, withLineFeeds } from '../domain/steady-write.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Clock } from './ports/clock.ts';
@@ -55,7 +56,14 @@ export type DayPlace = {
 
 // What filing a day came to. No record means the note itself did not land, and the day is as it was.
 // `archived` is where the note before went under the archive.
-export type DayDone = { readonly record?: DayRecord; readonly failed: ReadonlyArray<ReportEntry>; readonly skipped: ReadonlyArray<ReportEntry>; readonly archived?: string };
+// `unchanged` says that the note on disk said it all already.
+export type DayDone = {
+  readonly record?: DayRecord;
+  readonly failed: ReadonlyArray<ReportEntry>;
+  readonly skipped: ReadonlyArray<ReportEntry>;
+  readonly archived?: string;
+  readonly unchanged?: boolean;
+};
 
 const SOURCE_NAME = 'Chats';
 const LINKED_FOLDER = '_linked';
@@ -190,12 +198,21 @@ const writeRefused = async (deps: ChatDayDeps, file: string, document: string): 
 };
 
 // What writing the note came to: why it did not land, or where the note before went when it did.
-type NoteWritten = { readonly refused: string } | { readonly refused?: undefined; readonly archived?: string };
+type NoteWritten = { readonly refused: string } | { readonly refused?: undefined; readonly archived?: string; readonly unchanged?: true };
+
+// Whether the note on disk says what the new one does, but for the time of the sync. A picture that never
+// comes has its day made again each day, and each of them would leave a copy of the same note behind.
+const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<boolean> => {
+  if (before?.file !== file) return false;
+  const held = await deps.files.readText(file);
+  return held.ok && sameWrite(held.value, withLineFeeds(document));
+};
 
 // The note as it was goes aside first, under the day of the run, and comes back when the write fails.
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
 // the day waits.
 const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<NoteWritten> => {
+  if (await saysTheSame(deps, file, before, document)) return { unchanged: true };
   const aside = await setAside(deps, before === undefined ? [] : [before.file]);
   for (const missed of aside.failed) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });
   const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, document));
@@ -260,5 +277,5 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
   };
-  return { record, failed, skipped: inDay(place, day.day, [...noAccess, ...pulled.tally.skipped]), archived: written.archived };
+  return { record, failed, skipped: inDay(place, day.day, [...noAccess, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged };
 };

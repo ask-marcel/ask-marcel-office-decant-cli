@@ -8,7 +8,7 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isBefore } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
-import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { isGivenUp, isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 
 export const NOTEBOOK_STATE_VERSION = 1;
@@ -116,7 +116,13 @@ export type NotebookWork = { readonly write: ReadonlyArray<ListedPage>; readonly
 // listed this run, in which case nothing says the page has gone. A page last changed before the day
 // is left out; the listing is whole every run, so a day moved earlier brings it in with nothing else.
 // A page the state does not hold that a prune deleted is left out too, until an edit after the mark.
-export const notebookWorklist = (state: NotebookState, listed: ReadonlyArray<ListedPage>, unreadSections: ReadonlyArray<string> = [], since?: string): NotebookWork => {
+export const notebookWorklist = (
+  state: NotebookState,
+  listed: ReadonlyArray<ListedPage>,
+  unreadSections: ReadonlyArray<string> = [],
+  since?: string,
+  today?: string
+): NotebookWork => {
   const present = new Set(listed.map((entry) => entry.page.id));
   const unread = new Set(unreadSections);
   return {
@@ -125,7 +131,7 @@ export const notebookWorklist = (state: NotebookState, listed: ReadonlyArray<Lis
         (entry) =>
           state.pages[entry.page.id]?.lastModified !== entry.page.lastModified &&
           !isBefore(entry.page.lastModified, since) &&
-          !isGivenUp(state.retry?.[entry.page.id], entry.page.lastModified) &&
+          !isLeftAlone(state.retry?.[entry.page.id], entry.page.lastModified, today) &&
           !(state.pages[entry.page.id] === undefined && prunedAway(state.prunedBefore, entry.page.lastModified, false))
       )
       .sort((left, right) => compareText(left.page.lastModified, right.page.lastModified)),
