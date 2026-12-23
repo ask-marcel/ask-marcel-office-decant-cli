@@ -61,6 +61,19 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     expect(recorded.filter((call) => call.name === 'get-current-user')).toEqual([{ name: 'get-current-user', params: { select: 'id' } }]);
   });
 
+  it('a refusal to say who is signed in is not kept: the next channel asks again', async () => {
+    const { reader } = readerFor({
+      'list-team-channel-messages-delta': [ok({ value: [REPLIED] })],
+      'get-current-user': [err({ type: 'api_error', status: 503, message: 'busy' }), ok({ id: 'me' })],
+    });
+
+    const first = await reader.postsDelta('team-1', 'c', undefined);
+    const second = await reader.postsDelta('team-1', 'd', undefined);
+
+    expect(first.ok && first.value.posts[0]?.messages?.[2]?.mine).toBeUndefined();
+    expect(second.ok && second.value.posts[0]?.messages?.[2]?.mine).toBe(true);
+  });
+
   it('a post read without its replies asks nothing of who is signed in, and a read that cannot learn it leaves whose messages unsaid', async () => {
     const without = readerFor({ 'list-team-channel-messages-delta': [ok({ value: [POST] })] });
     const unknown = readerFor({ 'list-team-channel-messages-delta': [ok({ value: [REPLIED] })], 'get-current-user': [err({ type: 'api_error', status: 503, message: 'busy' })] });

@@ -25,11 +25,14 @@ const named = (raw: unknown): { readonly id: string; readonly name: string } | u
 const changedFrom = (since: string | undefined): { readonly since?: string } => (since === undefined ? {} : { since: new Date(Date.parse(since) - 1).toISOString() });
 
 export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
-  // Who is signed in, asked of Graph once for the reader, and only when a post carries its replies.
+  // Who is signed in, asked of Graph once for the reader, and only when a post carries its replies. A
+  // refusal is not kept: the next channel asks again.
   let signedIn: Promise<string | undefined> | undefined;
   const ownId = async (): Promise<string | undefined> => {
     signedIn ??= call('get-current-user', { select: 'id' }).then((me) => (me.ok ? readString(me.value, 'id') : undefined));
-    return signedIn;
+    const own = await signedIn;
+    if (own === undefined) signedIn = undefined;
+    return own;
   };
 
   // A post with replies says which of its messages are yours. A read that cannot say who you are leaves

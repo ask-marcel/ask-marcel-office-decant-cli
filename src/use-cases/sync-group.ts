@@ -31,6 +31,7 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
+import { heldOwnAddresses } from './own-addresses.ts';
 import type { Clock } from './ports/clock.ts';
 import { inOrder, inPool } from './in-pool.ts';
 import { tried } from './last-tries.ts';
@@ -312,13 +313,13 @@ const abandonedNotes = (notes: RunNotes, before: GroupState, after: GroupState, 
 
 const labelOf = (input: SyncGroupInput): string => sourceLabel({ name: input.group.name, kind: 'group' });
 
-// The addresses you send from, read once a run. A failed read gives none: each new post is then
-// taken as from somebody else, and the run goes on.
+// The addresses you send from, read once a run. A failed read gives those the mailbox of the copy holds;
+// without any, a row does not tell who wrote a new post, and the run goes on.
 const ownAddresses = async (deps: SyncGroupDeps): Promise<ReadonlyArray<string>> => {
   const own = await deps.reader.ownAddresses();
   if (own.ok) return own.value;
   deps.logger.warn('group.owner-unread', { cause: own.error.kind });
-  return [];
+  return heldOwnAddresses(deps.files, deps.kbRoot);
 };
 
 const placeOf = async (deps: SyncGroupDeps, input: SyncGroupInput, root: string): Promise<GroupPlace> => ({

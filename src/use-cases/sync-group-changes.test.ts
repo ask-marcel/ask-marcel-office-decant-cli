@@ -169,7 +169,7 @@ describe('the rows a group inbox gives for the change file', () => {
     ]);
   });
 
-  it('a post of yours is taken as from another person when Graph does not say who you are, and the run goes on', async () => {
+  it('a post of yours has no known writer when Graph does not say who you are, and the run goes on', async () => {
     const mine = post({ id: 'p2', received: '2026-07-21T08:00:00Z', from: { name: 'Me', address: 'me@example.com' } });
     const { changes, result, warnings } = await changesOf({
       state: filed([post()]),
@@ -179,7 +179,7 @@ describe('the rows a group inbox gives for the change file', () => {
     });
     expect(result.ok).toBe(true);
     expect(warnings).toEqual([expect.objectContaining({ event: 'group.owner-unread', meta: { cause: 'transient' } })]);
-    expect(changes).toEqual([expect.objectContaining({ kind: 'updated', who: 'other', newMessageIds: ['p2'] })]);
+    expect(changes).toEqual([expect.objectContaining({ kind: 'updated', who: 'unknown', newMessageIds: ['p2'] })]);
   });
 
   it('a thread written again with the same posts gives no row', async () => {
