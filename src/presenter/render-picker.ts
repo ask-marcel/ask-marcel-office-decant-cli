@@ -1,3 +1,4 @@
+import type { SourceKind } from '../domain/sync-state.ts';
 import type { PickerRow, StandingRows } from '../domain/picker.ts';
 import type { AddressKind } from '../domain/address-kind.ts';
 import { kindOf } from '../domain/address-kind.ts';
@@ -84,6 +85,26 @@ const NOT_TAKEN: Readonly<Record<PeopleNotTaken, string>> = {
 };
 
 export const renderPeopleNotTaken = (why: PeopleNotTaken): string => `${NOT_TAKEN[why]}, run ${PEOPLE_COMMAND}.`;
+
+// A fixed start, so a caller finds the line. Each update goes on with what is named here.
+export const renderNotComplete = (names: ReadonlyArray<string>): string => `the first copy is not complete: ${names.join(', ')}`;
+
+const LISTS: Readonly<Partial<Record<SourceKind, string>>> = {
+  site: 'sites',
+  lists: 'sites',
+  group: 'group inboxes',
+  todo: 'To Do lists',
+  team: 'teams',
+  notebook: 'notebooks',
+  plan: 'plans',
+};
+
+// An answer with numbers takes what is shown; `all` also takes what the list lacks, when it can be read.
+export const renderListsRefused = (kinds: ReadonlyArray<SourceKind>): string =>
+  [
+    `Microsoft did not give the list of ${[...new Set(kinds.map((kind) => LISTS[kind] ?? kind))].join(', ')}, so the choice above lacks some of them.`,
+    'Start again later to see them, or answer all: the next update then brings what is missing.',
+  ].join('\n');
 
 // Printed once at the end of a run that left something behind, so the report is found without being
 // gone looking for. A run that left nothing behind prints nothing: the per-source counts above
