@@ -534,14 +534,18 @@ the machine. Thread notes and calendar notes give the zone in their `timezone:` 
 
 When the file has a zone that the machine does not know, for example a name with a typing error, the run does not
 stop. It uses the zone of the machine and prints one line on stdout that starts with `warning: `, with the wrong
-value and the zone that it uses. A run that writes then keeps the zone of the machine in the file.
+value and the zone that it uses. A sync that writes then keeps the zone of the machine in the file, so the line comes one
+time. A dry run, `prune` and `get` do not keep it, so there the line comes each time.
 `ask-marcel-office-sync get` gives the line in its log on stderr.
 
 The chats keep the zone that they were filed in. When the machine does not know that zone, the chats stop before
-ask-marcel-office-sync reads or writes one of them: in another zone, a message could stand in two notes or in none. The
+ask-marcel-office-sync reads or files one of them: in another zone, a message could stand in two notes or in none. The
 message names the zone, `kb/_sync-report.md` and the problem file name the chats as failed, and an update goes on with the
 other sources and ends with exit code 3. Run ask-marcel-office-sync on a machine that knows the zone, or install a newer
-version. The chats then go on from where they were.
+version. The chats then go on from where they were. A prune in the same run still deletes the old chat notes.
+
+Chats of version 0.3.0 or older do not keep the name of their zone, so they cannot stop. Run this version one time on a
+machine that knows the zone, before you use the folder on another machine.
 
 To change the zone, run one time with `--timezone`. ask-marcel-office-sync keeps the new zone for all later runs:
 

@@ -26,9 +26,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
   `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
   goes on.
-- **Chats that were filed in a zone the computer does not know stop, and lose nothing.** Before, their days were
-  counted in UTC, and a message could stand in two notes or in none. The run names the chats as failed, with the zone
-  and what to do, and goes on with the other sources.
+- **Chats that were filed in a zone the computer does not know stop.** Before, their days were counted in UTC, and a
+  message could stand in two notes or in none. The run names the chats as failed, with the zone and what to do, and goes
+  on with the other sources. This works when the chats keep the name of their zone, and chats of 0.3.0 or older do not.
+  So run this version one time on a computer that knows the zone, before you use the folder on another computer.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
