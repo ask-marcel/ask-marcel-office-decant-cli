@@ -6,7 +6,7 @@ export type ChangeKind = 'added' | 'updated' | 'moved' | 'removed' | 'pruned';
 // Whether the signed-in user made the change. `unknown` when the source does not say who did.
 export type ChangeWho = 'me' | 'other' | 'unknown';
 
-// The kind of source of a row: a synced source, or for a pruned row the archive and what `decant get`
+// The kind of source of a row: a synced source, or for a pruned row the archive and what `ask-marcel-office-sync get`
 // fetched, which keep no state.
 export type RowSourceKind = SourceKind | 'archive' | 'picked';
 

@@ -106,7 +106,7 @@ const chatOf = (entry: Record<string, unknown>): ChatRecord => {
   };
 };
 
-// A state written by a version of decant that kept it another way is not read as this one: the run
+// A state written by a version of ask-marcel-office-sync that kept it another way is not read as this one: the run
 // starts over in memory and leaves the file as it is.
 export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateError> => {
   if (!isRecord(raw) || raw['version'] !== CHATS_STATE_VERSION) return err({ kind: 'malformed', message: 'not a chats state of this version' });
@@ -198,7 +198,7 @@ export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: s
 };
 
 // What the note of a day was made from. A message edited, added or deleted changes it. Who wrote a
-// message is left out: the hash stays what it was before decant kept it, so no day is made again for it.
+// message is left out: the hash stays what it was before ask-marcel-office-sync kept it, so no day is made again for it.
 export const dayHash = (messages: ReadonlyArray<ChatMessage>): string => idHash(JSON.stringify(messages, (key: string, value: unknown) => (key === 'mine' ? undefined : value)));
 
 // What one message shows in the note: a different mark is an edit.

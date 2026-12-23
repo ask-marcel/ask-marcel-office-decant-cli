@@ -1,7 +1,7 @@
-// The two PDF renders decant asks for, of a deck attached to a mail and to a group post, moved to
+// The two PDF renders ask-marcel-office-sync asks for, of a deck attached to a mail and to a group post, moved to
 // `@ask-marcel/office-write` in version 3.0: Graph converts the file after a short upload to the
 // OneDrive of the user, which the read package does not do. They run on the graph of the write
-// package, whatever graph the reader passes, and no other write command reaches decant.
+// package, whatever graph the reader passes, and no other write command reaches ask-marcel-office-sync.
 import type { MarcelCommand } from '../infra/drive-reader-marcel.ts';
 
 type Registry = Readonly<Partial<Record<string, MarcelCommand>>>;
