@@ -64,10 +64,12 @@ Before the first run of `ask-marcel-office-sync` on a knowledge base that `decan
    `kb/.sync-settings.json`. A dry run renames nothing: it reads the settings where they are.
 
 Never use the two programs on one knowledge base. The first run leaves a small notice at `kb/.decant.json`, so a job
-that you forgot stops: `decant update` ends with exit code 1, names this file, and changes nothing. Its message
-proposes `--since`. Do not do that: `decant` then runs, replaces the notice, and can write at the same time as the new
-program, because it does not look at `kb/.sync.lock`. The notice also does not stop its other commands, such as `prune`. When
-`decant` is removed, you can delete `kb/.decant.json`.
+that you forgot stops: `decant update` ends with exit code 1, names this file, and copies nothing. (With
+`--prune-older-than` it first writes that number into the notice, and then stops.) Its message proposes `--since`. Do
+not do that: `decant` then runs, replaces the notice, and can write at the same time as the new program, because it
+does not look at `kb/.sync.lock`. The notice does not stop its other commands, such as `prune`, and there is no notice
+when the first run was cut off just before it wrote it. So remove the old program (step 2). After that, you can delete
+`kb/.decant.json`.
 
 ## Run
 
