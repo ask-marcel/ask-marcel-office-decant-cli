@@ -38,7 +38,7 @@ export type LinkDeps = {
   readonly sourceName: string;
   // The zone the knowledge base counts its days in, which a card tells its day in.
   readonly timezone: string;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
 };
 
