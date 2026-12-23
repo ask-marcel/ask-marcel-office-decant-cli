@@ -1,4 +1,4 @@
-import { dayIn } from './zoned-day.ts';
+import { markedDayIn } from './zoned-day.ts';
 
 // One task in a Microsoft To Do list, as the task listing answers for it with its steps and its
 // linked resources expanded. Graph pairs a due date and a completion date with a zone; To Do has no
@@ -42,13 +42,14 @@ const UTC = 'UTC';
 const SECONDS_LENGTH = 19;
 
 // To Do keeps a due day as midnight where the task was made, and Graph answers in UTC: 2 June made in
-// Shanghai comes back as `2027-06-01T16:00:00`, and the date cut off that string was a day early.
-// Read in the zone the run counts its days in, that moment is the day again. A pair given in a
-// named zone is already that zone's own time, and its date is the day.
+// Shanghai comes back as `2027-06-01T16:00:00`, and the date cut off that string was a day early. So is
+// the date in the zone of the run, when that is not the zone of the person: a server keeps UTC. The day
+// is the one that midnight starts. A pair given in a named zone is already that zone's own time, and its
+// date is the day.
 const dayOf = (pair: unknown, zone: string): string => {
   const dateTime = readString(pair, 'dateTime') ?? '';
   if (dateTime.length === 0) return '';
-  return (readString(pair, 'timeZone') ?? UTC) === UTC ? dayIn(`${dateTime.slice(0, SECONDS_LENGTH)}Z`, zone) : dateTime.slice(0, DAY_LENGTH);
+  return (readString(pair, 'timeZone') ?? UTC) === UTC ? markedDayIn(`${dateTime.slice(0, SECONDS_LENGTH)}Z`, zone) : dateTime.slice(0, DAY_LENGTH);
 };
 
 const listOf = (value: unknown): ReadonlyArray<unknown> => (Array.isArray(value) ? value : []);
