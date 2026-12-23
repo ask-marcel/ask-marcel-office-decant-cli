@@ -46,6 +46,13 @@ line under `Unreleased` in the same pull request. A release gives that section t
   conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A conversation that
   0.3.0 lost in this way does not come back by itself: 0.3.0 did not write down which one it was. It comes back
   with its next message.
+- **An attachment that Microsoft 365 gives only in part is named, and is asked for again.** Before, a refused text of a
+  PDF gave a card with the false sentence "This PDF carries no text layer", and refused pictures of a Word or Excel
+  file, or pages of a scanned PDF, were missing with no word in the report. Now the report names the file as failed, its
+  card says what is missing, and the next runs ask for it again. A PDF that has no text keeps its sentence. This is
+  for the attachments of mails and of group inbox posts. A file that 0.3.0 wrote in this way is not found by itself.
+- A PDF attachment that a password closes is now left out and named in the report, as a Word file is. Before, it was
+  kept, with the same false sentence.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

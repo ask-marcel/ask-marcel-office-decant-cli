@@ -2022,6 +2022,11 @@ narrower way back: the folder cursors moved on when the messages were swept. Aft
 file is named once as given up and the thread is left alone; the card in the thread's own
 `_attachments` folder goes on saying what happened to it.
 
+A file can also land without a part of it, when Microsoft 365 refuses only that part: the text of a PDF,
+the pages of a scanned PDF, or the pictures of a Word or Excel file. ask-marcel-office-sync keeps what it
+got, and names the file as failed. The card says above its text what is missing, in a line that starts with
+"Not all of it was read:". The next runs ask for the file again, as for a file that did not arrive.
+
 A first mailbox run is slow: Outlook hands back a folder a hundred messages at a time, and only
 because every page asks for it again, since the size is honoured only on the request that carries
 it. A mailbox with tens of thousands of messages takes hundreds of round trips, and every
