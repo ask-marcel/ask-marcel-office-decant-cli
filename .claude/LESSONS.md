@@ -531,3 +531,5 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 - [mistake] A refused read that is only logged, beside a cursor that is saved, loses the item without a
   word: `resolveThread` did so with the headers of a new conversation. When a read fails, either the
   cursor stays, or the state keeps what to ask for again, and the run names it as failed.
+- [gotcha] A call of the chat history walks up to twenty pages, so one call with no retry can fail each time for a
+  long chat while Teams refuses only a few requests. Ask for one page first, then read with the retries.
