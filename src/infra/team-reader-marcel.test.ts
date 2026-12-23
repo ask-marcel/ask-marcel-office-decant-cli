@@ -186,4 +186,52 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     expect(await reader.postMarkdown('team-1', 'c', '1757491200000')).toEqual({ ok: true, value: '### 2026-09-10 08:00 · Jane Doe\n\nThree options' });
     expect(recorded[0]).toEqual({ name: 'convert-team-channel-message-to-markdown', params: { teamId: 'team-1', channelId: 'c', messageId: '1757491200000' } });
   });
+
+  // The library answers a post whose replies were refused as a success, and says so in a note only.
+  describe('a post whose replies did not come', () => {
+    const RENDER = 'convert-team-channel-message-to-markdown';
+    const REPLIES = 'list-team-channel-message-replies';
+    const alone = ok({ text: '### the post', note: 'replies fetch failed (api_error: Too many requests); the post is rendered without its replies' });
+
+    it('is refused for the reason that the replies are refused for, when they are asked for by themselves', async () => {
+      const { reader, recorded } = readerFor({ [RENDER]: [alone], [REPLIES]: [err({ type: 'api_error', status: 403, message: 'Access denied' })] });
+
+      expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: false, error: { kind: 'permanent', message: 'its replies could not be read: Access denied' } });
+      expect(recorded).toEqual([
+        { name: RENDER, params: { teamId: 'team-1', channelId: 'c', messageId: 'p' } },
+        { name: REPLIES, params: { teamId: 'team-1', channelId: 'c', messageId: 'p', top: '1' } },
+      ]);
+    });
+
+    it('is rendered one more time when the replies can be read again, and is whole then', async () => {
+      const { reader, recorded } = readerFor({ [RENDER]: [alone, ok({ text: '### the post\n\n> the reply' })], [REPLIES]: [ok({ value: [] })] });
+
+      expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: true, value: '### the post\n\n> the reply' });
+      expect(recorded.map((call) => call.name)).toEqual([RENDER, REPLIES, RENDER]);
+    });
+
+    it('is refused when the replies are refused in the second rendering too, or when that rendering fails', async () => {
+      const again = readerFor({ [RENDER]: [alone, alone] });
+      const lost = readerFor({ [RENDER]: [alone, err({ type: 'api_error', status: 503, message: 'busy' })] });
+
+      expect(await again.reader.postMarkdown('team-1', 'c', 'p')).toEqual({
+        ok: false,
+        error: { kind: 'transient', message: 'its replies could not be read: replies fetch failed (api_error: Too many requests); the post is rendered without its replies' },
+      });
+      expect(await lost.reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: false, error: { kind: 'permanent', message: 'busy' } });
+    });
+
+    it('says how many replies it holds when the library stopped before the oldest ones', async () => {
+      const { reader, recorded } = readerFor({ [RENDER]: [ok({ text: '### the post', note: 'replies truncated after 10 pages (500 replies rendered); the thread has more' })] });
+
+      expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: true, value: { text: '### the post', newestReplies: 500 } });
+      expect(recorded).toHaveLength(1);
+    });
+
+    it('is not taken for one by a note about something else', async () => {
+      const { reader } = readerFor({ [RENDER]: [ok({ text: '### the post', note: 'a picture is too large' })] });
+
+      expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: true, value: '### the post' });
+    });
+  });
 });
