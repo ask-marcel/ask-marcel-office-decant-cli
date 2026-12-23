@@ -235,7 +235,8 @@ fields, their values and the rule of the stamp are in [docs/change-file.md](docs
 Each run that could not get one item or more also writes `kb/_runs/<stamp>/problems.jsonl`, in
 the same folder: one JSON line for each item that failed, that failed 3 times, or that you cannot
 open at the source (`no-access`). The line of a file from a Teams chat or a mail gives the id of
-the message and the link of the file. Thus a program can list the files that you
+the message and the link of the file. The line of a full Teams chat or channel gives its id, because
+two chats can have the same name. Thus a program can list the files that you
 cannot open, and you can ask their owners for access. After the `changes:` line, ask-marcel-office-sync prints the
 path of the file on a line of its own:
 

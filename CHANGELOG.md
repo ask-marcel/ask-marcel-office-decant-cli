@@ -26,6 +26,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
+- `chat_id` in the lines of `problems.jsonl` for a full Teams chat, and `team_id` and `channel_id` in the lines for a full
+  Teams channel. Two chats with the same name now give two lines. Before, they gave one line, and no line said which chat.
 
 ### Changed
 
