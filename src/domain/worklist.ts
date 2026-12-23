@@ -1,8 +1,8 @@
 import { extensionOf } from './conversion-plan.ts';
 import { goneItem, sameVersion } from './drive-item.ts';
 import type { DriveItem } from './drive-item.ts';
-import type { RetryLedger } from './retry-policy.ts';
-import { forgetSwept, givenUp } from './retry-policy.ts';
+import type { RetryEntry, RetryLedger } from './retry-policy.ts';
+import { dueAgain, forgetSwept, givenUp, lastTriesLast } from './retry-policy.ts';
 import { prunedAway } from './prune-mark.ts';
 import { isBefore } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
@@ -41,13 +41,16 @@ const workFor = (item: DriveItem, known: ManifestEntry | undefined, since: strin
 };
 
 // What the ledger still holds decides for its documents: one with tries left is converted again, as
-// the sweep holds it when the sweep listed it, and one out of tries is left alone.
-const retriedWork = (owed: RetryLedger, items: ReadonlyArray<DriveItem>): ReadonlyArray<WorkItem> => {
+// the sweep holds it when the sweep listed it, and one out of tries is left alone, but for
+// one try a day of what can still arrive.
+const retriedWork = (owed: RetryLedger, items: ReadonlyArray<DriveItem>, today: string | undefined): ReadonlyArray<WorkItem> => {
   const listed = new Map(items.map((item) => [item.id, item]));
   return Object.values(owed)
-    .filter((entry) => !givenUp(entry))
+    .filter((entry) => !givenUp(entry) || (today !== undefined && dueAgain(entry, today)))
     .map((entry) => ({ kind: 'convert', item: listed.get(entry.item.id) ?? entry.item }));
 };
+
+const askedOf = (entry: RetryEntry | undefined): string | undefined => (entry !== undefined && givenUp(entry) ? entry.asked : undefined);
 
 // What a queue taken under an earlier day still holds under a later one: a file never filed that was
 // last edited before the day is dropped, as a sweep under that day would have left it out. A file
@@ -59,14 +62,23 @@ const sortKey = (work: WorkItem): string => (work.kind === 'archive' ? ` ${work.
 
 // Oldest change first, so a run stopped halfway resumes exactly where it left off, with the id as
 // tie-break so two documents saved in the same second keep a stable order between runs. What failed
-// last time is queued alongside, sorted by the same key: a retry is ordinary work, not a tail.
-export const buildWorklist = (items: ReadonlyArray<DriveItem>, manifest: Manifest, retry: RetryLedger = {}, since?: string, mark?: string): ReadonlyArray<WorkItem> => {
+// last time is queued alongside, sorted by the same key: a retry is ordinary work, not a tail,
+// but for the one try a day of what is out of tries.
+export const buildWorklist = (
+  items: ReadonlyArray<DriveItem>,
+  manifest: Manifest,
+  retry: RetryLedger = {},
+  since?: string,
+  mark?: string,
+  today?: string
+): ReadonlyArray<WorkItem> => {
   const owed = forgetSwept(retry, items);
   const swept = items
     .filter((item) => owed[item.id] === undefined)
     .map((item) => workFor(item, manifest[item.id], since, mark))
     .filter((work): work is WorkItem => work !== undefined);
-  return [...swept, ...retriedWork(owed, items)].sort((left, right) => compareText(sortKey(left), sortKey(right)));
+  const ordered = [...swept, ...retriedWork(owed, items, today)].sort((left, right) => compareText(sortKey(left), sortKey(right)));
+  return lastTriesLast(ordered, (work) => (work.kind === 'convert' ? askedOf(owed[work.item.id]) : undefined));
 };
 
 // A whole read of a library lists every document it holds. One recorded, or waiting on a retry, that

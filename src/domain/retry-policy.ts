@@ -1,5 +1,6 @@
 import { sameVersion } from './drive-item.ts';
 import type { DriveItem } from './drive-item.ts';
+import { compareText } from './utilities/compare-text.ts';
 
 // One document the source handed over and this tool could not turn into anything, kept whole so the
 // next run can convert it without asking Graph for it again. The version it failed at is the item's
@@ -10,6 +11,7 @@ export type RetryEntry = {
   readonly item: DriveItem;
   readonly attempts: number;
   readonly reason: string;
+  readonly asked?: string;
 };
 
 export type RetryLedger = Readonly<Record<string, RetryEntry>>;
@@ -20,13 +22,44 @@ export type RetryLedger = Readonly<Record<string, RetryEntry>>;
 // times, and with the report heading that names the number, so the three cannot drift apart.
 export const MAX_CONVERSION_ATTEMPTS = 3;
 
+// What can pass by itself: Microsoft is busy or does not answer, a sign-in lapsed, the disk refused a
+// write. A reason starts with its kind, or holds it after what was lost: `the pictures could not be
+// read: transient: Graph is busy`.
+const PASSING_READ = /(?:^|: )(?:throttled|transient|auth): /;
+const PASSING_WRITE = /(?:^|: )write-failed(?:: |$)/;
+
+const BUSY_READ = /(?:^|: )(?:throttled|transient): /;
+
+export const canPass = (reason: string): boolean => PASSING_READ.test(reason) || PASSING_WRITE.test(reason);
+
+// Microsoft is busy or does not answer: the reason holds the kind of the error.
+export const isBusy = (reason: string): boolean => BUSY_READ.test(reason);
+
+// An item out of tries that can still arrive is asked for once a day, so nothing is lost for good to a
+// day on which Microsoft did not answer. `asked` is the day of its last try. An entry of version 0.3.0
+// has none: it is asked for when its reason says that the read could pass.
+export const dueAgain = (entry: { readonly reason: string; readonly asked?: string }, today: string): boolean =>
+  entry.asked === undefined ? PASSING_READ.test(entry.reason) : entry.asked < today;
+
+// The work of a run in its order, with what is out of tries at the end, the longest waiting first: a run
+// whose tries end early goes on in the next one with the items it did not reach. `askedOf` gives the day of
+// the last try of an item out of tries, and nothing for any other.
+export const lastTriesLast = <T>(work: ReadonlyArray<T>, askedOf: (item: T) => string | undefined): ReadonlyArray<T> =>
+  work.toSorted((left, right) => compareText(askedOf(left) ?? '', askedOf(right) ?? ''));
+
+// The day a run counts its tries on, in UTC as every moment of a run is.
+export const dayOfRun = (nowIso: string): string => nowIso.slice(0, 10);
+
+// The day kept with a try that failed: only once an item is out of tries.
+export const askedOn = (attempts: number, today: string | undefined): { readonly asked?: string } =>
+  today === undefined || attempts < MAX_CONVERSION_ATTEMPTS ? {} : { asked: today };
+
 export const givenUp = (entry: RetryEntry): boolean => entry.attempts >= MAX_CONVERSION_ATTEMPTS;
 
-export const nextFailure = (known: RetryEntry | undefined, item: DriveItem, reason: string): RetryEntry => ({
-  item,
-  attempts: known === undefined || !sameVersion(known.item, item) ? 1 : known.attempts + 1,
-  reason,
-});
+export const nextFailure = (known: RetryEntry | undefined, item: DriveItem, reason: string, today?: string): RetryEntry => {
+  const attempts = known === undefined || !sameVersion(known.item, item) ? 1 : known.attempts + 1;
+  return { item, attempts, reason, ...askedOn(attempts, canPass(reason) ? today : undefined) };
+};
 
 const failedAgain = (entry: RetryEntry, item: DriveItem): boolean => item.kind !== 'deleted' && sameVersion(entry.item, item) && item.path === entry.item.path;
 
