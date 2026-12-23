@@ -9,7 +9,7 @@ import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isGivenUp, parseAttempts } from './retry-ledger.ts';
-import type { Attempts } from './retry-ledger.ts';
+import type { Attempt, Attempts } from './retry-ledger.ts';
 import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { parseCuts, unknownZones } from './zone-cuts.ts';
@@ -121,11 +121,21 @@ const chatOf = (entry: Record<string, unknown>): ChatRecord => {
   };
 };
 
+// How the reason of a chat starts whose messages could not be read, in this version and in 0.3.0.
+export const CHAT_UNREAD = 'its messages could not be read: ';
+
+const wasRefused = (attempt: Attempt | undefined): attempt is Attempt => attempt?.reason.startsWith(CHAT_UNREAD) === true;
+
+// Version 0.3.0 counted a refused read as a try, and gave the chat up after three. Its count goes back
+// to one, so the next run asks for the chat again.
+const withoutLostChats = (retry: Attempts | undefined): Attempts | undefined =>
+  retry === undefined ? undefined : Object.fromEntries(Object.entries(retry).map(([id, attempt]) => [id, wasRefused(attempt) ? { ...attempt, attempts: 1 } : attempt]));
+
 // A state written by a version of ask-marcel-office-sync that kept it another way is not read as this one: the run
 // starts over in memory and leaves the file as it is.
 export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateError> => {
   if (!isRecord(raw) || raw['version'] !== CHATS_STATE_VERSION) return err({ kind: 'malformed', message: 'not a chats state of this version' });
-  const retry = parseAttempts(raw['retry']);
+  const retry = withoutLostChats(parseAttempts(raw['retry']));
   const zone = readString(raw, 'zone');
   return ok({
     version: CHATS_STATE_VERSION,
@@ -149,8 +159,8 @@ export const following = (state: ChatsState, asked: Follow | undefined): ChatsSt
 const isFollowed = (state: ChatsState, chat: Chat): boolean => state.follow === 'all' || state.follow.includes(chat.id);
 
 // One chat to read: the folder it is filed in, and the day its messages are asked from, absent when
-// the whole chat is.
-export type ChatRead = { readonly chat: Chat; readonly folder: string; readonly from?: string };
+// the whole chat is. `once` asks with one call and no wait, for a chat that was refused run after run.
+export type ChatRead = { readonly chat: Chat; readonly folder: string; readonly from?: string; readonly once?: true };
 
 const laterOf = (left: string | undefined, right: string | undefined): string | undefined => {
   if (left === undefined || right === undefined) return left ?? right;
@@ -170,13 +180,27 @@ const readFrom = (record: ChatRecord, since: string | undefined): string | undef
   return laterOf(open === undefined ? undefined : dayBefore(open), since);
 };
 
+// Runs in a row that were refused before a chat is asked for with one call only.
+const PATIENT_RUNS = 2;
+
+// A read that Teams refused says nothing of the chat, so it is no try: the chat is asked for on each
+// run, however long it takes. The entry keeps the reason, and how many runs in a row were refused.
+export const refusedRead = (known: Attempt | undefined, version: string, name: string, reason: string): Attempt => ({
+  attempts: 1,
+  version,
+  name,
+  reason,
+  ...(wasRefused(known) ? { refused: (known.refused ?? 1) + 1 } : {}),
+});
+
 type Reach = { readonly read: boolean; readonly from?: string };
 
 const SKIP: Reach = { read: false };
 
 const from = (day: string | undefined): Reach => (day === undefined ? { read: true } : { read: true, from: day });
 
-// A chat out of tries on its last message waits for a new one. A chat never filed is read from the
+// A chat out of tries on its last message, for a file or a picture, waits for a new one. One
+// whose messages could not be read is asked for on each run. A chat never filed is read from the
 // kept day, unless it holds nothing or went quiet before that day. A chat filed under a later day than
 // the run now reaches is read again from the new day. Any other is read when its last message moved,
 // or when a run before left it unfinished, from the last day it filed.
@@ -200,7 +224,8 @@ export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: s
     if (!reach.read) continue;
     const folder = state.chats[chat.id]?.folder ?? chatFolderName(chat, taken);
     taken.push(folder);
-    reads.push({ chat, folder, ...(reach.from === undefined ? {} : { from: reach.from }) });
+    const once = (state.retry?.[chat.id]?.refused ?? 0) >= PATIENT_RUNS;
+    reads.push({ chat, folder, ...(reach.from === undefined ? {} : { from: reach.from }), ...(once ? { once } : {}) });
   }
   return reads;
 };

@@ -505,3 +505,11 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 - [gotcha] In a worktree under `.claude/worktrees/`, `regenerate-coverage-preload.ts --check`
   reports OUT OF SYNC, and a regeneration removes 40 lines. The script finds fewer source files
   there. Do not commit that regeneration. Restore the file with `git checkout`, and let CI judge.
+
+## 2026-12-23
+
+- [decision] A refused read of a whole chat is no try and has no limit. This replaces, for the messages
+  of a chat, the flat cap of three from 2026-09-08. The cap said that three runs mean "this never
+  works", but a throttle of three hours says nothing of the chat, and a quiet chat has no new
+  message that starts its count again: its messages were lost. The cap stays for a file or a picture.
+  The load is kept low in another way: after two refused runs, one call without waits (`refusedRead`).

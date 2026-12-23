@@ -67,7 +67,7 @@ Example (one line, made-up values):
 
 | Value | Meaning |
 |---|---|
-| `failed` | ask-marcel-office-sync could not get the item. The next run tries again. |
+| `failed` | ask-marcel-office-sync could not get the item. The next run tries again. A chat whose messages could not be read gives this row in each run until they come. |
 | `given-up` | The item failed 3 times, and this run was the third time. ask-marcel-office-sync does not try again until the item changes at the source. A later run does not give the row again. |
 | `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, ask-marcel-office-sync does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. |
 

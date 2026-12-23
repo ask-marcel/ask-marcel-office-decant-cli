@@ -10,12 +10,14 @@ import { chatIndexPage, chatsIndexPage } from '../domain/chat-index.ts';
 import {
   CHATS_FOLDER,
   CHATS_SOURCE,
+  CHAT_UNREAD,
   chatRecord,
   chatWork,
   dayWork,
   emptyChatsState,
   following,
   parseChatsState,
+  refusedRead,
   serializeChatsState,
   unknownChatZones,
   withChat,
@@ -155,7 +157,7 @@ const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: 
 const unreadChat = (deps: SyncChatsDeps, place: DayPlace, error: ChatReaderError): ChatDone => {
   if (refusedAccess(error)) return { ...NOTHING_DONE, skipped: [{ path: place.name, reason: NO_ACCESS_REASON, place: place.name }] };
   deps.logger.warn('chat.unread', { chat: place.chatId, cause: error.kind });
-  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `its messages could not be read: ${error.message}` }] };
+  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `${CHAT_UNREAD}${error.message}` }] };
 };
 
 // The messages of a chat by day, where the notes that the chat has already leave off.
@@ -173,9 +175,9 @@ const daysOf = (
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
   const place = placeOf(deps, input, read);
   deps.progress.begin(place.name);
-  const messages = await deps.reader.messages(read.chat.id, read.from);
-  if (!messages.ok) return unreadChat(deps, place, messages.error);
   const before = state.chats[read.chat.id];
+  const messages = await deps.reader.messages(read.chat.id, read.from, read.once);
+  if (!messages.ok) return unreadChat(deps, place, messages.error);
   const { cuts, days } = daysOf(deps, state, before, messages.value);
   const work = dayWork(before, read.from, days, state.prunedBefore);
   let record = chatRecord(read, before, input.since, cuts);
@@ -208,13 +210,18 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
 
 type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ChatsState };
 
-// A chat with something that did not arrive is tried again on the next run, three runs in all on the
-// same last message. Out of tries, it is named under its own heading, not as a failure to try again.
+// A chat with a file or a picture that did not arrive is tried again on the next run, three runs in all
+// on the same last message. Out of tries, it is named under its own heading, not as a failure to try
+// again. A chat whose messages could not be read is a failure in each run. One refused as no access
+// leaves the ledger as it is: what it still waits for comes when the access does.
 const withTries = (state: ChatsState, read: ChatRead, done: ChatDone): { readonly state: ChatsState; readonly failed: ReadonlyArray<ReportEntry> } => {
   const version = read.chat.lastMessageAt;
   const [first] = done.failed;
+  if (first === undefined && done.record === undefined) return { state, failed: [] };
   if (first === undefined) return { state: { ...state, retry: clearAttempt(state.retry, read.chat.id) }, failed: [] };
-  const attempt = nextAttempt(state.retry?.[read.chat.id], version, chatName(read.chat), first.reason);
+  const known = state.retry?.[read.chat.id];
+  const name = chatName(read.chat);
+  const attempt = done.record === undefined ? refusedRead(known, version, name, first.reason) : nextAttempt(known, version, name, first.reason);
   return { state: { ...state, retry: recordAttempt(state.retry, read.chat.id, attempt) }, failed: isGivenUp(attempt, version) ? [] : done.failed };
 };
 

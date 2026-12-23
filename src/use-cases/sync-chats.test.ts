@@ -347,20 +347,20 @@ describe('when something goes wrong with a chat', () => {
     expect(files.written.get(`${ROOT}/_sync-report.md`)).toContain('Budget review');
   });
 
-  it('a chat that fails three runs is given up, named so once, and not read again until it has a new message', async () => {
+  it('a chat whose messages cannot be read is named as failed in each run and asked again each time, and never given up', async () => {
     const failing = { ...TWO_CHATS, failMessagesOf: { [BUDGET_ID]: { kind: 'transient' as const, message: 'timeout' } } };
     const first = await run({ reader: failing });
     await run({ onto: first.files, reader: failing });
 
     const third = await run({ onto: first.files, reader: failing });
 
-    expect(third.notes.failed).toStrictEqual([]);
-    expect(third.notes.gaveUp).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout' }]);
+    expect(third.notes.failed).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout' }]);
+    expect(third.notes.gaveUp).toBeUndefined();
 
     const fourth = await run({ onto: first.files, reader: failing });
 
-    expect(fourth.reader.calls).toEqual(['listChats']);
-    expect(fourth.notes.givenUp).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout' }]);
+    expect(fourth.reader.calls).toContain(`messages:${BUDGET_ID}`);
+    expect(fourth.notes.givenUp).toStrictEqual([]);
 
     const fifth = await run({ onto: first.files, reader: { chats: [chat({ lastMessageAt: '2026-11-14T00:30:00.0000000Z' }), JANE], messages: TWO_CHATS.messages } });
 

@@ -960,7 +960,7 @@ password, the stubs Office leaves beside an open document, files that could not 
 moved aside because the source no longer has them.
 
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
-in all. This applies to each source. After the third run, the report of the source names the item
+in all. This applies to each source, except to the messages of a chat, which each run asks for again. After the third run, the report of the source names the item
 one time, in a list of its own. ask-marcel-office-sync does not try the item again until it changes at the source.
 The report of the whole run names each item that ask-marcel-office-sync gave up on, on each run. Attachments and
 linked files in the mailbox and in group inboxes are different: the report names such a file one
@@ -1777,6 +1777,12 @@ A picture that does not download is named in the report.
 ask-marcel-office-sync tries a chat with a file or a picture that did not arrive again on the next run, three runs
 in all for the same last message. Then the report names it as given up, until the chat gets a new
 message.
+
+A chat whose messages Teams does not give is different: ask-marcel-office-sync never gives it up. Examples of the
+cause are too many requests, no answer, or a sign-in that is not valid. Each run asks for the chat again and
+names it as failed, and ends with exit code 3, until Teams gives the messages. No new message is
+necessary for this. When two runs in a row could not read a chat, the next runs send one request for it, without the usual
+wait, so that such a chat does not make each run slow.
 
 Each run reads the list of your chats. It reads the messages only of a chat with a new last message,
 from the day before the last day that it filed. Before ask-marcel-office-sync writes the note of a day again, it
