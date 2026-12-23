@@ -106,7 +106,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
   return {
     // Who is signed in is asked of Graph first: it is what takes them off the members a chat is named
     // by, and a sign-in that lapsed for every source shows here as what it is.
-    listChats: async () => {
+    listChats: async (cutShort) => {
       const own = await me();
       if (!own.ok) return own;
       const ownId = readString(own.value, 'id');
@@ -118,6 +118,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
         if (!page.ok) return page;
         chats.push(...listAt(page.value, 'chats').flatMap((entry) => parseChat(entry, ownId) ?? []));
         const next = onwardFrom(page.value, 'hasMoreData', 'continuationToken', seen);
+        if (next === undefined && isRecord(page.value) && page.value['hasMoreData'] === true) cutShort?.();
         params = next === undefined ? undefined : { pageSize: CHATS_PAGE, continuationToken: next };
       }
       return ok(chats);
