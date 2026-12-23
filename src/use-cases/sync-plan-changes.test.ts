@@ -285,3 +285,21 @@ describe('a day that an earlier run read wrong', () => {
     expect(again.writeLog).not.toContain(`kb/${NOTE}`);
   });
 });
+
+// Version 0.3.0 saved the ages at the end of a run only, so a run killed on its way left a task with its
+// note and its marks, and no age.
+describe('a plan whose last run, by an earlier version, was killed after it wrote a new task', () => {
+  it('is read to its end by the next run, which writes the task that is still missing and no note twice', async () => {
+    const boardOf = (ids: ReadonlyArray<string>): ReadonlyArray<Board> => ids.map((id) => ({ task: task({ id, title: `Task ${id}` }), details: details() }));
+    const files = createFilesFake();
+    await sync(files, boardOf(['a', 'b']), { at: '2026-09-11T14:00:00Z' });
+    const state: unknown = JSON.parse(files.written.get(STATE_PATH) ?? '{}');
+    const killed = { ...(state as object), ages: { a: {} } };
+    const resumed = createFilesFake({ texts: { ...Object.fromEntries(files.written), [STATE_PATH]: JSON.stringify(killed) } });
+
+    const ran = await sync(resumed, boardOf(['a', 'b', 'c']));
+
+    expect(ran.ok).toBe(true);
+    expect(resumed.writeLog.filter((path) => path.includes('/Task '))).toEqual([`${ROOT}/To do/Task c.md`]);
+  });
+});
