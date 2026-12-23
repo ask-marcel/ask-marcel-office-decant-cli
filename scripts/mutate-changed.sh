@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # Run Stryker mutation testing on the files that changed, plus any uncommitted edits and untracked
-# files: the mutation step of the CI gate (.github/workflows/ci.yml, every pull request and push)
-# and an optional check while iterating. The full sweep is never a commit gate:
-# .github/workflows/mutation.yml runs it once a day.
+# files: an optional check while iterating. The CI gate (.github/workflows/ci.yml, every pull
+# request and push) takes its list from here and mutates it in parallel pieces. The full sweep is
+# never a commit gate: .github/workflows/mutation.yml runs it once a day.
 #
 # The base ref: BASE= wins; under GitHub Actions the range is the pull request's base branch or, on
 # a push, github.event.before..HEAD (ci.yml exports it as GITHUB_EVENT_BEFORE; the zero SHA of a new
@@ -17,10 +17,19 @@
 #
 #   BASE=HEAD~3 bun run mutate:changed
 #
+# `--list` prints the files it would mutate, one a line, and runs nothing: scripts/mutation-plan.ts
+# divides them into the parallel jobs of ci.yml. What it says for a person then goes to stderr.
+#
 # See skills/atelier/references/workflow.md (Mutation testing). Its cases are pinned by
 # scripts/mutate-changed.test.ts.
 
 set -euo pipefail
+
+list=""
+if [ "${1:-}" = "--list" ]; then
+  list=1
+  exec 3>&1 1>&2
+fi
 
 zero_sha=0000000000000000000000000000000000000000
 first_push=""
@@ -67,6 +76,12 @@ else
        "($(git log -1 --format=%cr "$BASE")), HEAD +$(git rev-list --count "$BASE"..HEAD)"
 fi
 
+# Without a common ancestor the diff against BASE fails, and the `|| true` below would hide it.
+if [ -z "$first_push" ] && ! git merge-base "$BASE" HEAD >/dev/null; then
+  echo "mutate:changed: '$BASE' and HEAD have no common ancestor in this clone: cannot know which files changed" >&2
+  exit 1
+fi
+
 # Files that differ from BASE plus uncommitted/staged edits, intersected
 # with the mutation scope.
 #
@@ -75,12 +90,15 @@ fi
 # score nothing and read as passing. That is the case this check exists for,
 # since new code is where surviving mutants actually live. `--exclude-standard`
 # keeps gitignored files out.
+#
+# git writes a name with a sign outside ASCII in quotes, which no pattern below would match.
+names() { git -c core.quotePath=false "$@"; }
 files=$( {
-  if [ -n "$first_push" ]; then git diff --name-only --diff-filter=ACMR "$BASE" HEAD
-  else git diff --name-only --diff-filter=ACMR "$BASE"...HEAD; fi
-  git diff --name-only --diff-filter=ACMR HEAD
-  git diff --cached --name-only --diff-filter=ACMR
-  git ls-files --others --exclude-standard
+  if [ -n "$first_push" ]; then names diff --name-only --diff-filter=ACMR "$BASE" HEAD
+  else names diff --name-only --diff-filter=ACMR "$BASE"...HEAD; fi
+  names diff --name-only --diff-filter=ACMR HEAD
+  names diff --cached --name-only --diff-filter=ACMR
+  names ls-files --others --exclude-standard
 } | sort -u \
   | grep -E '^src/(domain|use-cases)/' \
   | grep -E '\.ts$' \
@@ -95,6 +113,11 @@ fi
 
 count=$(echo "$files" | wc -l | tr -d ' ')
 echo "mutate:changed: testing ${count} file(s) (base: ${BASE})"
+
+if [ -n "$list" ]; then
+  echo "$files" >&3
+  exit 0
+fi
 
 # Stryker's --mutate takes ONE comma-separated value; repeated flags
 # overwrite each other (the CLI keeps only the last one), so join the list.
