@@ -422,12 +422,14 @@ const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents
 
 // The roles of the folders follow from the two ids. Without the id of the trash there are none to find,
 // and with the junk unread, a first run finds none either: a folder that nobody could name is not a folder
-// with no role. Roles held before then stay, and a folder new in the trash joins them.
+// with no role. After that the junk held before stays; the trash is always as the walk finds it now.
 const withRoles = (state: MailboxState, answered: boolean, parents: Readonly<Record<string, string>>): MailboxState => {
   if (state.wellKnown?.deletedItems === undefined) return state;
   const found = folderRoles(state.wellKnown, parents);
   if (answered) return { ...state, folderRoles: found };
-  return state.folderRoles === undefined ? state : { ...state, folderRoles: { ...state.folderRoles, ...found } };
+  if (state.folderRoles === undefined) return state;
+  const junk = Object.fromEntries(Object.entries(state.folderRoles).filter(([, role]) => role === 'junk'));
+  return { ...state, folderRoles: { ...junk, ...found } };
 };
 
 const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders: ReadonlyArray<MailFolder>, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {
