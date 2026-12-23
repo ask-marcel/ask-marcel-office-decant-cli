@@ -208,6 +208,17 @@ describe('a thread written again and the documents it links to', () => {
     expect(twice?.record.linkedVersions).toStrictEqual({ [KEY]: 'c1' });
   });
 
+  // Which document a refused link led to is not known, so it can be one that the thread holds.
+  it('keeps the version and the files of each document when one link was refused for now', async () => {
+    const files = createFilesFake();
+    const once = await write(files, createDriveReaderFake(at()));
+    const refused = { ...seed, links: {}, unopened: { m1: [{ url: 'https://tenant.sharepoint.com/x', name: 'x', error: { kind: 'throttled' as const, message: 'busy' } }] } };
+    const twice = await write(files, createDriveReaderFake(at()), once?.record, { mail: refused });
+
+    expect(twice?.record.linkedVersions).toStrictEqual({ [KEY]: 'c1' });
+    expect(files.written.has(CARD)).toBe(true);
+  });
+
   // A document named as another's name with a dot and more after it: each keeps its own files.
   it('tells apart two documents when the name of one opens with the name of the other', async () => {
     // Its item id sorts first, so the record lists it before the document whose name opens it.
