@@ -343,7 +343,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     }),
   });
   // What asks again, on two later days, for a linked file that the source refused.
-  const refusedLinks = { probe: reader, files, clock, logger };
+  const refusedLinks = { lastTries, probe: reader, files, clock, logger };
   const syncMailbox = createSyncMailbox({
     lastTries,
     reader: mail,

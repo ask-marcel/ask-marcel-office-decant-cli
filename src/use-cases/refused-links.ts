@@ -2,10 +2,13 @@ import { NO_ACCESS_REASON } from '../domain/report.ts';
 import { isDue, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from '../domain/refused-link.ts';
 import type { LinkAddress, RefusedLink } from '../domain/refused-link.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
-import { dayOfRun } from '../domain/retry-policy.ts';
+import type { Result } from '../domain/result.ts';
+import { dayOfRun, isBusyKind } from '../domain/retry-policy.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
 import type { Clock } from './ports/clock.ts';
-import type { DriveReader } from './ports/drive-reader.ts';
+import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import { refusedForGood } from './thread-links.ts';
@@ -15,7 +18,14 @@ const REFUSED_LINKS_FILE = '.refused-links.json';
 
 export type LinkProbe = Pick<DriveReader, 'item' | 'fromLink'>;
 
-export type RefusedLinksDeps = { readonly probe: LinkProbe; readonly files: Pick<Files, 'readText' | 'writeText'>; readonly clock: Clock; readonly logger: Logger };
+export type RefusedLinksDeps = {
+  readonly probe: LinkProbe;
+  readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly clock: Clock;
+  readonly logger: Logger;
+  // How the one try a day is made. Absent, it is made like any other call.
+  readonly lastTries?: LastTries;
+};
 
 // One note of a source as its state holds it: every file it keeps, the name of each file linked from it
 // by item, and the version of each one that arrived.
@@ -62,9 +72,12 @@ const loaded = async (deps: RefusedLinksDeps, path: string, notes: ReadonlyArray
 type Asked = { readonly entry: RefusedLink; readonly opens: boolean };
 
 // One call, once a day. An answer that says nothing of the file, from a source that is busy, counts as
-// no refusal, and the file is asked for on the next day.
+// no refusal, and the file is asked for on the next day. A file that was not asked for stays as it was.
 const askOnce = async (deps: RefusedLinksDeps, entry: RefusedLink, today: string): Promise<Asked> => {
-  const answer = 'url' in entry.link ? await deps.probe.fromLink(entry.link.url) : await deps.probe.item(entry.link);
+  const { link } = entry;
+  const ask = async (): Promise<Result<unknown, DriveReaderError>> => ('url' in link ? deps.probe.fromLink(link.url) : deps.probe.item(link));
+  const answer = await tried(deps.lastTries, true, ask, (given) => !given.ok && isBusyKind(given.error.kind));
+  if (answer === undefined) return { entry, opens: false };
   if (answer.ok) return { entry: { ...entry, asked: today }, opens: true };
   return { entry: refusedForGood(answer.error) === undefined ? { ...entry, asked: today } : refusedOn(entry, today), opens: false };
 };
