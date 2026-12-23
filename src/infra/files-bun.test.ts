@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { linkSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { rename } from 'node:fs/promises';
+import { existsSync, linkSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFile, rename, stat, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { appendTextAt, createBunFiles, removeFolderAt } from './files-bun.ts';
+import { appendTextAt, createAppendText, createBunFiles, removeFolderAt } from './files-bun.ts';
+import type { Appending } from './files-bun.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'contoso-kb-'));
 mkdirSync(join(root, 'Espace Contoso'));
@@ -261,5 +262,72 @@ describe('adding lines to a file of the knowledge base', () => {
     expect(await appendTextAt(path, '{"key":"a"}\n')).toEqual({ ok: true, value: undefined });
     expect(await appendTextAt(path, '{"key":"b"}\n')).toEqual({ ok: true, value: undefined });
     expect(await Bun.file(path).text()).toBe('{"key":"a"}\n{"key":"b"}\n');
+  });
+});
+
+// A disk that gets full in the middle of the text: half of it lands, then the write fails.
+const FULL: Appending = {
+  append: async (path, text) => {
+    await appendFile(path, text.slice(0, text.length / 2));
+    throw new Error('ENOSPC: no space left on device');
+  },
+  sizeOf: async (path) => (await stat(path)).size,
+  truncate,
+};
+
+const changeFile = (folder: string, text?: string): string => {
+  const path = join(root, folder, 'changes.jsonl');
+  mkdirSync(join(root, folder), { recursive: true });
+  if (text !== undefined) writeFileSync(path, text);
+  return path;
+};
+
+describe('adding lines on a disk that gets full', () => {
+  it('lines that fail part way are taken back whole, and the lines before them stay', async () => {
+    const path = changeFile('taken-back', '{"key":"é"}\n');
+
+    expect(await createAppendText(FULL)(path, '{"key":"b"}\n{"key":"c"}\n{"key":"d"}\n')).toEqual({
+      ok: false,
+      error: { kind: 'write-failed', path, message: 'ENOSPC: no space left on device' },
+    });
+    expect(readFileSync(path, 'utf8')).toBe('{"key":"é"}\n');
+  });
+
+  it('first lines that fail part way leave no file', async () => {
+    const path = changeFile('no-file');
+
+    await createAppendText(FULL)(path, '{"key":"a"}\n');
+
+    expect(existsSync(path)).toBe(false);
+  });
+
+  // The disk refuses the taking back too.
+  it('lines that cannot be taken back give the cause of the failed write, and the next lines start on a line of their own', async () => {
+    const path = changeFile('kept-half', '{"key":"a"}\n');
+    const stuck: Appending = {
+      ...FULL,
+      truncate: async () => {
+        throw new Error('EIO: i/o error');
+      },
+    };
+
+    const failed = await createAppendText(stuck)(path, '{"key":"b"}\n');
+    await appendTextAt(path, '{"key":"c"}\n');
+
+    expect(failed).toEqual({ ok: false, error: { kind: 'write-failed', path, message: 'ENOSPC: no space left on device' } });
+    expect(readFileSync(path, 'utf8').split('\n')).toEqual(['{"key":"a"}', '{"key"', '{"key":"c"}', '']);
+  });
+
+  it('a file whose size cannot be read gets no line, and keeps what it has', async () => {
+    const path = changeFile('size-unread', '{"key":"a"}\n');
+    const unread: Appending = {
+      ...FULL,
+      sizeOf: async () => {
+        throw new Error('EACCES: permission denied');
+      },
+    };
+
+    expect(await createAppendText(unread)(path, '{"key":"b"}\n')).toEqual({ ok: false, error: { kind: 'write-failed', path, message: 'EACCES: permission denied' } });
+    expect(readFileSync(path, 'utf8')).toBe('{"key":"a"}\n');
   });
 });

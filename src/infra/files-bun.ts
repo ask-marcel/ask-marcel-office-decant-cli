@@ -1,9 +1,9 @@
 // Bun has no primitive for directories: `Bun.file(dir).exists()` answers "is a file", and there is
 // no rename. `node:fs/promises` takes those calls, the removal of a folder a move left empty, and the
-// removal of a run folder past its days kept, and the append to a change file, which the Bun file API
-// cannot do: the boundary carve-out in rule 20. Every file read,
+// removal of a run folder past its days kept, and the append to a change file with what takes a failed
+// one back, which the Bun file API cannot do: the boundary carve-out in rule 20. Every file read,
 // write and removal below stays on the Bun file API.
-import { appendFile, mkdir, readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, rename, rm, rmdir, stat, truncate } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { WINDOWS_PATH_LIMIT } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
@@ -146,17 +146,61 @@ export const removeFolderAt: RemoveFolder = async (path) => {
   }
 };
 
-// Lines added at the end of a file, in one call, so a row is on disk before the state that follows it.
-// The folder is made first: the first row of a run opens the folder of the run.
-export const appendTextAt: AppendText = async (path, text) => {
+// The append, the size before it, and the cut that takes a failed one back, passed in so a test can fill
+// the disk part way.
+export type Appending = {
+  readonly append: (path: string, text: string) => Promise<void>;
+  readonly sizeOf: (path: string) => Promise<number>;
+  readonly truncate: (path: string, size: number) => Promise<void>;
+};
+
+const APPEND_ON_DISK: Appending = { append: async (path, text) => appendFile(path, text), sizeOf: async (path) => (await stat(path)).size, truncate };
+
+// Zero only when the file is not there. Any other refusal is thrown, so a file that holds lines is
+// never taken for an empty one and deleted.
+const sizeAt = async (io: Appending, path: string): Promise<number> => {
   try {
-    await mkdir(dirname(path), { recursive: true });
-    await appendFile(path, text);
-    return ok(undefined);
+    return await io.sizeOf(path);
   } catch (error) {
-    return err({ kind: 'write-failed', path, message: formatError(error) });
+    if (codeOf(error) === 'ENOENT') return 0;
+    throw error;
   }
 };
+
+const endsOpen = async (path: string, size: number): Promise<boolean> =>
+  size > 0 &&
+  (await Bun.file(path)
+    .slice(size - 1, size)
+    .text()) !== '\n';
+
+// A write that fails part way, on a full disk, leaves a half line, and the next line would go on
+// behind it as one line nobody can read. So the file goes back to what it was before, and one that
+// was not there goes. When the disk refuses that too, the next line starts on a line of its own.
+const takeBack = async (io: Appending, path: string, size: number): Promise<void> => (size === 0 ? rm(path, { force: true }) : io.truncate(path, size));
+
+// Lines added at the end of a file, in one call, so a row is on disk before the state that follows it.
+// The folder is made first: the first row of a run opens the folder of the run. One call at a time for
+// one file: a call that fails would take back the lines of another.
+export const createAppendText =
+  (io: Appending = APPEND_ON_DISK): AppendText =>
+  async (path, text) => {
+    try {
+      await mkdir(dirname(path), { recursive: true });
+      const size = await sizeAt(io, path);
+      const open = await endsOpen(path, size);
+      try {
+        await io.append(path, open ? `\n${text}` : text);
+      } catch (error) {
+        await takeBack(io, path, size).catch(() => undefined);
+        throw error;
+      }
+      return ok(undefined);
+    } catch (error) {
+      return err({ kind: 'write-failed', path, message: formatError(error) });
+    }
+  };
+
+export const appendTextAt: AppendText = createAppendText();
 
 // The platform is the one a failed write is explained for; a test names it, a run takes this one's.
 export const createBunFiles = (platform: string = process.platform, io: Renaming = ON_DISK): Files => ({
