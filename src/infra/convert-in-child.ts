@@ -111,8 +111,10 @@ export const createChildConversion = (options: ChildConversionOptions): ChildCon
   },
 });
 
+// With no `env`, Bun hands over the environment that this program got at its start. That is the same for a person, since
+// nothing here changes process.env. In a test it is not: src/test-helpers/no-token-preload.ts takes the sign-in away.
 export const createBunSpawn = (): SpawnChild => (command, input) => {
-  const spawned = Bun.spawn([...command], { stdin: new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
+  const spawned = Bun.spawn([...command], { env: process.env, stdin: new Blob([input]), stdout: 'pipe', stderr: 'pipe' });
   return {
     stdout: new Response(spawned.stdout).text(),
     stderr: new Response(spawned.stderr).text(),
