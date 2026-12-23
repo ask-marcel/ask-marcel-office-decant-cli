@@ -56,3 +56,4 @@ import '../src/composition/run-input.ts';
 import '../src/presenter/render-picker.ts';
 import '../src/presenter/render-prune.ts';
 import '../src/presenter/render-sources.ts';
+import '../src/presenter/render-zone.ts';
