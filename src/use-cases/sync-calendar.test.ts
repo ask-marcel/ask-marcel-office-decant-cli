@@ -1128,3 +1128,12 @@ describe('handing on the files of events that will not move aside', () => {
     expect(await handing()).toContain(CANCELLED);
   });
 });
+
+describe('the first day of a calendar and an all-day event', () => {
+  it('an all-day event of that day is written, also when its midnight was given in another zone', async () => {
+    const given = (id: string, start: string): CalendarEvent => event(id, `Holiday ${id}`, start, { allDay: true });
+    const done = await run({ since: '2026-09-11', reader: { events: { a: given('a', '2026-09-10T16:00:00Z'), b: given('b', '2026-09-09T16:00:00Z') } } });
+
+    expect([...done.files.written.keys()].filter((path) => path.includes('Holiday'))).toEqual([`${ROOT}/2026-09-11/Holiday a.md`]);
+  });
+});

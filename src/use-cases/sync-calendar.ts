@@ -11,6 +11,7 @@ import {
   CALENDAR_NAME,
   CALENDAR_STATE_VERSION,
   emptyCalendarState,
+  eventDay,
   eventFileFor,
   eventMarks,
   parseCalendarState,
@@ -26,7 +27,6 @@ import { fitSegment, freeSegment, holdsIgnoringCase, safeSegment } from '../doma
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
-import { dayIn } from '../domain/zoned-day.ts';
 import { widens } from '../domain/sync-window.ts';
 import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
 import { prunedAway, withAge, withoutAge, withoutPruneMark } from '../domain/prune-mark.ts';
@@ -373,7 +373,7 @@ const unlinked = (state: CalendarState, event: CalendarEvent): boolean => {
 // A recurring series is kept whatever day it began: Outlook holds it as one event starting on its
 // first occurrence, and a meeting that began before the day may be running still.
 const inReach = (deps: SyncCalendarDeps, input: SyncCalendarInput, event: CalendarEvent): boolean =>
-  input.since === undefined || event.kind === 'seriesMaster' || dayIn(event.start, deps.timezone) >= input.since;
+  input.since === undefined || event.kind === 'seriesMaster' || eventDay(event, deps.timezone) >= input.since;
 
 // Every path an event other than this one holds, rewritten in this window or not. A rewritten event
 // still holds its old file until its own write lands and puts it aside; handed to a namesake, that
