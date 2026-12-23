@@ -236,6 +236,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
     recordChanges: input.recordChanges,
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(MAILBOX_NAME, summary.value.summary, input.dryRun));
+  if (summary.ok && summary.value.remark !== undefined) deps.prompt.show(summary.value.remark);
   return summary;
 };
 
