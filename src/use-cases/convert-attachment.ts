@@ -12,9 +12,10 @@ import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
 import { NO_TEXT_NOTE, PDF_TEXT_REFUSED_NOTE, PICTURE_NOTE, PROTECTED_PDF_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeSegment } from '../domain/kb-path.ts';
+import { holdsWholeText } from '../domain/thread-card.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { ArchiveCut, SkipReason } from '../domain/report.ts';
 import type { ArchiveEntries } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
@@ -50,6 +51,8 @@ export type ConvertAttachmentInput = {
   // What an embedded email already rendered to. It arrives ready because the caller had to render it
   // to know its content address, an item attachment having no bytes of its own to take one from.
   readonly rendered?: string;
+  // The thread has a card of this file from an earlier write, which may hold more than this reading.
+  readonly held?: boolean;
 };
 
 export type AttachmentOutcome =
@@ -80,9 +83,14 @@ type Context = {
   readonly lost: string[];
 };
 
+// Nothing was written, for the card on disk holds more: the message is what the source refused.
+type CardKept = { readonly kind: 'card-kept'; readonly message: string };
+
 // Same rule as a SharePoint file: a password nobody here has is not a reason to ask again.
-const failure = (error: MailReaderError | FilesError): AttachmentOutcome =>
-  error.kind === 'protected' ? { kind: 'skipped', reason: 'protected' } : { kind: 'failed', reason: `${error.kind}: ${error.message}` };
+const failure = (error: MailReaderError | FilesError | CardKept): AttachmentOutcome => {
+  if (error.kind === 'protected') return { kind: 'skipped', reason: 'protected' };
+  return { kind: 'failed', reason: error.kind === 'card-kept' ? error.message : `${error.kind}: ${error.message}` };
+};
 
 const imagesFailed = (context: Context, what: 'pictures' | 'pages', error: MailReaderError): void => {
   context.lost.push(`the ${what} could not be read: ${error.kind}: ${error.message}`);
@@ -115,10 +123,18 @@ const converted_ = (written: WrittenMarkdown, before: ReadonlyArray<string> = []
   media: written.media,
 });
 
-const writeMarkdown = async (context: Context, stamp: DocumentStamp, body: string): Promise<Result<WrittenMarkdown, FilesError>> => {
+// A card with the whole text is not written over by a reading that lacks a part of the file.
+const wouldLose = async (context: Context, path: string): Promise<boolean> => {
+  if (context.lost.length === 0 || context.input.held !== true) return false;
+  const card = await context.deps.files.readText(path);
+  return card.ok && holdsWholeText(card.value);
+};
+
+const writeMarkdown = async (context: Context, stamp: DocumentStamp, body: string): Promise<Result<WrittenMarkdown, FilesError | CardKept>> => {
   const pictures = await withImages(context, body);
   if (!pictures.ok) return pictures;
   const path = `${context.input.folder}/${context.name}.md`;
+  if (await wouldLose(context, path)) return err({ kind: 'card-kept', message: context.lost.join('; ') });
   const written = await context.deps.files.writeText(path, kbDocument(stamp, pictures.value.body));
   return written.ok ? ok({ path, media: pictures.value.paths }) : written;
 };

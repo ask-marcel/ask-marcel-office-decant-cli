@@ -233,21 +233,32 @@ const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   // A content new to the thread is named by what it is. A name the thread gave it before stays.
   const named = withName(typed, address.name);
   const asName = seen?.name ?? reserve(placing, freshName(place, placing, named));
-  const fresh: Fresh = { messageId: arrival.messageId, attachment: named.attachment, sentAs: arrival.attachment.name, stamp, asName, hash, inline, rendered: address.rendered };
-  if (inline) return convertPicture(deps, place, placing, fresh);
-  const held = seen !== undefined || arrival.recorded === asName;
-  return convertAttached(deps, place, placing, fresh, held);
+  const fresh: Fresh = {
+    messageId: arrival.messageId,
+    attachment: named.attachment,
+    sentAs: arrival.attachment.name,
+    stamp,
+    asName,
+    hash,
+    inline,
+    rendered: address.rendered,
+    held: isHeld(seen, arrival, asName),
+  };
+  return inline ? convertPicture(deps, place, placing, fresh) : convertAttached(deps, place, placing, fresh);
 };
+
+// The thread wrote a file under this name before, so a card of it may be on disk.
+const isHeld = (seen: AttachmentRecord | undefined, arrival: Arrival, asName: string): boolean => seen !== undefined || arrival.recorded === asName;
 
 // Nothing left to ask the source for in this write: the file landed whole, or this write asked for
 // the part it lacks already.
 const isSettled = (placing: Placing, hash: string, record: AttachmentRecord): boolean => record.lost === undefined || placing.converted.has(hash);
 
-// A file the thread wrote before under this name, now refused whole, keeps the text it has, as one
-// whose bytes do not come does.
-const convertAttached = async (deps: FileDeps, place: FilePlace, placing: Placing, fresh: Fresh, held: boolean): Promise<Placed> => {
+// A file the thread wrote before under this name, now refused whole, or in a part that its card has,
+// keeps the text it has, as one whose bytes do not come does.
+const convertAttached = async (deps: FileDeps, place: FilePlace, placing: Placing, fresh: Fresh): Promise<Placed> => {
   const placed = await convertFresh(deps, place, placing.store, fresh);
-  return held && placed.failed !== undefined && placed.primary === undefined ? keptAs(placing, fresh.asName, placed.failed) : placed;
+  return fresh.held && placed.failed !== undefined && placed.primary === undefined ? keptAs(placing, fresh.asName, placed.failed) : placed;
 };
 
 // A picture is converted once for the run: a thread that meets one another thread converts, or did,
@@ -297,18 +308,19 @@ type Fresh = {
   readonly hash: string;
   readonly inline: boolean;
   readonly rendered: string | undefined;
+  readonly held: boolean;
 };
 
 // Converted once, then recorded in the store it belongs to: the mailbox's for a picture, the
 // thread's for anything else.
 const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<string, AttachmentRecord>, fresh: Fresh): Promise<Placed> => {
-  const { messageId, attachment, sentAs, stamp, asName, hash, inline, rendered } = fresh;
+  const { messageId, attachment, sentAs, stamp, asName, hash, inline, rendered, held } = fresh;
   const folder = inline ? `${place.mailboxRoot}/${INLINE_FOLDER}` : `${place.here}/${ATTACHMENTS_FOLDER}`;
   // A shared folder needs names that cannot collide across every thread that writes into it, which
   // is what the content address gives. Inside one thread only a same-name-different-content pair
   // needs separating, and a number says that more plainly than ten hex.
   const storedAs = inline ? disambiguateSegment(attachment.name, hash) : asName;
-  const outcome = await deps.convertAttachment({ messageId, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline });
+  const outcome = await deps.convertAttachment({ messageId, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline, held });
   if (outcome.kind === 'skipped') return { asName, paths: [], skipped: { path: sentAs, reason: skipReason(outcome.reason, place.maxBytes, attachment.name) } };
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
   into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };

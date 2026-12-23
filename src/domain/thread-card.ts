@@ -1,5 +1,6 @@
 import { linkDestination } from './markdown-link.ts';
-import { renderFrontMatter } from './front-matter.ts';
+import { renderFrontMatter, withoutFrontMatter } from './front-matter.ts';
+import { saysNoTextLayer } from './kb-document.ts';
 import { fitSegment, holdsIgnoringCase, safeSegment } from './kb-path.ts';
 import type { SafeSegment } from './kb-path.ts';
 import { dayIn } from './zoned-day.ts';
@@ -65,6 +66,16 @@ export const renderThreadCard = (card: ThreadCard): string =>
     bodyOf(card),
     '',
   ].join('\n');
+
+// Written by `renderThreadCard`, and not by the converter, whose document has the same name before it.
+export const isCard = (document: string): boolean => document.startsWith('---\nattachment_of: ');
+
+// The head of a card with a text below it, and no line that a part of the file is missing.
+const WHOLE_HEAD = /^\s*# .*\n\nCarried(?: by .+)? on [\w-]+\.(?: The file is \[.*\]\(.*\)\.)?\n\n(?!Not all of it was read: )/;
+
+// A card with all that was read out of its file. The sentence that a PDF has no text layer does not
+// count: version 0.3.0 also wrote it when the source refused the text.
+export const holdsWholeText = (document: string): boolean => isCard(document) && WHOLE_HEAD.test(withoutFrontMatter(document)) && !saysNoTextLayer(document);
 
 // A leading dot names a hidden file rather than opening an extension, so `.gitignore` is numbered
 // whole. Matches how the shared store splits a name for the same reason.

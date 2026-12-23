@@ -50,7 +50,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   PDF gave a card with the false sentence "This PDF carries no text layer", and refused pictures of a Word or Excel
   file, or pages of a scanned PDF, were missing with no word in the report. Now the report names the file as failed, its
   card says what is missing, and the next runs ask for it again. A PDF that has no text keeps its sentence. This is
-  for the attachments of mails and of group inbox posts. A file that 0.3.0 wrote in this way is not found by itself.
+  for the attachments of mails and of group inbox posts. A card that has the whole text of its file is not replaced by
+  one that has less. A PDF that 0.3.0 gave the false sentence gets its text when its conversation is written again.
 - The card of a PDF attachment that a password closes says "This PDF is protected by a password". Before, it said that the
   PDF carries no text layer. The PDF stays beside its card, and a card of an older version is put right when its
   conversation is written again.

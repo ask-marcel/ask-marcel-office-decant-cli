@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { renderThreadCard, uniqueName } from './thread-card.ts';
+import { SCANNED_PDF_NOTE } from './kb-document.ts';
+import { holdsWholeText, renderThreadCard, uniqueName } from './thread-card.ts';
 
 const text = (value: string): string => value;
 
@@ -78,6 +79,27 @@ describe('standing for a file a thread carried', () => {
 
 // One name for the file and its card both: the card is this plus `.md`, so a folder listing reads
 // as an inventory and the two cannot drift apart.
+describe('a card that holds the whole text of its file', () => {
+  const card = (over: object): string => renderThreadCard({ threadId: 't1', messageId: 'm1', filename: 'Plan.docx', received: '2026-05-12T09:31:00Z', zone: 'UTC', ...over });
+
+  it.each([
+    ['with a text', card({ body: 'Terms.' })],
+    ['with a sender and a file beside it', card({ body: 'Terms.', sender: 'Jane Doe', original: 'Plan.docx' })],
+    ['with the pages of a scan', card({ body: `${SCANNED_PDF_NOTE}\n\n## Images\n\n![image-01.png](./image-01.png)` })],
+  ])('is one %s', (_name, document) => {
+    expect(holdsWholeText(document)).toBe(true);
+  });
+
+  it.each([
+    ['of a file that did not come', card({ note: 'throttled: slow down' })],
+    ['that says a part is missing', card({ body: 'Terms.', note: 'the pictures could not be read' })],
+    ['that says a PDF has no text layer', card({ body: SCANNED_PDF_NOTE })],
+    ['with the stamp of the converter', card({ body: 'Terms.' }).replace('attachment_of: ', 'source: ')],
+  ])('is not one %s', (_name, document) => {
+    expect(holdsWholeText(document)).toBe(false);
+  });
+});
+
 describe('naming a file inside the thread folder it landed in', () => {
   it('a file keeps the name it was sent under, which is what a reader is looking for', () => {
     expect(text(uniqueName('Contrat.docx', []))).toBe('Contrat.docx');

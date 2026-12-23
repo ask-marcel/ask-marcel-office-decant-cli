@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
 import type { ReportEntry } from '../domain/report.ts';
+import { ok } from '../domain/result.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { ATTACHMENTS_STORE, CONV, message, run, THREAD_FOLDER, THREAD_RELATIVE } from '../test-helpers/thread-harness.ts';
 import type { MailReaderError } from './ports/mail-reader.ts';
 import type { RenderedThread } from './render-thread.ts';
+import { writeCards } from './thread-documents.ts';
 
 type Written = Awaited<ReturnType<typeof run>>;
 
@@ -148,10 +152,38 @@ describe('a PDF whose card of an older version says that it has no text', () => 
   it('keeps its sentence when it is a scan, or when the file on the disk cannot be read', async () => {
     const before = await older();
 
-    for (const failWith of [undefined, { kind: 'unrenderable' as const, message: 'no text layer' }]) {
-      const after = await again(before, carrying('Contract.pdf'), undefined, { failWith });
+    for (const kind of ['unrenderable', 'transient'] as const) {
+      const after = await again(before, carrying('Contract.pdf'), undefined, { failWith: { kind, message: 'no text layer' } });
       expect(cardOf(after, 'Contract.pdf')).toContain(SCANNED_PDF_NOTE);
     }
+  });
+
+  it('gets its text at the next write when the file on the disk has one, and is read no more then', async () => {
+    const before = await older();
+    const after = await again(before, carrying('Contract.pdf'));
+
+    expect(cardOf(after, 'Contract.pdf')).toEndWith(`The file is [Contract.pdf](Contract.pdf).\n\nconverted ${ATTACHMENTS_STORE}/Contract.pdf\n`);
+    expect(asks(after, 'attachmentMarkdown')).toBe(0);
+    expect((await again(after, carrying('Contract.pdf'))).drive.calls).toStrictEqual([]);
+  });
+
+  it('keeps its sentence when the file on the disk gives a text with nothing in it', async () => {
+    const before = await older();
+    const files = createFilesFake({ texts: Object.fromEntries(before.files.written) });
+    const attachment = { ...file('Contract.pdf'), kind: 'file' as const, contentId: '' };
+    const raw = `${ATTACHMENTS_STORE}/Contract.pdf`;
+    await writeCards(
+      { files, drive: { localMarkdown: async () => ok(' \n') }, logger: createLoggerFake(), timezone: 'UTC' },
+      { threadId: 't1', here: `kb/Mailbox/threads/${THREAD_FOLDER}`, folder: ATTACHMENTS_STORE },
+      [{ message: message({ hasAttachments: true }), body: '' }],
+      { m1: [{ attachment, asName: 'Contract.pdf', paths: [raw, `${raw}.md`], primary: `${raw}.md` }] }
+    );
+
+    expect(files.written.get(`${raw}.md`)).toContain(SCANNED_PDF_NOTE);
+  });
+
+  it('is not read from the disk by the write that converts it', async () => {
+    expect((await older()).drive.calls).toStrictEqual([]);
   });
 
   it('is not read from the disk when its card has text, or the pages of a scan', async () => {
@@ -241,6 +273,48 @@ describe('an attached document whose pictures are refused', () => {
     expect(failedIn(twice)).toEqual([{ path: 'Plan.docx', reason: 'throttled: slow down' }]);
     expect(cardOf(twice, 'Plan.docx')).toBe(cardOf(once, 'Plan.docx'));
     expect(threadOf(twice).unread).toEqual([`${ATTACHMENTS_STORE}/Plan.docx`]);
+  });
+
+  // The same case, with only a part refused: the reading that lacks it does not take its place.
+  const PARTS: ReadonlyArray<readonly [string, MailReaderSeed, MailReaderSeed, string]> = [
+    ['Contract.pdf', {}, refusing({ attachmentMarkdown: BUSY }), 'the text could not be read: throttled: slow down'],
+    ['Contract.pdf', {}, refusing({ attachmentMarkdown: GONE }), 'the text could not be read: permanent: item not found'],
+    ['Scan.pdf', { ...refusing({ attachmentMarkdown: NO_TEXT }), attachmentImages: PAGES }, refusing({ attachmentMarkdown: NO_TEXT, attachmentImages: BUSY }), NO_PAGES],
+    ['Plan.docx', { attachmentImages: PAGES }, refusing({ attachmentImages: BUSY }), NO_PICTURES],
+    ['Budget.xlsx', { attachmentImages: PAGES }, refusing({ attachmentImages: BUSY }), NO_PICTURES],
+  ];
+  for (const [name, whole, refused, reason] of PARTS) {
+    it(`${name}: keeps its card and its files in a thread whose record of it another thread holds, when only this is refused: ${reason}`, async () => {
+      const once = await run({ reader: carrying(name, whole) });
+      const twice = await again(once, carrying(name, refused), {});
+
+      expect(failedIn(twice)).toEqual([{ path: name, reason }]);
+      expect(cardOf(twice, name)).toBe(cardOf(once, name));
+      expect(threadOf(twice).unread).toEqual([`${ATTACHMENTS_STORE}/${name}`]);
+    });
+  }
+
+  it('has the whole reading in its card when nothing is refused', async () => {
+    const once = await run({ reader: carrying('Plan.docx') });
+    const twice = await again(once, carrying('Plan.docx', { attachmentImages: PAGES }), {});
+
+    expect(cardOf(twice, 'Plan.docx')).toContain('![image-01.png](./Plan.docx.media/image-01.png)');
+    expect(failedIn(twice)).toStrictEqual([]);
+  });
+
+  // With no name on record nothing says that the card is of this file.
+  it('has what came in its card when the thread has no record that it held the file', async () => {
+    const once = await run({ reader: carrying('Plan.docx', { attachmentTexts: { att1: 'Older.' } }) });
+    const twice = await run({ reader: carrying('Plan.docx', refusing({ attachmentImages: BUSY })), files: { texts: Object.fromEntries(once.files.written) } });
+
+    expect(cardOf(twice, 'Plan.docx')).toContain(`Not all of it was read: ${NO_PICTURES}\n\nconverted att1`);
+  });
+
+  it('gets the text of a file that did not come before, with the word that its pictures are missing', async () => {
+    const once = await run({ reader: carrying('Plan.docx', refusing({ attachmentMarkdown: BUSY })) });
+    const twice = await again(once, carrying('Plan.docx', refusing({ attachmentImages: BUSY })));
+
+    expect(cardOf(twice, 'Plan.docx')).toContain(`Not all of it was read: ${NO_PICTURES}\n\nconverted att1`);
   });
 
   it('is asked for and named one time in a write, however many messages carried it', async () => {

@@ -2026,7 +2026,8 @@ file is named once as given up and the thread is left alone; the card in the thr
 A file can also land without a part of it, when Microsoft 365 refuses only that part: the text of a PDF,
 the pages of a scanned PDF, or the pictures of a Word or Excel file. ask-marcel-office-sync keeps what it
 got, and names the file as failed. The card says above its text what is missing, in a line that starts with
-"Not all of it was read:". The next runs ask for the file again, as for a file that did not arrive.
+"Not all of it was read:". The next runs ask for the file again, as for a file that did not arrive. A card that
+has the whole text already stays as it is.
 
 A first mailbox run is slow: Outlook hands back a folder a hundred messages at a time, and only
 because every page asks for it again, since the size is honoured only on the request that carries
