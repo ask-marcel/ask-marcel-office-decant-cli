@@ -12,16 +12,23 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
+None.
+
+## 0.3.0 (2026-12-23)
+
+### Changes for callers
+
 - **The program has a new name.** It is `ask-marcel-office-sync`, and `decant` is no more: change the
-  command in your scripts. The options and the exit codes stay the same.
+  command in your scripts. The new name itself changes no option and no exit code; the points below do.
 - **The files of a knowledge base follow.** `.decant.json` is renamed to `.sync-settings.json` by the
-  first run that writes, with its values. The lock is `.sync.lock`.
+  first run that writes, with its values. When that fails, the old file stays, and the run stops and
+  gives the cause. The lock is `.sync.lock`.
 - **Stop the old program before the first run.** Stop each job that starts `decant`, and remove the package
   `ask-marcel-decant`. Never use both programs on one knowledge base: the old one does not look at the new lock.
   The first run leaves a notice in `.decant.json`, so a forgotten `decant update` stops with exit code 1.
 - **The sign-in is a program of its own.** Run `ask-marcel-office-auth login` one time before the
   first run. `ask-marcel-office-sync update`, `ask-marcel-office-sync get` and a run with `--yes` never open a browser: with a lapsed
-  sign-in they stop with exit code 1.
+  sign-in they stop with exit code 1. The sign-in program needs Node.js 20 or newer; Bun alone does not start it.
 - **`--no-ocr` and `--ocr-lang` are gone.** ask-marcel-office-sync saves a picture and does not read its text. A
   command that has one of these options stops with exit code 2.
 - **Exit code 4 is new**: another ask-marcel-office-sync process uses the same knowledge base, and this run did
@@ -39,13 +46,20 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The log on stderr hides more**: the fields `name` and `folder` show `[REDACTED]`, and the warning
   for a file that did not convert gives the kind of the failure and not its message. The report and
   the problem file keep the whole reason.
-
 - **The due day of a To Do task can change by one day.** In a knowledge base whose zone is not yours, for
   example on a server in UTC, `due` was one day early. The first update writes the right day and moves
-  the note to its folder: a `moved` row in the change file, with the same `key`.
+  the note to its folder: a `moved` row in the change file, with the same `key`. The earlier copy goes to
+  `_archive/`.
+- **New To Do lists are copied, after one command.** For a knowledge base that exists already, run
+  `ask-marcel-office-sync update --todo-lists all` one time. After that, each `update` also takes the lists
+  made since, and archives the notes of a list that is gone.
+- **Known limit: do not move an existing knowledge base to a time zone further west yet** (`--timezone`). Some
+  chat messages can then be in `_archive/` only. After a move further east, some can be in two notes.
 
 ### Added
 
+- A tarball in each GitHub release, which Bun and npm can install. The README has the command.
+- `--version` prints the version.
 - `ask-marcel-office-sync get <address, id or path>`: one file, one mail conversation, or one file of the disk.
 - The Teams chats: `--chats all` and `--chat <name>`.
 - The change file and the problem file of each run, in `kb/_runs/`, and `--keep-runs`.
@@ -57,11 +71,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   move the time that `--max-age` reads.
 - `Calendar/_agenda.jsonl`: each occurrence from 7 days back to 14 days forward.
 - A `timestamp`, in UTC, in each log line on stderr.
-- After `--todo-lists all`, each `update` also takes the To Do lists made since, and archives the notes of a list
-  that is gone. For a knowledge base that exists already, run `update --todo-lists all` one time.
 
 ### Changed
 
+- An all-day event has its right days in a time zone west of UTC. They were one day early.
 - Each file converts in a child process with a time limit, so one file cannot stop a run.
 - A file or a chat that you have no access to is left in place and named, not counted as failed.
 - An archive on an invitation is left out and named in the report: it gives no text of its own.
@@ -71,6 +84,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 ### Security
 
 - `mammoth` 1.12.3 (GHSA-fp33-4hh4-xjj5, high): a `.docx` made to be slow could hold up a run.
+- `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc, moderate, and GHSA-474x-hrwr-fgx4, low): the parser of the XML
+  in Office files.
+- `cross-spawn`, `qs` and `semver` also moved past advisories. Only the test tools of this repository use them.
 - A file on an invitation converts under the same time limit as each other file.
 
 ## 0.1.1 (2026-11-12)
