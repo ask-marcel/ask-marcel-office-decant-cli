@@ -126,7 +126,7 @@ describe('reading the message records back', () => {
     expect(parseMessageRecords(JSON.parse(JSON.stringify(records)))).toEqual(records);
   });
 
-  // A thread written before decant kept its messages has nothing to compare, which is not the same
+  // A thread written before ask-marcel-office-sync kept its messages has nothing to compare, which is not the same
   // as a thread that holds no messages.
   it('a thread written before the records were kept reads as having none', () => {
     expect(parseMessageRecords(undefined)).toBeUndefined();
@@ -134,7 +134,7 @@ describe('reading the message records back', () => {
     expect(parseMessageRecords([])).toStrictEqual([]);
   });
 
-  // A thread written before decant kept the read state has no read state and no change time to
+  // A thread written before ask-marcel-office-sync kept the read state has no read state and no change time to
   // compare: a read or an edit is told only once the thread is written again.
   it('a record written before the read state was kept reads back with no read state, no change time and no link', () => {
     const [read] = parseMessageRecords([{ id: 'm1', folderId: 'AAMk-inbox', internetMessageId: '<a@contoso.com>' }]) ?? [];

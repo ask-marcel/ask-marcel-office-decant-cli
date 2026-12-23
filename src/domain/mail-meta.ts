@@ -72,7 +72,7 @@ export const mailboxIndexPage = (state: MailboxState, zone: string): string => {
 };
 
 // One line per message, under the field names that the filters written against the message index
-// before decant wrote it already use, and five more: `cc`, `cc_emails`, `categories`, `importance` and
+// before ask-marcel-office-sync wrote it already use, and five more: `cc`, `cc_emails`, `categories`, `importance` and
 // `internet_message_id`.
 export type MessageRow = {
   readonly date: string;

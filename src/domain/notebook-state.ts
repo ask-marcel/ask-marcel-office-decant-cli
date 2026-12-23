@@ -32,7 +32,7 @@ export type NotebookState = {
   // The pages that could not be read or written, by page id, and the sections whose pages could not
   // be listed, by `section:` and the section id: three runs at most on the same version.
   readonly retry?: Attempts;
-  // True once the notes written before decant kept the ids of their page have them.
+  // True once the notes written before ask-marcel-office-sync kept the ids of their page have them.
   readonly idsStamped?: boolean;
 } & PruneMark;
 
