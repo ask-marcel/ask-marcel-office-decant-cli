@@ -19,4 +19,12 @@ describe('the package of decant', () => {
 
     expect(dates.filter((date) => date === undefined || !readme.includes(date))).toStrictEqual([]);
   });
+
+  // The npm package that the page warns about has the name of before. It is not a name of this program.
+  it('is not the package on npm that the README tells people not to use', async () => {
+    const readme = await Bun.file(join(root, 'README.md')).text();
+
+    expect(readme).toContain('The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026.');
+    expect(readme).not.toContain(`\`${manifest.name}\` on npm`);
+  });
 });

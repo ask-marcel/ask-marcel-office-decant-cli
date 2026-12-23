@@ -50,9 +50,22 @@ bun run sync --help
 
 In a clone, `bun run sync` replaces `ask-marcel-office-sync` in the commands below. `bun test` runs the suite.
 
-The package `ask-marcel-office-sync` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
+The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
 do not use it. `package.json` is marked `private`, so nobody can publish a new one while the libraries in
 `vendor/` are not in a registry.
+
+### Change from the version with the old name
+
+Before the first run of `ask-marcel-office-sync` on a knowledge base that `decant` made:
+
+1. Stop each scheduled job and script that starts `decant`, and wait for a run in progress to end.
+2. Remove the old program: `bun remove -g ask-marcel-decant` (or `npm uninstall -g ask-marcel-decant`).
+3. Start `ask-marcel-office-sync`. The first run that writes renames the settings `kb/.decant.json` to
+   `kb/.sync-settings.json`. A dry run renames nothing: it reads the settings where they are.
+
+Never use the two programs on one knowledge base. After the first run, the old program finds no settings, so its
+`update` reads everything from the start. It does not look at `kb/.sync.lock`, so it can write at the same time as
+the new one.
 
 ## Run
 
