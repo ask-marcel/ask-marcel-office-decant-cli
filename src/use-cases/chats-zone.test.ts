@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { emptyChatsState, serializeChatsState } from '../domain/chat-state.ts';
+import { err } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { rememberChatsZone } from './chats-zone.ts';
 
 const STATE = 'kb/Chats/.sync-state.json';
 
 const remembered = async (texts: Readonly<Record<string, string>>): Promise<string | undefined> => {
   const files = createFilesFake({ texts });
-  await rememberChatsZone(files, createLoggerFake(), 'kb', 'Asia/Shanghai');
+  await rememberChatsZone(files, 'kb', 'Asia/Shanghai');
   return files.writeLog.length === 0 ? undefined : files.written.get(STATE);
 };
 
@@ -24,12 +25,20 @@ describe('the zone of chats that do not say it', () => {
     expect(await remembered({ [STATE]: '{ "version": 99 }' })).toBeUndefined();
   });
 
-  it('that cannot be written is logged', async () => {
-    const logger = createLoggerFake();
+  it('that cannot be written is an error that names the file and the zone that stays', async () => {
     const files = createFilesFake({ texts: { [STATE]: serializeChatsState(emptyChatsState()) }, failWritesMatching: 'Chats' });
 
-    await rememberChatsZone(files, logger, 'kb', 'UTC');
+    const kept = await rememberChatsZone(files, 'kb', 'UTC');
 
-    expect(logger.calls.map((call) => [call.level, call.event])).toEqual([['warn', 'chats-zone.unkept']]);
+    expect(kept).toMatchObject({ ok: false, error: { step: 'keepZone', cause: 'write-failed' } });
+    expect(kept.ok ? '' : kept.error.message).toStartWith(`the time zone stays UTC, since ${STATE} cannot be read or written: `);
+  });
+
+  it('is an error too when the state is there and does not open, and none when there are no chats', async () => {
+    const files = createFilesFake({});
+    const locked: FilesFake = { ...files, readText: async (path) => err({ kind: 'read-failed', path, message: 'busy' }) };
+
+    expect(await rememberChatsZone(locked, 'kb', 'UTC')).toMatchObject({ ok: false, error: { step: 'keepZone' } });
+    expect(await rememberChatsZone(files, 'kb', 'UTC')).toEqual({ ok: true, value: undefined });
   });
 });

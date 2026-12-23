@@ -546,6 +546,9 @@ A dry run keeps nothing. After the change, each mail, event, post and chat messa
   chat. Near that day, a note can hold a message of the day beside it. The heading of that message gives
   its day and its hour.
 
+When the old zone cannot be written down with the chats, the run stops before it writes anything. Run the
+same command again.
+
 ### Options
 
 You can give many source flags in one command. ask-marcel-office-sync syncs all the sources that they name.
