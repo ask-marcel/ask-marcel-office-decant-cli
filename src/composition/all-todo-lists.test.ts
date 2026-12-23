@@ -104,6 +104,8 @@ const next = (files: FilesFake): FilesFake => {
   return createFilesFake({ texts, directories: { kb: under('kb'), 'kb/To Do': under('kb/To Do') } });
 };
 
+const failedIn = (ran: Ran): ReadonlyArray<string> => ran.runs.flatMap((run) => run.notes.failed.map((note) => note.reason));
+
 describe('every To Do list, also the one made later', () => {
   it('a list made after a run that took them all is in the next update, which names no list', async () => {
     const files = empty();
@@ -205,5 +207,99 @@ describe('every To Do list, also the one made later', () => {
     await runs(files, readerOf([TASKS]), { every: ['todo'], since: 'all' });
 
     expect(files.written.get(SETTINGS) ?? '').not.toContain('todoLists');
+  });
+});
+
+describe('an update that takes every To Do list, when To Do changed', () => {
+  const followed = async (lists: ReadonlyArray<TodoList>): Promise<FilesFake> => {
+    const files = empty();
+    await runs(files, readerOf(lists), { every: ['todo'], since: 'all' });
+    return next(files);
+  };
+
+  it('a list that is gone puts its notes under the archive and does not count as a failure, on this run and the next', async () => {
+    const files = await followed([TASKS, TRIP]);
+
+    const first = await runs(files, readerOf([TASKS]), UPDATE);
+    const second = await runs(next(files), readerOf([TASKS]), UPDATE);
+
+    expect([first.ok, second.ok, failedIn(first), failedIn(second)]).toEqual([true, true, [], []]);
+    expect(first.runs.find((run) => run.source === 'Trip')?.summary.archived).toBe(1);
+    expect(files.moves.map((move) => move.from)).toContain(NOTE.trip);
+  });
+
+  it('a list that is not in the listing but still answers keeps its notes', async () => {
+    const files = await followed([TASKS, TRIP]);
+
+    const ran = await runs(files, readerOf([TASKS, TRIP], { taskLists: async () => ok([TASKS]) }), UPDATE);
+
+    expect(ran.runs.map((run) => run.summary.archived)).toEqual([0, 0]);
+  });
+
+  it('a list that is not in the listing and fails for another reason is a failure, and its notes stay', async () => {
+    const files = await followed([TASKS]);
+
+    const ran = await runs(files, readerOf([], { tasks: async () => err({ kind: 'transient', message: 'Graph is busy' }) }), UPDATE);
+
+    expect(failedIn(ran)).toEqual(['failed at listTasks: Graph is busy']);
+    expect(files.moves).toHaveLength(0);
+  });
+
+  it('a list that is in the listing and does not answer is a failure, and its notes stay', async () => {
+    const files = await followed([TASKS, TRIP]);
+
+    const ran = await runs(files, readerOf([TASKS, TRIP], { tasks: async () => err(NOT_FOUND) }), UPDATE);
+
+    expect(failedIn(ran)).toHaveLength(2);
+    expect(files.moves).toHaveLength(0);
+  });
+
+  it('a list with a new name stays in its folder, and is not taken a second time', async () => {
+    const files = await followed([TASKS]);
+
+    const ran = await runs(files, readerOf([{ ...TASKS, name: 'Work' }]), UPDATE);
+
+    expect(ran.runs.map((run) => run.source)).toEqual(['Tasks']);
+  });
+
+  it('a list made again under the name of one that is gone takes over its folder, and the run after knows it by its new id', async () => {
+    const files = await followed([TASKS, TRIP]);
+    const again = { id: 'list-3', name: 'Trip' };
+
+    const first = await runs(files, readerOf([TASKS, again]), UPDATE);
+    const later = next(files);
+    const second = await runs(later, readerOf([TASKS, again]), UPDATE);
+
+    expect([first.runs.map((run) => run.id), second.runs.map((run) => run.id)]).toEqual([
+      ['list-1', 'list-3'],
+      ['list-1', 'list-3'],
+    ]);
+    expect(later.written.get(NOTE.trip)).toContain('task_id: task-list-3');
+    expect(files.written.get('kb/To Do/Trip/.sync-state.json')).toContain('"id": "list-3"');
+  });
+
+  it('a second list with the name of another is refused by name, and the first keeps its notes', async () => {
+    const files = await followed([TASKS]);
+
+    const ran = await runs(files, readerOf([TASKS, { id: 'list-3', name: 'tasks' }]), UPDATE);
+
+    expect(failedIn(ran)).toEqual(['failed at placeTodoList: another list has the folder To Do/tasks; give this list another name']);
+    expect(files.moves).toHaveLength(0);
+  });
+
+  it('a listing that fails is named and counted, and the lists of the store are still synced', async () => {
+    const files = await followed([TASKS]);
+
+    const ran = await runs(files, readerOf([TASKS], { taskLists: async () => err({ kind: 'transient', message: 'Graph is busy' }) }), UPDATE);
+
+    expect([ran.ok, failedIn(ran), ran.runs.map((run) => run.source)]).toEqual([true, ['failed at listTaskLists: Graph is busy'], ['To Do', 'Tasks']]);
+  });
+
+  it('a listing that a lapsed sign-in refuses stops the update', async () => {
+    const files = await followed([TASKS]);
+
+    const ran = await runs(files, readerOf([TASKS], { taskLists: async () => err({ kind: 'auth', message: 'sign in again' }) }), UPDATE);
+
+    expect([ran.ok, ran.cause]).toEqual([false, 'auth']);
   });
 });

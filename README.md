@@ -555,7 +555,7 @@ You can give many source flags in one command. ask-marcel-office-sync syncs all 
 | `--onedrive` | Sync your OneDrive without the picker |
 | `--teams all` | Sync every Team with all its channels, without the picker |
 | `--groups all` | Sync every group inbox without the picker |
-| `--todo-lists all` | Sync every To Do list without the picker |
+| `--todo-lists all` | Sync every To Do list without the picker, and keep the choice: each later `update` also takes the lists made since (see What a To Do sync writes) |
 | `--notebooks all` | Sync every OneNote notebook without the picker |
 | `--plans all` | Sync every Planner plan without the picker |
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
@@ -583,7 +583,8 @@ You can give many source flags in one command. ask-marcel-office-sync syncs all 
 ```
 kb/
   .sync-settings.json                      how far back the runs reach (a day, a number of days, or all), the time zone,
-                                    and the prune number, if any (see Prune old notes)
+                                    the prune number, if any (see Prune old notes), and the choice of every
+                                    To Do list, if made
   .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
@@ -1212,6 +1213,23 @@ The `_index.md` file of each list shows the tasks in three groups:
 3. The completed tasks, with the latest at the top.
 
 Each line shows the day, the title as a link, and the status of an open task.
+
+After `--todo-lists all`, or after `all` in the picker, each `update` lists To Do again:
+
+- A list that you made since the last run is synced.
+- A list that you deleted puts its notes under `_archive/`.
+- A list with a new name keeps its folder in `kb/`.
+- A second list with the name of another one is refused, and the report names it. Give it another name.
+
+The choice is `"todoLists": "all"` in `kb/.sync-settings.json`. Remove that line to stay with the lists
+that `kb/` holds. For a knowledge base made before this version, give the option one time:
+
+```bash
+ask-marcel-office-sync update --todo-lists all
+```
+
+The other `all` options, for example `--teams all`, take what exists at that run. A later `update` does
+not add a new team, group, site, notebook or plan: run the option again. `--chats all` does follow new chats.
 
 Each list is read whole every run. To Do does have a delta endpoint, but it answers with a task's
 own fields and leaves out its steps and its linked resources, which are navigation properties and
