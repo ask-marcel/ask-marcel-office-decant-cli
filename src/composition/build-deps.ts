@@ -401,6 +401,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
   const writeGlobalReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  // Said before the first line of the run, since each day the run counts depends on it.
+  const warnOfZone = (): void => {
+    if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);
+  };
   const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
   const run = createRunSync({
     reader,
@@ -439,6 +443,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // next run on, whatever that run does. The files that would not move under the archive are moved
   // again before any source writes. A dry run keeps and moves nothing.
   const runAll: RunSync = async (input) => {
+    warnOfZone();
     const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!zoned.ok) return zoned;
     if (!input.dryRun) await ledger.retry();
@@ -465,6 +470,16 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     prune,
     pruneView: PRUNE_VIEW,
   });
-  const runPrune = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
-  return { logger, runSync, runPrune, getOne: fetchOne };
+  const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
+  const runPrune: RunPrune = async (input) => {
+    warnOfZone();
+    return pruneAlone(input);
+  };
+  // A `get` prints the path of its note and nothing else on stdout, so the warning goes to stderr, at the
+  // level that is always shown.
+  const getOne: GetOne = async (input) => {
+    if (config.zoneWarning !== undefined) logger.error('zone.unknown', { warning: config.zoneWarning });
+    return fetchOne(input);
+  };
+  return { logger, runSync, runPrune, getOne };
 };

@@ -127,6 +127,13 @@ export const withAllTodoLists = (text: string | undefined): string => {
   return `${JSON.stringify({ ...(raw.ok && typeof raw.value === 'object' ? raw.value : {}), [TODO_LISTS]: ALL }, undefined, 2)}\n`;
 };
 
+// The zone that the settings name, as it stands there, when it is not one this machine knows. Nothing when
+// they name none.
+export const unknownKeptZone = (text: string): string | undefined => {
+  const zone = keptField(text, 'timezone');
+  return zone === undefined || parseKeptZone(text) !== undefined ? undefined : JSON.stringify(zone);
+};
+
 // Read leniently, unlike the reach: a zone that is missing, mistyped or unknown to this machine is
 // none, and the run counts in the zone it would have used anyway.
 export const parseKeptZone = (text: string): string | undefined => {

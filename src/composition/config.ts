@@ -12,6 +12,8 @@ export type Config = {
   // If a person is at the computer: only then can a lapsed sign-in open a browser.
   readonly interactive: boolean;
   readonly timezone: string;
+  // What to say of a zone in the settings that this computer does not know. Absent when there is none.
+  readonly zoneWarning?: string;
   // How long one file may take to convert before it is stopped.
   readonly convertTimeoutSeconds: number;
 };
