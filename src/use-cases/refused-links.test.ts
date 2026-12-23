@@ -11,7 +11,7 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import { createLastTries } from './last-tries.ts';
-import { askRefusedLinks } from './refused-links.ts';
+import { askRefusedLinks, linkingThreads } from './refused-links.ts';
 import type { LinkingNote, RefusedLinks } from './refused-links.ts';
 
 const LIST = 'kb/Mailbox/.refused-links.json';
@@ -50,6 +50,7 @@ describe('the list of the linked files that a source refused', () => {
     const files = await withList([entry({ days: 3 })]);
     const writes = files.writeLog.length;
     const { links } = await look(files, [note()]);
+    expect(links.opened).toStrictEqual([]);
     await links.note('t2', []);
     expect(files.writeLog).toHaveLength(writes);
 
@@ -72,6 +73,25 @@ describe('the list of the linked files that a source refused', () => {
     }
   });
 
+  it('finds the card of such a file among the files of its note, and keeps where the file is', async () => {
+    const files = createFilesFake();
+    await files.writeText('kb/Mailbox/threads/t1/t1.md', 'the note');
+    await files.writeText(CARD, NO_ACCESS_REASON);
+
+    await look(files, [note({ files: ['kb/Mailbox/threads/t1/t1.md', CARD] })]);
+
+    expect(listOn(files)).toEqual([entry({ days: 3, asked: '2026-09-11' })]);
+  });
+
+  it('takes the files, the links and the versions of a thread as its state holds them', () => {
+    const bare = { folder: 't1', conversationIds: [], file: 'threads/t1/t1.md', messageIds: [], lastMessage: '', attachments: [], inlineImages: [] };
+
+    expect(linkingThreads({ t1: bare, t2: { ...bare, files: [CARD], links: { a: 'Venue.docx' }, linkedVersions: { a: 'c1' } } })).toEqual([
+      { where: 't1', files: [], links: {}, versions: {} },
+      { where: 't2', files: [CARD], links: { a: 'Venue.docx' }, versions: { a: 'c1' } },
+    ]);
+  });
+
   it('makes each call without waits, stops asking after three busy answers in a row, and keeps the rest for the next run', async () => {
     const files = await withList(['t1', 't2', 't3', 't4'].map((where) => entry({ where })));
     const probe = createDriveReaderFake({ failWith: { kind: 'throttled', message: 'Graph is busy' } });
@@ -82,8 +102,9 @@ describe('the list of the linked files that a source refused', () => {
     });
 
     const notes = ['t1', 't2', 't3', 't4'].map((where) => note({ where }));
-    await askRefusedLinks({ probe, files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake(), lastTries }, 'kb/Mailbox', notes);
+    const { opened } = await askRefusedLinks({ probe, files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake(), lastTries }, 'kb/Mailbox', notes);
 
+    expect(opened).toStrictEqual([]);
     expect(hurried).toEqual([0, 1, 2]);
     expect(probe.calls).toHaveLength(3);
     expect(listOn(files)).toEqual([
@@ -116,7 +137,9 @@ describe('the list of the linked files that a source refused', () => {
 
     const locked = createFilesFake();
     await locked.writeText(CARD, NO_ACCESS_REASON);
-    const unread = { readText: async (path: string) => err({ kind: 'read-failed' as const, path, message: 'locked' }) };
+    const unread = {
+      readText: async (path: string): ReturnType<FilesFake['readText']> => (path === LIST ? err({ kind: 'read-failed' as const, path, message: 'locked' }) : locked.readText(path)),
+    };
     expect((await look(locked, [note()], unread)).probe.calls).toHaveLength(0);
 
     const full = { writeText: async (path: string) => err({ kind: 'write-failed' as const, path, message: 'disk full' }) };
