@@ -27,16 +27,17 @@ const distinct = (plans: ReadonlyArray<Plan>): ReadonlyArray<Plan> => {
 
 // `zone` is the one the run counts its days in.
 export const createPlanReaderFromCall = (call: MarcelCall, zone?: string): PlanReader => {
-  const groupPlans = async (group: PlanGroup): Promise<ReadonlyArray<Plan>> => {
+  const groupPlans = async (group: PlanGroup, refused: Parameters<PlanReader['listPlans']>[1]): Promise<ReadonlyArray<Plan>> => {
     const plans = await everyEntry(call, { name: 'list-group-planner-plans', params: { groupId: group.id } }, parsePlan);
+    if (!plans.ok) refused?.(group, plans.error);
     return plans.ok ? plans.value : [];
   };
 
   return {
-    listPlans: async (groups) => {
+    listPlans: async (groups, refused) => {
       const mine = await everyEntry(call, { name: 'list-planner-plans', params: {} }, parsePlan);
       if (!mine.ok) return mine;
-      const theirs = await Promise.all(groups.map(groupPlans));
+      const theirs = await Promise.all(groups.map(async (group) => groupPlans(group, refused)));
       return ok(distinct([...mine.value, ...theirs.flat()]));
     },
     plan: async (planId) => {

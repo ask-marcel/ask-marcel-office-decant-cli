@@ -11,8 +11,11 @@ export type NotebookReaderError = DriveReaderError;
 export type NotebookReader = {
   // The signed-in user's own notebooks and those of the sites handed in, which are the sites the
   // picker already knows: a site is asked in its turn, side by side, and one that refuses costs its
-  // own notebooks and not the listing.
-  readonly listNotebooks: (sites: ReadonlyArray<NotebookSite>) => Promise<Result<ReadonlyArray<Notebook>, NotebookReaderError>>;
+  // own notebooks and not the listing, and `refused` is told of it.
+  readonly listNotebooks: (
+    sites: ReadonlyArray<NotebookSite>,
+    refused?: (site: NotebookSite, error: NotebookReaderError) => void
+  ) => Promise<Result<ReadonlyArray<Notebook>, NotebookReaderError>>;
   readonly sections: (notebook: Notebook) => Promise<Result<ReadonlyArray<NotebookSection>, NotebookReaderError>>;
   readonly pages: (notebook: Notebook, sectionId: string) => Promise<Result<ReadonlyArray<NotebookPage>, NotebookReaderError>>;
   // `report` takes each picture of the page that its text does not hold.
