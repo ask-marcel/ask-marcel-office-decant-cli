@@ -1,10 +1,10 @@
 import { parsePostsDelta, withOwner } from '../domain/channel-post.ts';
-import type { ChannelPost, PostsDeltaPage } from '../domain/channel-post.ts';
-import type { Result } from '../domain/result.ts';
+import type { ChannelPost } from '../domain/channel-post.ts';
 import { ok } from '../domain/result.ts';
-import type { PostsDelta, TeamReader, TeamReaderError } from '../use-cases/ports/team-reader.ts';
+import type { TeamReader } from '../use-cases/ports/team-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
-import { listOf, readString } from './mail-reader-marcel.ts';
+import { everyPage, everyEntry } from './every-page.ts';
+import { readString } from './mail-reader-marcel.ts';
 
 // A team reads through four commands that arrived together in 2.7.0, all on Graph and the basic
 // token. The channel delta is the same shape the drive and mail deltas are, cursors and all, and the
@@ -19,12 +19,6 @@ const named = (raw: unknown): { readonly id: string; readonly name: string } | u
   const id = readString(raw, 'id');
   return id === undefined ? undefined : { id, name: readString(raw, 'displayName') ?? id };
 };
-
-const namedOf = (raw: unknown): ReadonlyArray<{ readonly id: string; readonly name: string }> =>
-  listOf(raw).flatMap((entry: unknown) => {
-    const found = named(entry);
-    return found === undefined ? [] : [found];
-  });
 
 // The one filter this delta takes is "last changed after an instant", where the run keeps a post last
 // changed on or after a day. The last instant before the day says the same thing to Graph.
@@ -46,43 +40,23 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
     return own === undefined ? posts : withOwner(posts, own);
   };
 
-  const page = async (name: string, params: Record<string, string>): Promise<Result<PostsDeltaPage, TeamReaderError>> => {
-    const raw = await call(name, params);
-    return raw.ok ? ok(parsePostsDelta(raw.value)) : raw;
-  };
-
   return {
-    listTeams: async () => {
-      const raw = await call('list-joined-teams', {});
-      return raw.ok ? ok(namedOf(raw.value)) : raw;
-    },
-    listChannels: async (teamId) => {
-      const raw = await call('list-team-channels', { teamId });
-      return raw.ok ? ok(namedOf(raw.value)) : raw;
-    },
+    listTeams: () => everyEntry(call, { name: 'list-joined-teams', params: {} }, named),
+    listChannels: (teamId) => everyEntry(call, { name: 'list-team-channels', params: { teamId } }, named),
     // Followed to its end before anything is handed back: a delta cut short would hand over a cursor
-    // standing past posts nobody has read. The `seen` set is the guard the other sweeps keep, since
-    // a cursor pointing at itself would otherwise page forever.
+    // standing past posts nobody has read.
     postsDelta: async (teamId, channelId, cursor, since) => {
-      const posts: ChannelPost[] = [];
-      const seen = new Set<string>();
-      let deltaLink: string | undefined;
-      let next: { readonly name: string; readonly params: Record<string, string> } | undefined =
+      const pages = await everyPage(
+        call,
         cursor === undefined
           ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, expand: 'replies', ...changedFrom(since) } }
-          : { name: 'next-page', params: { url: cursor } };
-      while (next !== undefined) {
-        const answered: Result<PostsDeltaPage, TeamReaderError> = await page(next.name, next.params);
-        if (!answered.ok) return answered;
-        posts.push(...answered.value.posts);
-        deltaLink = answered.value.deltaLink ?? deltaLink;
-        const link = answered.value.nextLink;
-        next = link === undefined || seen.has(link) ? undefined : { name: 'next-page', params: { url: link } };
-        if (link !== undefined) seen.add(link);
-      }
-      const read = await owned(posts);
-      const delta: PostsDelta = deltaLink === undefined ? { posts: read } : { posts: read, deltaLink };
-      return ok(delta);
+          : { name: 'next-page', params: { url: cursor } },
+        parsePostsDelta
+      );
+      if (!pages.ok) return pages;
+      const posts = await owned(pages.value.flatMap((page) => page.posts));
+      const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
+      return ok(deltaLink === undefined ? { posts } : { posts, deltaLink });
     },
     postMarkdown: async (teamId, channelId, postId) => {
       const raw = await call('convert-team-channel-message-to-markdown', { teamId, channelId, messageId: postId });
