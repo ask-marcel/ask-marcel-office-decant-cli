@@ -7,7 +7,7 @@ and nothing says which of them changed since last time.
 
 ## Context
 
-`decant` mirrors Microsoft 365 into markdown for local agents. Since 2026-09-11 it syncs the people
+`ask-marcel-office-sync` mirrors Microsoft 365 into markdown for local agents. Since 2026-09-11 it syncs the people
 directory: one page per colleague with their title, department, manager, phones, office and Teams,
 plus an org chart drawn from the manager links, so an agent can answer "who is X, who do they
 report to, how do I reach them" without a Graph call.
@@ -27,7 +27,7 @@ subject of this request.
 | `list-relevant-people` | `/me/people` | the people the signed-in user interacts with, ranked, not the directory |
 
 So the directory is reachable one person at a time, and the only way to know who to ask about is a
-roster: `decant` takes the union of `list-team-members` over every joined Team, which on a tenant
+roster: `ask-marcel-office-sync` takes the union of `list-team-members` over every joined Team, which on a tenant
 with an all-employees Team is the directory and on any other tenant is everyone the user works with.
 
 ## What is missing
@@ -86,7 +86,7 @@ after.
 
 ## What the consumer does meanwhile
 
-`decant` reads every profile every run and rewrites nothing that did not change. The
+`ask-marcel-office-sync` reads every profile every run and rewrites nothing that did not change. The
 `update` subcommand runs it with the other sources; the people are last, so a run that stops on a
 lapsed sign-in has already refreshed everything else.
 
