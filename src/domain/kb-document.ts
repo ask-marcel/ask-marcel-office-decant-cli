@@ -58,6 +58,9 @@ export const PICTURE_NOTE = '_ask-marcel-office-sync does not read the text of a
 
 export const SCANNED_PDF_NOTE = '_This PDF carries no text layer. Open the PDF beside this note with a reader that can see the page._';
 
+// A PDF whose text the source refused for now, which says nothing about whether it has one.
+export const PDF_TEXT_REFUSED_NOTE = '_The text of this PDF could not be read. Open the PDF beside this note._';
+
 export const VECTOR_NOTE = '_This drawing is XML. Open the file beside this note to read it._';
 
 // The text of a deck arrives from the source directly, the picture of its slides only from the
