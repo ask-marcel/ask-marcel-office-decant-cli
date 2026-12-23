@@ -10,6 +10,7 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import type { Attempt, Attempts } from './retry-ledger.ts';
+import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { parseCuts, unknownZones } from './zone-cuts.ts';
@@ -126,10 +127,16 @@ export const CHAT_UNREAD = 'its messages could not be read: ';
 
 const wasRefused = (attempt: Attempt | undefined): attempt is Attempt => attempt?.reason.startsWith(CHAT_UNREAD) === true;
 
-// Version 0.3.0 counted a refused read as a try, and gave the chat up after three. Its count goes back
-// to one, so the next run asks for the chat again.
+// The tries of a file or a picture that a refused read leaves as they were, one short of the last at
+// most: a chat out of tries is not read, and a refused one is asked for on each run.
+const triesLeft = (attempt: Attempt): number => Math.min(attempt.attempts, MAX_CONVERSION_ATTEMPTS - 1);
+
+// Version 0.3.0 counted a refused read as a try, and gave the chat up after three. The next run asks for
+// such a chat again.
 const withoutLostChats = (retry: Attempts | undefined): Attempts | undefined =>
-  retry === undefined ? undefined : Object.fromEntries(Object.entries(retry).map(([id, attempt]) => [id, wasRefused(attempt) ? { ...attempt, attempts: 1 } : attempt]));
+  retry === undefined
+    ? undefined
+    : Object.fromEntries(Object.entries(retry).map(([id, attempt]) => [id, wasRefused(attempt) ? { ...attempt, attempts: triesLeft(attempt) } : attempt]));
 
 // A state written by a version of ask-marcel-office-sync that kept it another way is not read as this one: the run
 // starts over in memory and leaves the file as it is.
@@ -184,9 +191,10 @@ const readFrom = (record: ChatRecord, since: string | undefined): string | undef
 const PATIENT_RUNS = 2;
 
 // A read that Teams refused says nothing of the chat, so it is no try: the chat is asked for on each
-// run, however long it takes. The entry keeps the reason, and how many runs in a row were refused.
+// run, however long it takes. The entry keeps the reason, how many runs in a row were refused, and the
+// tries of a file or a picture that the same last message still waits for.
 export const refusedRead = (known: Attempt | undefined, version: string, name: string, reason: string): Attempt => ({
-  attempts: 1,
+  attempts: known?.version === version ? triesLeft(known) : 1,
   version,
   name,
   reason,
@@ -261,22 +269,22 @@ export const dayWork = (record: ChatRecord | undefined, readFromDay: string | un
   return { write, gone };
 };
 
-// The day to read a chat from again, when the read holds a message that the note of its first day does
-// not: Teams handed it over late, with its own, earlier time. The read holds only a part of that day, so
-// it starts one day earlier, but never before the kept day. A day filed before ask-marcel-office-sync
-// kept the ids of its messages cannot say what it holds, and is read again.
+// The day to read a chat from again, when the read holds a message that the note of a day it holds only
+// a part of does not: Teams handed it over late, with its own, earlier time. That is the first day of the
+// read, and west of UTC also the day before it. The read then starts one day before the late day, but
+// never before the kept day. A day filed before ask-marcel-office-sync kept the ids of its messages
+// cannot say what it holds, and is read again.
 const holdsLate = (filed: DayRecord, part: DayMessages): boolean => {
   const known = filed.ids;
   return known === undefined || part.messages.some((message) => known[message.id] === undefined);
 };
 
 export const lateFrom = (record: ChatRecord | undefined, from: string | undefined, days: ReadonlyArray<DayMessages>, since: string | undefined): string | undefined => {
-  if (from === undefined) return undefined;
-  const filed = record?.days[from];
-  const part = days.find(({ day }) => day === from);
-  if (filed === undefined || part === undefined || !holdsLate(filed, part)) return undefined;
-  const earlier = dayBefore(from);
-  return laterOf(earlier, since) === earlier ? earlier : undefined;
+  const late = days.flatMap((part) => {
+    const filed = record?.days[part.day];
+    return filed !== undefined && !isWhole(part.day, from) && holdsLate(filed, part) ? (dayBefore(part.day) ?? []) : [];
+  });
+  return late.filter((day) => laterOf(day, since) === day).toSorted(compareText)[0];
 };
 
 // The record of a chat as this run found it: the name follows the chat, the folder stays.
