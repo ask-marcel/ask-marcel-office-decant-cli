@@ -128,8 +128,10 @@ describe('following the SharePoint files a conversation points at', () => {
     expect(files.written.get(`${LINKED_HERE}/VMT.md`) ?? '').toContain('It is a folder at the source, so there was nothing to pull.');
   });
 
+  const UNREADABLE = { failItemReads: { '01ABC': { kind: 'permanent' as const, message: 'fake has no item 01ABC' } } };
+
   it('a linked file the drive will not hand over is named in the report as having failed', async () => {
-    const { outcome, logger } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked } });
+    const { outcome, logger } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: UNREADABLE });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
       {
@@ -188,7 +190,7 @@ describe('following the SharePoint files a conversation points at', () => {
   });
 
   it('a linked document whose read fails gives a failed entry with the id of the message that linked it and its link', async () => {
-    const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked } });
+    const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, drive: UNREADABLE });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
       {
@@ -203,7 +205,11 @@ describe('following the SharePoint files a conversation points at', () => {
   });
 
   it('a linked document of a group inbox thread whose read fails gives the same failed entry, with the id of the message and the link', async () => {
-    const { outcome } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked }, sourceName: 'Northwind Leadership Team' });
+    const { outcome } = await run({
+      reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: linked },
+      drive: UNREADABLE,
+      sourceName: 'Northwind Leadership Team',
+    });
 
     expect(outcome?.kind === 'rendered' && outcome.thread.filesFailed).toEqual([
       {
