@@ -772,7 +772,7 @@ describe('choosing what to sync', () => {
     expect(unlisted.step).toBe('listSites');
   });
 
-  it('a site`s lists chosen beside its libraries and a notebook are each synced once, the lists last, and the run stops where the lists fail', async () => {
+  it('a site`s lists chosen beside its libraries and a notebook are each synced once, the lists last, and the run goes on where the lists fail', async () => {
     const notebook = { id: '1-nb', name: 'Northwind Leadership Notebook', webUrl: '', site: undefined };
     const together = await run(['1,3,5'], {}, { notebooks: [notebook] });
     const stopped = await run(['3,4'], {}, { failLists: true });
@@ -781,9 +781,9 @@ describe('choosing what to sync', () => {
     expect(together.notebookRuns).toEqual(['Northwind Leadership Notebook']);
     expect(together.listsRuns).toEqual(['Direction']);
     expect(together.prompt.asked).toEqual(['Source:']);
-    expect(stopped.ok).toBe(false);
-    expect(stopped.step).toBe('listLists');
-    expect(stopped.listsRuns).toEqual(['Espace Contoso']);
+    expect(stopped.ok).toBe(true);
+    expect(stopped.summaries?.map((summary) => summary.summary.failed)).toEqual([1, 1]);
+    expect(stopped.listsRuns).toEqual(['Espace Contoso', 'Direction']);
   });
 
   it('an update refreshes every site`s lists already synced, after the notebooks, and carries on past one that fails', async () => {
@@ -822,10 +822,10 @@ describe('choosing what to sync', () => {
     expect(planRuns).toEqual(['Offsite 2026']);
     expect(prompt.shown.some((text) => text.startsWith('Offsite 2026:'))).toBe(true);
     expect(logger.calls).toContainEqual({ level: 'info', event: 'plan.started', meta: { plan: 'plan-1' } });
-    expect(stopped.ok).toBe(false);
-    expect(stopped.step).toBe('listTasks');
+    expect(stopped.ok).toBe(true);
+    expect(stopped.summaries?.map((summary) => summary.summary.failed)).toEqual([0, 1]);
     expect(stopped.listsRuns).toEqual(['Espace Contoso']);
-    expect(stopped.prompt.shown.some((text) => text.startsWith('Offsite 2026:'))).toBe(false);
+    expect(stopped.prompt.shown.filter((text) => text.startsWith('Offsite 2026:'))).toEqual(['Offsite 2026: failed at listTasks: Graph is busy']);
   });
 
   it('a plan named outright is synced without the picker, by title or by id among the plans listed, or by id fetched outright; one nobody can read is refused', async () => {
@@ -1642,7 +1642,7 @@ describe('pointing a reader at the report a run leaves behind', () => {
   });
 });
 
-describe('stopping where a source fails, and nowhere else', () => {
+describe('carrying on past a source that fails', () => {
   const GROUP = { id: '0d3b-group', name: 'Leadership Team', mail: 'LeadershipTeam@example.com' };
   const TODO = { id: 'list-1', name: 'Tasks' };
   const TEAM = { id: 'team-1', name: 'Leadership' };
@@ -1676,7 +1676,6 @@ describe('stopping where a source fails, and nowhere else', () => {
     team: TEAM.id,
     notebook: NOTEBOOK.id,
   };
-  const finishedBefore = (order: ReadonlyArray<string>, kind: FailingKind): string[] => order.slice(0, order.indexOf(RUN_OF[kind]));
 
   it('an update over one source of every kind syncs each once, in a fixed order, and carries every run back', async () => {
     const { ok: succeeded, summaries } = await run([], { command: 'update' }, { synced: EVERY_KIND, savedNotebook: NOTEBOOK, savedPlan: PLAN });
@@ -1735,23 +1734,25 @@ describe('stopping where a source fails, and nowhere else', () => {
   });
 
   for (const kind of ['group', 'todo', 'team', 'notebook'] as const) {
-    it(`sources taken at the picker stop at a ${kind} that fails, naming it, keeping what finished before it and syncing nothing after`, async () => {
-      const { ok: succeeded, step, reported, planRuns } = await run(['all'], {}, { ...ALL_OFFERED, failing: [kind] });
+    it(`sources taken at the picker carry on past a ${kind} that fails, naming it, counting it failed and syncing every source after it`, async () => {
+      const { ok: succeeded, summaries, prompt, planRuns } = await run(['all'], {}, { ...ALL_OFFERED, failing: [kind] });
 
-      expect(succeeded).toBe(false);
-      expect(step).toBe(kind);
-      expect(reported[0]?.ran.map((ran) => ran.id)).toEqual(finishedBefore(PICKED, kind));
-      expect(planRuns).toStrictEqual([]);
+      expect(succeeded).toBe(true);
+      expect(prompt.shown.some((text) => text.endsWith(`: failed at ${kind}: Graph is busy`))).toBe(true);
+      expect(summaries?.map((summary) => summary.id)).toEqual(PICKED);
+      expect(summaries?.find((summary) => summary.id === RUN_OF[kind])?.summary.failed).toBe(1);
+      expect(planRuns).toEqual([PLAN.title]);
     });
   }
 
   for (const kind of ['calendar', 'chats'] as const) {
-    it(`all at the picker stops at a ${kind} that fails, after every numbered source has run`, async () => {
-      const { ok: succeeded, step, reported, planRuns } = await run(['all'], {}, { ...ALL_OFFERED, failing: [kind] });
+    it(`all at the picker carries on past a ${kind} that fails, naming it, counting it failed and syncing every source after it`, async () => {
+      const { ok: succeeded, summaries, prompt, planRuns } = await run(['all'], {}, { ...ALL_OFFERED, failing: [kind] });
 
-      expect(succeeded).toBe(false);
-      expect(step).toBe(kind);
-      expect(reported[0]?.ran.map((ran) => ran.id)).toEqual(finishedBefore(PICKED, kind));
+      expect(succeeded).toBe(true);
+      expect(prompt.shown.some((text) => text.endsWith(`: failed at ${kind}: Graph is busy`))).toBe(true);
+      expect(summaries?.map((summary) => summary.id)).toEqual(PICKED);
+      expect(summaries?.find((summary) => summary.id === RUN_OF[kind])?.summary.failed).toBe(1);
       expect(planRuns).toEqual([PLAN.title]);
     });
   }
@@ -1995,12 +1996,12 @@ describe('taking whole groups of sources from the command line', () => {
     expect(calls.map((call) => call.site.id)).toEqual(['contoso,1,2', 'contoso,3,4']);
   });
 
-  it('a group whose listing is refused stops the run naming the step, before any source syncs', async () => {
-    const { ok: succeeded, step, mailboxRuns } = await run([], { every: ['team'], mailbox: true }, { failTeams: true });
+  it('a group whose listing is refused is named as failed, and the other sources sync', async () => {
+    const { ok: succeeded, summaries, mailboxRuns } = await run([], { every: ['team'], mailbox: true }, { failTeams: true });
 
-    expect(succeeded).toBe(false);
-    expect(step).toBe('listTeams');
-    expect(mailboxRuns).toStrictEqual([]);
+    expect(succeeded).toBe(true);
+    expect(summaries?.[0]?.notes.failed).toEqual([{ path: 'Teams', reason: 'failed at listTeams: Forbidden' }]);
+    expect(mailboxRuns).toHaveLength(1);
   });
 
   it('a group with nothing in it syncs nothing and draws no picker', async () => {
