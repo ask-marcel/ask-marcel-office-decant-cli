@@ -61,6 +61,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
   post of a group, the file was missing without a word. Now it is named as failed and asked for again. A link that
   never opens (no access, deleted, another organization) is named one time, with the reason, and so are the links
   of a message after the first 25.
+- **A linked file with no access is asked for on two more days.** One refusal can be wrong. A file that is linked in a mail,
+  in a post of a group or in a chat, and that Microsoft 365 refuses or does not find, is named one time and asked for
+  one time on each of the next two days. After that, only when its note is written again. A copy that came before stays.
+  A file that 0.3.0 named as no access gets one more try. A chat file whose link itself was refused under 0.3.0 does not:
+  it comes only when its note is written again.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
