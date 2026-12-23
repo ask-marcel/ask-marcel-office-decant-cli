@@ -7,7 +7,8 @@ import type { GroupReader, GroupSummary } from '../use-cases/ports/group-reader.
 import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
 import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
-import { WITH_QUOTED_PART, addressesOf, listOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
+import { everyEntry } from './every-page.ts';
+import { WITH_QUOTED_PART, addressesOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
 
 // A group inbox reads through the same commands a person would run. 2.5.0 had no group equivalent
 // for three of them, so a post's attachment reached its text and stopped there; 2.6.0 landed all
@@ -16,17 +17,13 @@ import { WITH_QUOTED_PART, addressesOf, listOf, readString, toAttachment, toByte
 
 const UNIFIED = 'Unified';
 
-// Graph pages a thread listing with its own next link, which is the cursor `next-page` follows.
-const nextLinkOf = (value: unknown): string | undefined => readString(value, '@odata.nextLink');
-
-const groupsOf = (raw: unknown): ReadonlyArray<GroupSummary> =>
-  listOf(raw).flatMap((entry: unknown) => {
-    const id = readString(entry, 'id');
-    const mail = readString(entry, 'mail');
-    const types = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>)['groupTypes'] : undefined;
-    const unified = Array.isArray(types) && types.includes(UNIFIED);
-    return id === undefined || mail === undefined || !unified ? [] : [{ id, name: readString(entry, 'displayName') ?? mail, mail }];
-  });
+const groupOf = (entry: unknown): GroupSummary | undefined => {
+  const id = readString(entry, 'id');
+  const mail = readString(entry, 'mail');
+  const types = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>)['groupTypes'] : undefined;
+  const unified = Array.isArray(types) && types.includes(UNIFIED);
+  return id === undefined || mail === undefined || !unified ? undefined : { id, name: readString(entry, 'displayName') ?? mail, mail };
+};
 
 const NEWEST_FIRST = 'lastDeliveredDateTime desc';
 
@@ -51,33 +48,12 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
   // leaves the post unnamed rather than failing, and the thread's own folder still names it.
   const topics = new Map<string, GroupThread>();
 
-  const threadsPage = async (
-    name: string,
-    params: Record<string, string>
-  ): Promise<Result<{ readonly threads: ReadonlyArray<GroupThread>; readonly next?: string }, MailReaderError>> => {
-    const raw = await call(name, params);
-    if (!raw.ok) return raw;
-    const threads = listOf(raw.value).flatMap((entry: unknown) => {
-      const thread = parseGroupThread(entry);
-      if (thread === undefined) return [];
-      topics.set(thread.id, thread);
-      return [thread];
-    });
-    const next = nextLinkOf(raw.value);
-    return ok(next === undefined ? { threads } : { threads, next });
-  };
-
   const postsOf = async (ref: string): Promise<Result<ReadonlyArray<MailMessage>, MailReaderError>> => {
     const parts = refParts(ref);
     if (parts === undefined) return err({ kind: 'permanent', message: `not a group thread reference: ${ref}` });
-    const raw = await call('list-group-thread-posts', { groupId: parts.groupId, threadId: parts.threadId });
-    if (!raw.ok) return raw;
     const thread = topics.get(parts.threadId) ?? { id: parts.threadId, topic: '', lastDelivered: '', hasAttachments: false };
-    return ok(
-      listOf(raw.value).flatMap((entry: unknown) => {
-        const post = parseGroupPost(entry, thread, parts.groupId);
-        return post === undefined ? [] : [post];
-      })
+    return everyEntry(call, { name: 'list-group-thread-posts', params: { groupId: parts.groupId, threadId: parts.threadId } }, (entry) =>
+      parseGroupPost(entry, thread, parts.groupId)
     );
   };
 
@@ -95,38 +71,19 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
       const raw = await call('get-current-user', { select: 'mail,userPrincipalName' });
       return raw.ok ? ok(addressesOf(raw.value)) : raw;
     },
-    listGroups: async () => {
-      const raw = await call('list-my-memberships', {});
-      return raw.ok ? ok(groupsOf(raw.value)) : raw;
-    },
-    // The first page is asked of the listing, and each page after it of `next-page`, which is the one
-    // command that takes a next link: the listing refuses it. The `seen` set is the guard the other
-    // sweeps keep, since a link pointing at itself would otherwise page forever.
+    listGroups: () => everyEntry(call, { name: 'list-my-memberships', params: {} }, groupOf),
     threads: async (groupId) => {
-      const found: GroupThread[] = [];
-      const seen = new Set<string>();
-      let next: { readonly name: string; readonly params: Record<string, string> } | undefined = {
-        name: 'list-group-threads',
-        params: { groupId, orderby: NEWEST_FIRST, top: PAGE_SIZE },
-      };
-      while (next !== undefined) {
-        const page: Result<{ readonly threads: ReadonlyArray<GroupThread>; readonly next?: string }, MailReaderError> = await threadsPage(next.name, next.params);
-        if (!page.ok) return page;
-        found.push(...page.value.threads);
-        const link = page.value.next;
-        next = link === undefined || seen.has(link) ? undefined : { name: 'next-page', params: { url: link } };
-        if (link !== undefined) seen.add(link);
-      }
-      return ok(found);
+      const listed = await everyEntry(call, { name: 'list-group-threads', params: { groupId, orderby: NEWEST_FIRST, top: PAGE_SIZE } }, parseGroupThread);
+      for (const thread of listed.ok ? listed.value : []) topics.set(thread.id, thread);
+      return listed;
     },
     conversation: postsOf,
     messageMarkdown: async (ref) =>
       forPost(ref, (parts) => textOf('convert-group-post-to-markdown', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, ...WITH_QUOTED_PART })),
     attachments: async (ref) =>
-      forPost(ref, async (parts) => {
-        const raw = await call('list-group-post-attachments', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId });
-        return raw.ok ? ok(listOf(raw.value).flatMap(toAttachment)) : raw;
-      }),
+      forPost(ref, (parts) =>
+        everyEntry(call, { name: 'list-group-post-attachments', params: { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId } }, toAttachment)
+      ),
     attachmentMarkdown: async (ref, attachmentId) =>
       forPost(ref, async (parts) => {
         const params = { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId };
