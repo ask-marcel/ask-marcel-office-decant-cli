@@ -107,3 +107,33 @@ describe('reading Microsoft To Do through the ask-marcel library', () => {
     expect(await reader.tasks('list-1')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
   });
 });
+
+describe('more To Do lists than one page holds', () => {
+  const page = (id: string, next?: string): Record<string, unknown> => ({ value: [{ id, displayName: id }], ...(next === undefined ? {} : { '@odata.nextLink': next }) });
+
+  it('are read to the last page', async () => {
+    const { reader, recorded } = readerFor({
+      'list-todo-task-lists': [ok(page('Tasks', 'https://graph.microsoft.com/v1.0/me/todo/lists?$skip=200'))],
+      'next-page': [ok(page('Trip'))],
+    });
+
+    expect(await reader.taskLists()).toEqual({
+      ok: true,
+      value: [
+        { id: 'Tasks', name: 'Tasks' },
+        { id: 'Trip', name: 'Trip' },
+      ],
+    });
+    expect(recorded.map((entry) => entry.name)).toEqual(['list-todo-task-lists', 'next-page']);
+  });
+
+  it('are not handed back in part when a later page fails, and a cursor that points at itself ends the read', async () => {
+    const link = 'https://graph.microsoft.com/v1.0/me/todo/lists?$skip=200';
+    const broken = readerFor({ 'list-todo-task-lists': [ok(page('Tasks', link))], 'next-page': [err({ type: 'api_error', status: 503, message: 'busy' })] });
+    const looping = readerFor({ 'list-todo-task-lists': [ok(page('Tasks', link))], 'next-page': [ok(page('Trip', link))] });
+
+    expect((await broken.reader.taskLists()).ok).toBe(false);
+    expect(await looping.reader.taskLists()).toMatchObject({ value: [{ id: 'Tasks' }, { id: 'Trip' }] });
+    expect(looping.recorded).toHaveLength(2);
+  });
+});

@@ -7,7 +7,7 @@ import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { renderTaskDocument } from '../domain/todo-document.ts';
 import { todoIndexPage } from '../domain/todo-index.ts';
-import { prunedAway } from '../domain/prune-mark.ts';
+import { prunedAway, withAge } from '../domain/prune-mark.ts';
 import { agesOf, prunedTodo, todoAge } from '../domain/prune-tasks.ts';
 import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
 import type { PlannedTask, TaskRecord, TodoState } from '../domain/todo-state.ts';
@@ -150,7 +150,8 @@ const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoSta
     archived: archivedFrom(aside, before?.file),
   });
   return {
-    apply: (carried) => ({ ...withTask(carried, task.id, record), retry: clearAttempt(carried.retry, task.id) }),
+    // The age goes with the record: a run killed later must not find this note wrong again.
+    apply: (carried) => withAge({ ...withTask(carried, task.id, record), retry: clearAttempt(carried.retry, task.id) }, task.id, todoAge(task)),
     counted: { converted: 1 },
     notes: {},
     rows: row === undefined ? [] : [row],

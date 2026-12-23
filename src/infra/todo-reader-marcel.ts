@@ -17,8 +17,8 @@ const EXPANDED = 'checklistItems,linkedResources';
 // while cutting the round trips a long list would otherwise cost.
 const PAGE_SIZE = '100';
 
-// One request, the way the mail folders are listed. A person has a handful of lists, not a page of
-// them, and a cursor nobody will ever be handed is a loop nothing would ever exercise.
+// A person has a handful of lists, so one page is the rule; a longer listing is followed to its end, since
+// a list on a later page would read as one that is gone.
 const LISTS_PAGE_SIZE = '200';
 
 const listsOf = (raw: unknown): ReadonlyArray<TodoList> =>
@@ -29,45 +29,37 @@ const listsOf = (raw: unknown): ReadonlyArray<TodoList> =>
     return id === undefined ? [] : [{ id, name: readString(entry, 'displayName') ?? id }];
   });
 
-type TaskPage = { readonly tasks: ReadonlyArray<TodoTask>; readonly next?: string };
+const tasksOf = (raw: unknown, zone: string | undefined): ReadonlyArray<TodoTask> =>
+  listOf(raw).flatMap((entry: unknown) => {
+    const task = parseTodoTask(entry, zone);
+    return task === undefined ? [] : [task];
+  });
 
 // `zone` is the one the run counts its days in, which a due day Graph gives in UTC is read in.
 export const createTodoReaderFromCall = (call: MarcelCall, zone?: string): TodoReader => {
-  const page = async (name: string, params: Record<string, string>): Promise<Result<TaskPage, TodoReaderError>> => {
-    const raw = await call(name, params);
-    if (!raw.ok) return raw;
-    const tasks = listOf(raw.value).flatMap((entry: unknown) => {
-      const task = parseTodoTask(entry, zone);
-      return task === undefined ? [] : [task];
-    });
-    const next = canonicalCursor(readString(raw.value, '@odata.nextLink'));
-    return ok(next === undefined ? { tasks } : { tasks, next });
+  // Read whole every run, and only once it is whole is it handed back: half a list looks exactly
+  // like a list whose other half was deleted, and the sweep would put those tasks aside.
+  // The `seen` set is the guard the mail sweep keeps for the same reason: a cursor that points at
+  // itself would otherwise page forever.
+  const whole = async <T>(first: string, asked: Record<string, string>, itemsOf: (raw: unknown) => ReadonlyArray<T>): Promise<Result<ReadonlyArray<T>, TodoReaderError>> => {
+    const found: T[] = [];
+    const seen = new Set<string>();
+    let params: Record<string, string> | undefined = asked;
+    let name = first;
+    while (params !== undefined) {
+      const raw = await call(name, params);
+      if (!raw.ok) return raw;
+      found.push(...itemsOf(raw.value));
+      const next = canonicalCursor(readString(raw.value, '@odata.nextLink'));
+      params = next === undefined || seen.has(next) ? undefined : { url: next };
+      if (next !== undefined) seen.add(next);
+      name = 'next-page';
+    }
+    return ok(found);
   };
 
   return {
-    taskLists: async () => {
-      const raw = await call('list-todo-task-lists', { top: LISTS_PAGE_SIZE });
-      return raw.ok ? ok(listsOf(raw.value)) : raw;
-    },
-    // Read whole every run, and only once it is whole is it handed back: half a list looks exactly
-    // like a list whose other half was deleted, and the sweep would put those tasks aside.
-    // The `seen` set is the guard the mail sweep keeps for the same reason: a cursor that points at
-    // itself would otherwise page forever.
-    tasks: async (listId) => {
-      const found: TodoTask[] = [];
-      const seen = new Set<string>();
-      let params: Record<string, string> | undefined = { todoTaskListId: listId, top: PAGE_SIZE, expand: EXPANDED };
-      let name = 'list-todo-tasks';
-      while (params !== undefined) {
-        const answered: Result<TaskPage, TodoReaderError> = await page(name, params);
-        if (!answered.ok) return answered;
-        found.push(...answered.value.tasks);
-        const next = answered.value.next;
-        params = next === undefined || seen.has(next) ? undefined : { url: next };
-        if (next !== undefined) seen.add(next);
-        name = 'next-page';
-      }
-      return ok(found);
-    },
+    taskLists: () => whole('list-todo-task-lists', { top: LISTS_PAGE_SIZE }, listsOf),
+    tasks: (listId) => whole('list-todo-tasks', { todoTaskListId: listId, top: PAGE_SIZE, expand: EXPANDED }, (raw) => tasksOf(raw, zone)),
   };
 };
