@@ -3,7 +3,7 @@ import { ok } from '../domain/result.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import { parseSyncedSource } from '../domain/sync-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { StepError } from './ports/step-error.ts';
 
@@ -52,3 +52,25 @@ export const createListSyncedSources =
     const found = await Promise.all(folders.value.map((folder) => sourcesUnder(deps, folder)));
     return ok(found.flat());
   };
+
+type Read = Result<unknown, FilesError>;
+
+const isAnswer = (read: Read): boolean => read.ok || read.error.kind === 'not-found';
+
+const isFolderReadable = async (files: Files, folder: string): Promise<boolean> => {
+  const state = await files.readText(`${folder}/${STATE_FILE_NAME}`);
+  if (state.ok || !isAnswer(state)) return state.ok;
+  const children = await files.listDirectoryNames(folder);
+  if (!children.ok) return isAnswer(children);
+  const states = await Promise.all(children.value.map((child) => files.readText(`${folder}/${child}/${STATE_FILE_NAME}`)));
+  return states.every(isAnswer);
+};
+
+// The list above leaves out what the disk refuses, so a knowledge base that cannot be read looks like an empty one. This
+// tells the two apart, for a caller that must not take a source that is there for one that is not.
+export const isStoreReadable = async ({ files, kbRoot }: Pick<ListSyncedSourcesDeps, 'files' | 'kbRoot'>): Promise<boolean> => {
+  const folders = await files.listDirectoryNames(kbRoot);
+  if (!folders.ok) return false;
+  const readable = await Promise.all(folders.value.map((folder) => isFolderReadable(files, `${kbRoot}/${folder}`)));
+  return readable.every(Boolean);
+};
