@@ -26,7 +26,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
   in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
-  failed, with exit code 3, until its messages come. If you used 0.3.0, you have nothing to do: the first run of
+  failed, with exit code 3, until its messages come. A long chat arrives too when Teams refuses some of the requests. If you used 0.3.0, you have nothing to do: the first run of
   this version reads the chats that 0.3.0 gave up.
 - **An item that failed three times is tried again one time a day.** Before, a document, a mail thread, a post, a
   notebook page or an event that Microsoft 365 did not give in three runs was missing until it changed at the source.
@@ -45,7 +45,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   0.3.0 lost in this way does not come back by itself: 0.3.0 did not write down which one it was. It comes back
   with its next message.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
-  left out.
+  left out. This works in each time zone, also west of UTC.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
   `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
   goes on.

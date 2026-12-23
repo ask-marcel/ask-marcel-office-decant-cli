@@ -1801,12 +1801,13 @@ day, or when the chat gets a new message.
 A chat whose messages Teams does not give is different: ask-marcel-office-sync never gives it up. Examples of the
 cause are too many requests, no answer, or a sign-in that is not valid. Each run asks for the chat again and
 names it as failed, and ends with exit code 3, until Teams gives the messages. No new message is
-necessary for this. When two runs in a row could not read a chat, the next runs send one request for it, without the usual
-wait, so that such a chat does not make each run slow.
+necessary for this. When two runs in a row could not read a chat, the next runs start with one request for it, without the usual
+wait, so that such a chat does not make each run slow. When Teams answers that request, the run reads the chat
+with the usual waits, so a long chat arrives too.
 
 Each run reads the list of your chats. It reads the messages only of a chat with a new last message,
 from the day before the last day that it filed. If Teams gives a message late, with a time on that day
-before, ask-marcel-office-sync reads the chat again from one day earlier and writes the note of the day with the message. Before ask-marcel-office-sync writes the note of a day again, it
+before (or, west of UTC, in the evening of the day before that one), ask-marcel-office-sync reads the chat again from one day earlier and writes the note of the day with the message. Before ask-marcel-office-sync writes the note of a day again, it
 moves the earlier version to `_archive/<day of the run>/`. A day whose messages are all deleted goes
 to `_archive/` too.
 
@@ -1821,8 +1822,7 @@ Limits:
   chat.
 - ask-marcel-office-sync does not file a message that Teams gives late, with a time more than one day before the last
   filed day of its chat, counted in UTC. An example is old chats that an administrator imports into
-  a chat that ask-marcel-office-sync follows already. In a time zone west of UTC, a late message can also be left out when
-  its local day is before that day.
+  a chat that ask-marcel-office-sync follows already.
 - A pasted picture is at most 800 pixels on its long side, because the library downloads the small
   view that Teams makes (see `docs/request-teams-chat-library.md`).
 - The `--since` day is counted in UTC for a chat, as for mail.
