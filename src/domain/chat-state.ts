@@ -8,7 +8,7 @@ import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
-import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import type { Attempt, Attempts } from './retry-ledger.ts';
 import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
@@ -199,15 +199,15 @@ const SKIP: Reach = { read: false };
 
 const from = (day: string | undefined): Reach => (day === undefined ? { read: true } : { read: true, from: day });
 
-// A chat out of tries on its last message, for a file or a picture, waits for a new one. One
-// whose messages could not be read is asked for on each run. A chat never filed is read from the
+// A chat out of tries on its last message, for a file or a picture, waits for a new one or for
+// the next day. One whose messages could not be read is asked for on each run. A chat never filed is read from the
 // kept day, unless it holds nothing or went quiet before that day. A chat filed under a later day than
 // the run now reaches is read again from the new day. Any other is read when its last message moved,
 // or when a run before left it unfinished, from the last day it filed.
-const reachOf = (state: ChatsState, chat: Chat, since: string | undefined): Reach => {
+const reachOf = (state: ChatsState, chat: Chat, since: string | undefined, today: string | undefined): Reach => {
   const record = state.chats[chat.id];
   const attempt = state.retry?.[chat.id];
-  if (isGivenUp(attempt, chat.lastMessageAt)) return SKIP;
+  if (isLeftAlone(attempt, chat.lastMessageAt, today)) return SKIP;
   if (record === undefined) return chat.lastMessageAt === '' || isBefore(chat.lastMessageAt, since) ? SKIP : from(since);
   if (widens(record.since, since)) return from(since);
   if (record.lastMessageAt === chat.lastMessageAt && attempt === undefined) return SKIP;
@@ -216,11 +216,11 @@ const reachOf = (state: ChatsState, chat: Chat, since: string | undefined): Reac
 
 // The chats this run reads, each with its folder. The folders are given here, one after the other and
 // before any chat is read, so two new chats of one name never take one folder between them.
-export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: string | undefined): ReadonlyArray<ChatRead> => {
+export const chatWork = (state: ChatsState, chats: ReadonlyArray<Chat>, since: string | undefined, today?: string): ReadonlyArray<ChatRead> => {
   const taken = Object.values(state.chats).map((record) => record.folder);
   const reads: ChatRead[] = [];
   for (const chat of chats.filter((one) => isFollowed(state, one))) {
-    const reach = reachOf(state, chat, since);
+    const reach = reachOf(state, chat, since, today);
     if (!reach.read) continue;
     const folder = state.chats[chat.id]?.folder ?? chatFolderName(chat, taken);
     taken.push(folder);

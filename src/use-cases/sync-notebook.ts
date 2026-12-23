@@ -27,8 +27,11 @@ import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
-import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, lastAsked, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
+import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
@@ -42,6 +45,8 @@ const KIND = 'notebook' as const;
 export const NOTEBOOK_STATE_FILE = '.sync-state.json';
 
 export type SyncNotebookDeps = {
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
   readonly reader: NotebookReader;
   readonly files: Files;
   readonly clock: Clock;
@@ -144,7 +149,12 @@ type Done = {
   readonly counted: Partial<RunSummary>;
   readonly notes: Partial<RunNotes>;
   readonly rows?: ReadonlyArray<Change>;
+  // Microsoft was busy or did not answer.
+  readonly busy?: boolean;
 };
+
+// A page not asked for in this run: it stays as it was.
+const NOT_ASKED: Done = { apply: (carried) => carried, counted: {}, notes: {} };
 
 // A note this run lets go goes under the archive; the place it went is what its row names.
 const moveAside = async (deps: SyncNotebookDeps, output: string, what: string): Promise<SetAside> => {
@@ -174,10 +184,10 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
   const id = entry.page.id;
   if (!written.ok) {
     deps.logger.warn('page.failed', { page: id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[id], entry.page.lastModified, reportName(entry), written.error.message);
+    const attempt = nextAttempt(state.retry?.[id], entry.page.lastModified, reportName(entry), written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
     const notes = isGivenUp(attempt, entry.page.lastModified) ? {} : { failed: [{ path: reportName(entry), reason: written.error.message }] };
-    return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
+    return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes, busy: isBusyKind(written.error.kind) };
   }
   const before = state.pages[id];
   const aside = before !== undefined && before.file !== file ? await moveAside(deps, before.file, 'supersede') : NOTHING_ASIDE;
@@ -190,6 +200,18 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
     archived: aside.moved[0]?.to,
   });
   return { apply: (carried) => ({ ...withPage(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {}, rows: rowsOf(row) };
+};
+
+// A page out of tries has its one try a day, which the run can leave for the next one.
+const writeOrLeave = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, state: NotebookState, planned: PlannedPage): Promise<Done> => {
+  const { page } = planned.entry;
+  const done = await tried(
+    deps.lastTries,
+    isGivenUp(state.retry?.[page.id], page.lastModified),
+    async () => writeOne(deps, input, roots, state, planned),
+    (one) => one.busy === true
+  );
+  return done ?? NOT_ASKED;
 };
 
 const archiveGone = async (deps: SyncNotebookDeps, input: SyncNotebookInput, gone: { readonly id: string; readonly record: PageRecord }): Promise<Done> => {
@@ -269,7 +291,7 @@ const writePages = async (
   let progressing = carried;
   for (let at = 0; at < planned.length; at += input.concurrency) {
     const window = planned.slice(at, at + input.concurrency);
-    const results = await Promise.all(window.map((entry) => writeOne(deps, input, roots, progressing.state, entry)));
+    const results = await Promise.all(window.map((entry) => writeOrLeave(deps, input, roots, progressing.state, entry)));
     for (const entry of window) deps.progress.step(entry.entry.page.title.length > 0 ? entry.entry.page.title : '(untitled page)');
     const saved = await save(deps, input, roots, fold(progressing, results));
     if (!saved.ok) return saved;
@@ -285,8 +307,9 @@ export const createSyncNotebook =
     const sections = await deps.reader.sections(input.notebook);
     if (!sections.ok) return failed('listSections', sections.error.kind, sections.error.message);
     const listing = await listPages(deps, input.notebook, sections.value);
-    const work = notebookWorklist({ ...state, version: NOTEBOOK_STATE_VERSION }, listing.pages, listing.unreadSections, input.since);
-    const planned = pagesToWrite(roots.root, state, listing.pages, work.write, deps.pathBudget);
+    const work = notebookWorklist({ ...state, version: NOTEBOOK_STATE_VERSION }, listing.pages, listing.unreadSections, input.since, dayOfRun(deps.clock.nowIso()));
+    const ordered = lastTriesLast(work.write, ({ page }) => lastAsked(state.retry?.[page.id], page.lastModified));
+    const planned = pagesToWrite(roots.root, state, listing.pages, ordered, deps.pathBudget);
     deps.logger.info('notebook.listed', { notebook: input.notebook.id, sections: sections.value.length, pages: listing.pages.length, changed: planned.length });
     if (input.dryRun) return ok({ id: input.notebook.id, kind: KIND, source: input.notebook.name, summary: { ...EMPTY, queued: planned.length }, notes: NO_NOTES });
     deps.progress.start(planned.length, input.notebook.name);

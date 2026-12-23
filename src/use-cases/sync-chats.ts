@@ -32,7 +32,10 @@ import type { ReportEntry } from '../domain/report.ts';
 import { NO_ACCESS_REASON, withGaveUp } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
+import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, lastAsked, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
+import { dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { widens } from '../domain/sync-window.ts';
@@ -53,7 +56,12 @@ import { writeReport } from './sync-site.ts';
 
 export const CHATS_STATE_FILE = '.sync-state.json';
 
-export type SyncChatsDeps = Omit<ChatDayDeps, 'reader' | 'progress'> & { readonly reader: ChatReader; readonly progress: Progress };
+export type SyncChatsDeps = Omit<ChatDayDeps, 'reader' | 'progress'> & {
+  readonly reader: ChatReader;
+  readonly progress: Progress;
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
+};
 
 // The chats are one source: every chat, or the ones named run after run, each read from the last day
 // it filed. Only messages written on or after `since` are filed; absent, every message is.
@@ -126,6 +134,8 @@ type ChatDone = {
   readonly skipped: ReadonlyArray<ReportEntry>;
   readonly archived: ReadonlyArray<ReportEntry>;
   readonly changes: ReadonlyArray<Change>;
+  // Microsoft was busy or did not answer.
+  readonly busy?: boolean;
 };
 
 const placeOf = (deps: SyncChatsDeps, input: SyncChatsInput, read: ChatRead): DayPlace => ({
@@ -158,7 +168,7 @@ const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: 
 const unreadChat = (deps: SyncChatsDeps, place: DayPlace, error: ChatReaderError): ChatDone => {
   if (refusedAccess(error)) return { ...NOTHING_DONE, skipped: [{ path: place.name, reason: NO_ACCESS_REASON, place: place.name }] };
   deps.logger.warn('chat.unread', { chat: place.chatId, cause: error.kind });
-  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `${CHAT_UNREAD}${error.message}` }] };
+  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `${CHAT_UNREAD}${error.message}` }], busy: isBusyKind(error.kind) };
 };
 
 // The messages of a chat by day, where the notes that the chat has already leave off.
@@ -213,7 +223,7 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     const change = dayWritten({ of, before: before?.days[day.day], after: filed.record, messages: day.messages, archived: filed.archived });
     if (change !== undefined) done.changes.push(change);
     record = withDay(record, day.day, filed.record);
-    done.written += 1;
+    if (filed.unchanged !== true) done.written += 1;
   }
   for (const [day, filed] of Object.entries(record.days).filter(([held]) => work.gone.includes(held))) {
     const gone = await archiveDay(deps, place, day, filed);
@@ -221,29 +231,39 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     done.changes.push(gone.change);
     record = withoutDay(record, day);
   }
-  return { record, ...done };
+  return { record, ...done, busy: done.failed.some((entry) => isBusy(entry.reason)) };
 };
+
+// A chat out of tries, for a file or a picture, has its one try a day, which the run can leave for the
+// next one.
+const readOrLeave = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone | undefined> =>
+  tried(
+    deps.lastTries,
+    isGivenUp(state.retry?.[read.chat.id], read.chat.lastMessageAt),
+    async () => readChat(deps, input, state, read),
+    (done) => done.busy === true
+  );
 
 type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ChatsState };
 
 // A chat with a file or a picture that did not arrive is tried again on the next run, three runs in all
-// on the same last message. Out of tries, it is named under its own heading, not as a failure to try
+// on the same last message, and once a day after that. Out of tries, it is named under its own heading, not as a failure to try
 // again. A chat whose messages could not be read is a failure in each run. One refused as no access
 // leaves the ledger as it is: what it still waits for comes when the access does.
-const withTries = (state: ChatsState, read: ChatRead, done: ChatDone): { readonly state: ChatsState; readonly failed: ReadonlyArray<ReportEntry> } => {
+const withTries = (deps: SyncChatsDeps, state: ChatsState, read: ChatRead, done: ChatDone): { readonly state: ChatsState; readonly failed: ReadonlyArray<ReportEntry> } => {
   const version = read.chat.lastMessageAt;
   const [first] = done.failed;
   if (first === undefined && done.record === undefined) return { state, failed: [] };
   if (first === undefined) return { state: { ...state, retry: clearAttempt(state.retry, read.chat.id) }, failed: [] };
   const known = state.retry?.[read.chat.id];
   const name = chatName(read.chat);
-  const attempt = done.record === undefined ? refusedRead(known, version, name, first.reason) : nextAttempt(known, version, name, first.reason);
+  const attempt = done.record === undefined ? refusedRead(known, version, name, first.reason) : nextAttempt(known, version, name, first.reason, dayOfRun(deps.clock.nowIso()));
   return { state: { ...state, retry: recordAttempt(state.retry, read.chat.id, attempt) }, failed: isGivenUp(attempt, version) ? [] : done.failed };
 };
 
-const fold = (carried: Progressing, read: ChatRead, done: ChatDone): Progressing => {
+const fold = (deps: SyncChatsDeps, carried: Progressing, read: ChatRead, done: ChatDone): Progressing => {
   const filed = done.record === undefined ? carried.state : withChat(carried.state, read.chat.id, done.record);
-  const tried = withTries(filed, read, done);
+  const tried = withTries(deps, filed, read, done);
   return {
     state: tried.state,
     summary: {
@@ -284,8 +304,12 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
   await inPool(
     reads,
     input.concurrency,
-    (read) => readChat(deps, input, state, read),
+    (read) => readOrLeave(deps, input, state, read),
     async (read, done) => {
+      if (done === undefined) {
+        deps.progress.step(chatName(read.chat));
+        return true;
+      }
       // The rows first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
       const recorded = await recordRows(input.recordChanges, done.changes);
@@ -293,7 +317,7 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
         saved = err(recorded.error);
         return false;
       }
-      progressing = fold(progressing, read, done);
+      progressing = fold(deps, progressing, read, done);
       const record = progressing.state.chats[read.chat.id];
       if (record !== undefined) await writePage(deps, `${chatsRoot(deps.kbRoot)}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record));
       saved = await save(deps, progressing.state);
@@ -330,7 +354,8 @@ export const createSyncChats =
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
     const state = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
-    const reads = chatWork(state, chats.value, input.since);
+    const work = chatWork(state, chats.value, input.since, dayOfRun(deps.clock.nowIso()));
+    const reads = lastTriesLast(work, ({ chat }) => lastAsked(state.retry?.[chat.id], chat.lastMessageAt));
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
     const { progressing, saved } = await readChats(deps, input, state, reads);
     if (!saved.ok) return saved;
