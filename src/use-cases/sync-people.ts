@@ -32,6 +32,7 @@ import { writeReport } from './sync-site.ts';
 import { UNREAD, clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
@@ -194,7 +195,7 @@ const writeOne = async (deps: SyncPeopleDeps, state: PeopleState, planned: Plann
   const id = colleague.person.id;
   if (!written.ok) {
     deps.logger.warn('person.failed', { person: id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[id], colleague.fingerprint, colleague.person.name, written.error.message);
+    const attempt = nextAttempt(state.retry?.[id], colleague.fingerprint, colleague.person.name, written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
     const notes = isGivenUp(attempt, colleague.fingerprint) ? {} : { failed: [{ path: colleague.person.name, reason: written.error.message }] };
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
@@ -322,7 +323,8 @@ export const createSyncPeople =
     const work = peopleWorklist(
       state,
       directory,
-      read.unread.map((entry) => entry.id)
+      read.unread.map((entry) => entry.id),
+      dayOfRun(deps.clock.nowIso())
     );
     if (input.dryRun) return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
     const planned = planPersonFiles(peopleRoot(deps.kbRoot), work.write, state, deps.pathBudget);

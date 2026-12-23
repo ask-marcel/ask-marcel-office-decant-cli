@@ -7,7 +7,7 @@ import { datedRoot } from './output-paths.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import type { TodoTask } from './todo-task.ts';
-import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Attempts } from './retry-ledger.ts';
@@ -117,9 +117,9 @@ const completedElsewhen = (state: TodoState, task: TodoTask): boolean => {
   return kept !== undefined && kept !== task.completed;
 };
 
-export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArray<TodoTask>, budget?: number): TodoWork => {
+export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArray<TodoTask>, budget?: number, today?: string): TodoWork => {
   const listed = new Set(tasks.map((task) => task.id));
-  const tried = tasks.filter((task) => !isGivenUp(state.retry?.[task.id], task.lastModified)).toSorted(oldestFirst);
+  const tried = tasks.filter((task) => !isLeftAlone(state.retry?.[task.id], task.lastModified, today)).toSorted(oldestFirst);
   return {
     write: planTaskFiles(root, tried, state, budget).filter(({ task, file }) => {
       const record = state.tasks[task.id];

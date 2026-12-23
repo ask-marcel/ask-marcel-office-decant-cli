@@ -18,7 +18,8 @@ import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
-import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
@@ -147,7 +148,7 @@ const writeOne = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots
   const id = read.list.id;
   if (!written.ok) {
     deps.logger.warn('list.failed', { list: id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[id], read.table.fingerprint, read.list.name, written.error.message);
+    const attempt = nextAttempt(state.retry?.[id], read.table.fingerprint, read.list.name, written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
     const notes = isGivenUp(attempt, read.table.fingerprint) ? {} : { failed: [{ path: read.list.name, reason: written.error.message }] };
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
@@ -237,8 +238,8 @@ const changed = (state: ListsState, read: TableRead): boolean => {
   return record?.fingerprint !== read.table.fingerprint || record.name !== read.list.name;
 };
 
-const owed = (state: ListsState, reads: ReadonlyArray<Read>): ReadonlyArray<TableRead> =>
-  reads.filter(hasTable).filter((read) => changed(state, read) && !isGivenUp(state.retry?.[read.list.id], read.table.fingerprint));
+const owed = (state: ListsState, reads: ReadonlyArray<Read>, today: string): ReadonlyArray<TableRead> =>
+  reads.filter(hasTable).filter((read) => changed(state, read) && !isLeftAlone(state.retry?.[read.list.id], read.table.fingerprint, today));
 
 // Every table a list other than this one holds, rewritten in this run or not. A rewritten list still
 // holds its old table until its own write lands and puts it aside; handed to a namesake, that file
@@ -296,7 +297,7 @@ export const createSyncLists =
     deps.logger.info('lists.listed', { site: input.site.id, lists: lists.length, passedOver: listed.value.length - lists.length });
     const reads: Read[] = [];
     for (const list of lists) reads.push(await readOne(deps, input.site.id, list));
-    const work = owed(state, reads);
+    const work = owed(state, reads, dayOfRun(deps.clock.nowIso()));
     if (input.dryRun) return ok(runOf(input.site, { ...EMPTY, queued: work.length }, NO_NOTES));
     // Every list is read whole on every run, so one that could not be read is asked for again each
     // time: named as a failure for three runs, then given up on.
