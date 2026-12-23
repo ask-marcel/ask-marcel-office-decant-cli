@@ -18,10 +18,10 @@ import type { Change } from '../domain/change-row.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 import type { ThreadSource } from '../domain/mail-changes.ts';
-import { abandonedThreads, filesOf, olderForm, storesWithout } from '../domain/mail-state.ts';
+import { abandonedNow, failedThread, filesOf, isOwed, olderForm, outOfTries, owedFile, storesWithout, threadsLeft } from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
-import { MAX_CONVERSION_ATTEMPTS } from '../domain/retry-policy.ts';
+import { dayOfRun, lastTriesLast } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { sourceLabel } from '../domain/sync-state.ts';
@@ -32,12 +32,15 @@ import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import { inOrder, inPool } from './in-pool.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
+import { busyThread } from './render-thread.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
 import type { FoldersOnDisk } from './thread-folders.ts';
@@ -52,6 +55,8 @@ const KIND = 'group' as const;
 export const GROUP_STATE_FILE = '.sync-state.json';
 
 export type SyncGroupDeps = {
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
   readonly reader: GroupReader;
   readonly files: Files;
   // Built per group rather than once, because the renderer is given the folder it writes into when
@@ -114,18 +119,21 @@ const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary)
 // no reading of the dates would: every thread in reach that was neither filed nor given up on.
 //
 // A thread whose note an older ask-marcel-office-sync wrote comes back too, one time.
-const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, since: string | undefined): ReadonlyArray<GroupThread> => {
+const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, since: string | undefined, today: string): ReadonlyArray<GroupThread> => {
   const watermark = watermarkOf(state);
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
-  return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread)))].reverse();
+  const fresh = [
+    ...threads.filter((thread) => stillOwed(state.retry[thread.id], today) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread))),
+  ].reverse();
+  return lastTriesLast(fresh, (thread) => state.retry[thread.id]?.asked);
 };
 
 // A note an older ask-marcel-office-sync wrote is written again one time, whatever its date, as the mailbox does. A
 // thread out of tries stays given up.
 const olderNote = (state: GroupState, threadId: string): boolean => {
   const record = state.threads[threadId];
-  return record !== undefined && olderForm(record) && (state.retry[threadId]?.attempts ?? 0) < MAX_CONVERSION_ATTEMPTS;
+  return record !== undefined && olderForm(record) && !outOfTries(state.retry[threadId]);
 };
 
 // A thread that a prune deleted, with no post since: the whole listing comes at each run, and with no
@@ -134,7 +142,7 @@ const prunedBefore = (state: GroupState, thread: GroupThread): boolean => state.
 
 const unfiled = (state: GroupState, threadId: string): boolean => state.threads[threadId] === undefined && state.retry[threadId] === undefined;
 
-const stillOwed = (record: RetryRecord | undefined): boolean => record !== undefined && record.attempts < MAX_CONVERSION_ATTEMPTS;
+const stillOwed = (record: RetryRecord | undefined, today: string): boolean => record !== undefined && isOwed(record, today);
 
 // The renderer hands back the stored records it used or added, so folding a rendered thread in is the
 // record, and those records merged by key over the stores the state holds.
@@ -153,7 +161,11 @@ type Rendered = {
   readonly counted: Partial<RunSummary>;
   readonly notes: Partial<RunNotes>;
   readonly changes?: ReadonlyArray<Change>;
+  // Not asked for in this run: nothing changed, so nothing is saved for it.
+  readonly left?: true;
 };
+
+const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
 
 // Where the group's own folder is, the thread folders already on disk under it, and the renderer that
 // writes into it: one for the run, since it holds the pictures the run converts, so threads written
@@ -169,32 +181,33 @@ type GroupPlace = {
 
 const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: GroupState, place: GroupPlace, thread: GroupThread): Promise<Rendered> => {
   const threadId = threadIdOf(thread.id);
-  const rendered = await place.render({
-    threadId,
-    label: thread.topic,
-    conversationIds: [threadRef(input.group.id, thread.id)],
-    root: thread.id,
-    folder: folderFor(state.threads[thread.id], place.onDisk, threadId),
-    ...writtenBefore(state.threads[thread.id]),
-    maxBytes: input.maxBytes,
-    linked: state.linked,
-    attachments: state.attachments,
-  });
+  const render = async (): ReturnType<RenderThread> =>
+    place.render({
+      threadId,
+      label: thread.topic,
+      conversationIds: [threadRef(input.group.id, thread.id)],
+      root: thread.id,
+      folder: folderFor(state.threads[thread.id], place.onDisk, threadId),
+      ...writtenBefore(state.threads[thread.id]),
+      maxBytes: input.maxBytes,
+      linked: state.linked,
+      attachments: state.attachments,
+    });
+  const rendered = await tried(deps.lastTries, outOfTries(state.retry[thread.id]), render, busyThread);
+  if (rendered === undefined) return NOT_ASKED;
   if (!rendered.ok) {
     deps.logger.warn('group-thread.failed', { thread: thread.id, cause: rendered.error.kind });
-    const attempts = attemptsFor(state, thread.id);
+    const record = failedThread(state.retry[thread.id], rendered.error.message, dayOfRun(deps.clock.nowIso()));
     // The ledger's own list names a thread that has run out of tries, so reporting it here as well
     // would print it twice under headings promising opposite things.
-    const notes = attempts >= MAX_CONVERSION_ATTEMPTS ? {} : { failed: [{ path: `thread ${thread.topic}`, reason: rendered.error.message }] };
-    return { apply: (carried) => withGroupRetry(carried, thread.id, { attempts, reason: rendered.error.message }), counted: { failed: 1 }, notes };
+    const notes = outOfTries(record) ? {} : { failed: [{ path: `thread ${thread.topic}`, reason: rendered.error.message }] };
+    return { apply: (carried) => withGroupRetry(carried, thread.id, record), counted: { failed: 1 }, notes };
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, place, thread.id, NO_MESSAGE_LEFT);
   // What the write before held and this one did not write again, put aside as the mailbox does.
-  const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) => owing(state, thread.id, written));
+  const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) => owing(deps, state, thread.id, written));
   return { ...done, changes: threadChanges(place.source, threadId, state.threads[thread.id], rendered.value.thread.record, place.own) };
 };
-
-const attemptsFor = (state: GroupState, threadId: string): number => (state.retry[threadId]?.attempts ?? 0) + 1;
 
 // A thread written before and holding no post now, or gone from the group, goes under the archive
 // whole and leaves the state. One never written left nothing to put aside.
@@ -202,7 +215,7 @@ const emptied = async (deps: SyncGroupDeps, state: GroupState, place: GroupPlace
   const known = state.threads[threadId];
   if (known === undefined) return { apply: (carried) => withoutGroupRetry(carried, threadId), counted: { skipped: 1 }, notes: {} };
   const aside = await threadAside(deps, place.root, threadIdOf(threadId), known, reason);
-  if (!aside.moved) return stuckAside(state, threadId, known.file, aside.reason);
+  if (!aside.moved) return stuckAside(deps, state, threadId, known.file, aside.reason);
   const apply = (carried: GroupState): GroupState => {
     const gone = withoutGroupThread(carried, threadId);
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
@@ -213,26 +226,27 @@ const emptied = async (deps: SyncGroupDeps, state: GroupState, place: GroupPlace
 
 // A thread whose note would not move keeps its record and is tried again on the next run, three times
 // in all, the way a thread that could not be written is.
-const stuckAside = (state: GroupState, threadId: string, file: string, reason: string): Rendered => {
-  const attempts = attemptsFor(state, threadId);
-  const notes = attempts >= MAX_CONVERSION_ATTEMPTS ? {} : { failed: [{ path: file, reason }] };
-  return { apply: (carried) => withGroupRetry(carried, threadId, { attempts, reason }), counted: { failed: 1 }, notes };
+const stuckAside = (deps: SyncGroupDeps, state: GroupState, threadId: string, file: string, reason: string): Rendered => {
+  const record = failedThread(state.retry[threadId], reason, dayOfRun(deps.clock.nowIso()));
+  const notes = outOfTries(record) ? {} : { failed: [{ path: file, reason }] };
+  return { apply: (carried) => withGroupRetry(carried, threadId, record), counted: { failed: 1 }, notes };
 };
 
 // The thread landed; one of the files it carried did not. The whole thread is written again next run
 // to fetch that one file, exactly as the mailbox does, because nothing narrower can be asked for.
 // At the cap the record goes and the files are named once as files: the thread is on disk with a
 // card in its own folder saying what happened, which is not true of a thread that never rendered.
-const owing = (state: GroupState, threadId: string, done: RenderedThread): Rendered => {
+const owing = (deps: SyncGroupDeps, state: GroupState, threadId: string, done: RenderedThread): Rendered => {
   const counted = { converted: 1, skipped: done.filesSkipped.length, failed: done.filesFailed.length };
-  const attempts = attemptsFor(state, threadId);
-  const owed = attempts < MAX_CONVERSION_ATTEMPTS ? done.filesFailed[0] : undefined;
+  // The file this thread is still worth coming back for, or nothing: either it carried none, or it has
+  // run out of tries on files that no later try can bring.
+  const owed = owedFile(state.retry[threadId], done.filesFailed, dayOfRun(deps.clock.nowIso()));
   const apply = (carried: GroupState): GroupState => {
     const recorded = recordThread(carried, threadId, done);
     if (owed === undefined) return withoutGroupRetry(recorded, threadId);
-    return withGroupRetry(recorded, threadId, { attempts, reason: `${owed.path}: ${owed.reason}` });
+    return withGroupRetry(recorded, threadId, owed);
   };
-  const failed = owed === undefined ? { givenUp: done.filesFailed } : { failed: done.filesFailed };
+  const failed = owed === undefined || outOfTries(owed) ? { givenUp: done.filesFailed } : { failed: done.filesFailed };
   return { apply, counted, notes: { skipped: done.filesSkipped, ...failed } };
 };
 
@@ -278,12 +292,8 @@ const named = (entries: ReadonlyArray<{ readonly threadId: string; readonly reas
 // files stopped owing in this run, and a thread joins the list in the run that gave up on it: those
 // two are what the group's own report names.
 const abandonedNotes = (notes: RunNotes, before: GroupState, after: GroupState, listing: ReadonlyArray<GroupThread>): RunNotes => {
-  const already = new Set(abandonedThreads(before.retry).map((entry) => entry.threadId));
-  const abandoned = abandonedThreads(after.retry);
-  const gaveUp = named(
-    abandoned.filter((entry) => !already.has(entry.threadId)),
-    listing
-  );
+  const abandoned = threadsLeft(after.retry, notes.givenUp);
+  const gaveUp = named(abandonedNow(before.retry, after.retry, notes.givenUp), listing);
   return withGaveUp({ ...notes, givenUp: [...notes.givenUp, ...named(abandoned, listing)] }, [...notes.givenUp, ...gaveUp]);
 };
 
@@ -307,7 +317,7 @@ const placeOf = async (deps: SyncGroupDeps, input: SyncGroupInput, root: string)
 });
 
 // A thread whose note would not move aside, out of tries.
-const stuckFor = (record: RetryRecord | undefined): boolean => record !== undefined && record.attempts >= MAX_CONVERSION_ATTEMPTS && record.reason.startsWith(NOT_MOVED);
+const stuckFor = (record: RetryRecord | undefined, today: string): boolean => record !== undefined && !isOwed(record, today) && record.reason.startsWith(NOT_MOVED);
 
 // The threads on record that the group no longer lists, each put aside whole. An empty listing while
 // threads are on record moves nothing: it is most often a fault, and taken at its word it would move
@@ -324,7 +334,7 @@ const unlisted = async (
   const gone = unlistedThreads(
     state,
     listing.map((thread) => thread.id)
-  ).filter((threadId) => !stuckFor(state.retry[threadId]));
+  ).filter((threadId) => !stuckFor(state.retry[threadId], dayOfRun(deps.clock.nowIso())));
   if (gone.length > 0 && listing.length === 0) {
     deps.logger.warn('group.listing-empty', { group: input.group.id, threads: gone.length });
     return [];
@@ -379,7 +389,7 @@ const render = async (
         return false;
       }
       const advanced = done.apply(current);
-      const saved = await save(deps, `${root}/${GROUP_STATE_FILE}`, advanced);
+      const saved = done.left === true ? ok(undefined) : await save(deps, `${root}/${GROUP_STATE_FILE}`, advanced);
       if (!saved.ok) {
         unsaved = saved;
         return false;
@@ -416,7 +426,7 @@ export const createSyncGroup =
     const state = withinReach(await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group), input.since);
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return failed('listThreads', listed.error.kind, listed.error.message);
-    const fresh = freshThreads(listed.value, state, input.since);
+    const fresh = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()));
     if (input.dryRun) return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
     return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value);
   };

@@ -14,7 +14,7 @@ import { WELL_KNOWN_FOLDERS, unknownFolders, withWellKnown } from '../domain/wel
 import {
   MAILBOX_ID,
   MAILBOX_NAME,
-  abandonedThreads,
+  abandonedNow,
   emptyMailboxState,
   filesOf,
   folderNames,
@@ -35,6 +35,10 @@ import {
   withFolderCursor,
   withLinked,
   withPending,
+  failedThread,
+  outOfTries,
+  owedFile,
+  threadsLeft,
   withRetry,
   withOwnAddresses,
   withThread,
@@ -59,12 +63,15 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
 import { expiredCursor } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
+import { busyThread } from './render-thread.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
 import type { FoldersOnDisk } from './thread-folders.ts';
 import type { WriteDown } from './put-aside.ts';
 import { NO_MESSAGE_LEFT, threadAside, writtenAgain } from './thread-aside.ts';
-import { MAX_CONVERSION_ATTEMPTS } from '../domain/retry-policy.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -79,6 +86,8 @@ const KIND = 'mailbox' as const;
 export const MAIL_STATE_FILE = '.sync-state.json';
 
 export type SyncMailboxDeps = {
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
   readonly reader: MailReader;
   readonly files: Files;
   readonly renderThread: RenderThread;
@@ -488,15 +497,15 @@ const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state
   const dirty = dirtyOf(state, found.messages, input.since);
   deps.logger.info('mail.enumerated', { messages: found.messages.length, conversations: conversationsOf(found.messages, input.since).length, queued: dirty.length });
   const resolved = await resolveThreads(deps, state, dirty);
-  const outOfTries = (threadId: string): boolean => (resolved.retry[threadId]?.attempts ?? 0) >= MAX_CONVERSION_ATTEMPTS;
-  const extra = [...found.extra, ...found.removed].filter((threadId) => !outOfTries(threadId));
+  const triedOut = (threadId: string): boolean => outOfTries(resolved.retry[threadId]);
+  const extra = [...found.extra, ...found.removed].filter((threadId) => !triedOut(threadId));
   const swept = [...new Set([...threadsToRender(resolved, dirty), ...extra])];
   // A thread out of tries that held a removed message is written once more, keeping its count: the
   // write may find nothing left, which puts it aside, and a write that fails again leaves it given up.
-  const onceMore = found.removed.filter((threadId) => outOfTries(threadId) && !swept.includes(threadId));
+  const onceMore = found.removed.filter((threadId) => triedOut(threadId) && !swept.includes(threadId));
   const fresh = [...swept, ...onceMore];
   const titles = { ...recordedTitles(resolved, [...extra, ...onceMore]), ...titlesOf(resolved, dirty) };
-  const queued = withTitles(withPending(cleared(resolved, swept), [...fresh, ...retriedThreads(resolved.retry, fresh)]), titles);
+  const queued = withTitles(withPending(cleared(resolved, swept), [...fresh, ...retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso()))]), titles);
   const saved = await save(deps.files, statePath, queued, input.dryRun);
   return saved.ok ? ok(queued) : saved;
 };
@@ -563,7 +572,11 @@ type Rendered = {
   readonly notes: Partial<RunNotes>;
   // The rows of the change file for this thread, absent when the write changed none of its mails.
   readonly changes?: ReadonlyArray<Change>;
+  // Not asked for in this run: nothing changed, so nothing is saved for it.
+  readonly left?: true;
 };
+
+const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
 
 // The render (with its IO) happens now; what it adds to the mailbox state comes back as a function
 // so a whole window's results fold onto the state in order, after the parallel renders.
@@ -574,32 +587,37 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   // queue outlives a run, so a state file carrying a queue but not the map behind it lands here.
   // Skipping leaves it for the next sweep, where the conversation is resolved again.
   if (first === undefined) return { apply: (carried) => withoutRetry(carried, threadId), counted: { skipped: 1 }, notes: {} };
-  const rendered = await deps.renderThread({
-    threadId,
-    label: shown,
-    conversationIds: held.map((conversation) => conversation.id),
-    root: first.root,
-    // Empty until a thread has been filed somewhere, and reused verbatim from then on, so a change
-    // to the naming rules never moves a folder that is already written and already linked to.
-    folder: folderFor(state.threads[threadId], onDisk, threadId),
-    ...writtenBefore(state.threads[threadId]),
-    maxBytes: input.maxBytes,
-    linked: state.linked,
-    attachments: state.attachments,
-    folders: folderNames(state),
-  });
+  const render = async (): ReturnType<RenderThread> =>
+    deps.renderThread({
+      threadId,
+      label: shown,
+      conversationIds: held.map((conversation) => conversation.id),
+      root: first.root,
+      // Empty until a thread has been filed somewhere, and reused verbatim from then on, so a change
+      // to the naming rules never moves a folder that is already written and already linked to.
+      folder: folderFor(state.threads[threadId], onDisk, threadId),
+      ...writtenBefore(state.threads[threadId]),
+      maxBytes: input.maxBytes,
+      linked: state.linked,
+      attachments: state.attachments,
+      folders: folderNames(state),
+    });
+  const rendered = await tried(deps.lastTries, outOfTries(state.retry[threadId]), render, busyThread);
+  if (rendered === undefined) return NOT_ASKED;
   if (!rendered.ok) {
     deps.logger.warn('thread.failed', { cause: rendered.error.kind });
-    const attempts = (state.retry[threadId]?.attempts ?? 0) + 1;
+    const record = failedThread(state.retry[threadId], rendered.error.message, dayOfRun(deps.clock.nowIso()));
     // The ledger's own list names a thread that has run out of tries, so reporting it here as well
     // would print it twice under headings promising opposite things.
-    const notes = attempts >= MAX_CONVERSION_ATTEMPTS ? {} : { failed: [{ path: reportedAs(state.titles, threadId), reason: rendered.error.message }] };
-    return { apply: (carried) => withRetry(carried, threadId, { attempts, reason: rendered.error.message }), counted: { failed: 1 }, notes };
+    const notes = outOfTries(record) ? {} : { failed: [{ path: reportedAs(state.titles, threadId), reason: rendered.error.message }] };
+    return { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, threadId);
   // What the write before held and this one did not write again: a file of a message gone, or a name
   // an older version gave. The thread no longer holds it, and the kb keeps it under the archive.
-  const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) => owing(state, threadId, thread));
+  const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) =>
+    owing(deps, state, threadId, thread)
+  );
   return { ...done, changes: threadChanges(MAILBOX_SOURCE, threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses) };
 };
 
@@ -609,7 +627,7 @@ const emptied = async (deps: SyncMailboxDeps, state: MailboxState, threadId: str
   const known = state.threads[threadId];
   if (known === undefined) return { apply: (carried) => withoutRetry(carried, threadId), counted: { skipped: 1 }, notes: {} };
   const aside = await threadAside(deps, mailboxRoot(deps.kbRoot), threadId, known, NO_MESSAGE_LEFT);
-  if (!aside.moved) return stuckAside(state, threadId, known.file, aside.reason);
+  if (!aside.moved) return stuckAside(deps, state, threadId, known.file, aside.reason);
   const apply = (carried: MailboxState): MailboxState => {
     const gone = withoutThread(carried, threadId);
     return { ...gone, ...storesWithout(gone, filesOf(known)) };
@@ -620,10 +638,10 @@ const emptied = async (deps: SyncMailboxDeps, state: MailboxState, threadId: str
 
 // A thread whose note would not move keeps its record and is tried again on the next run, three times
 // in all, the way a thread that could not be written is.
-const stuckAside = (state: MailboxState, threadId: string, file: string, reason: string): Rendered => {
-  const attempts = (state.retry[threadId]?.attempts ?? 0) + 1;
-  const notes = attempts >= MAX_CONVERSION_ATTEMPTS ? {} : { failed: [{ path: file, reason }] };
-  return { apply: (carried) => withRetry(carried, threadId, { attempts, reason }), counted: { failed: 1 }, notes };
+const stuckAside = (deps: SyncMailboxDeps, state: MailboxState, threadId: string, file: string, reason: string): Rendered => {
+  const record = failedThread(state.retry[threadId], reason, dayOfRun(deps.clock.nowIso()));
+  const notes = outOfTries(record) ? {} : { failed: [{ path: file, reason }] };
+  return { apply: (carried) => withRetry(carried, threadId, record), counted: { failed: 1 }, notes };
 };
 
 // The thread landed; one of the files it carried did not. Nothing narrower than the thread can bring
@@ -633,27 +651,26 @@ const stuckAside = (state: MailboxState, threadId: string, file: string, reason:
 // on the same paths, and the document itself has to be rewritten anyway to carry the recovered file's
 // card.
 //
-// At the cap the record goes rather than staying, which is the opposite of what a thread that never
+// At the cap the record goes rather than staying, unless a file of it can still arrive, which is the opposite of what a thread that never
 // rendered at all does. A thread that never rendered leaves nothing in `kb/`, so the report is the
 // only place it exists; this one leaves an attachment card in its own folder carrying the reason,
 // which no later run can take away. So the files are named once, as files, and the ledger lets go.
 const owing = (
+  deps: SyncMailboxDeps,
   state: MailboxState,
   threadId: string,
   thread: RenderedThread
 ): { readonly apply: (state: MailboxState) => MailboxState; readonly counted: Partial<RunSummary>; readonly notes: Partial<RunNotes> } => {
   const counted = { converted: 1, skipped: thread.filesSkipped.length, failed: thread.filesFailed.length };
-  const attempts = (state.retry[threadId]?.attempts ?? 0) + 1;
-  // The file this thread is still worth coming back for, or nothing: either it carried none, or it
-  // has run out of tries. Held as the entry rather than a flag so the ledger's own line can name what
-  // the thread is waiting on, which is the only thing a state file opened by hand has to go on.
-  const owed = attempts < MAX_CONVERSION_ATTEMPTS ? thread.filesFailed[0] : undefined;
+  // The file this thread is still worth coming back for, or nothing: either it carried none, or it has
+  // run out of tries on files that no later try can bring.
+  const owed = owedFile(state.retry[threadId], thread.filesFailed, dayOfRun(deps.clock.nowIso()));
   const apply = (carried: MailboxState): MailboxState => {
     const recorded = recordThread(carried, threadId, thread);
     if (owed === undefined) return withoutRetry(recorded, threadId);
-    return withRetry(recorded, threadId, { attempts, reason: `${owed.path}: ${owed.reason}` });
+    return withRetry(recorded, threadId, owed);
   };
-  const failed = owed === undefined ? { givenUp: thread.filesFailed } : { failed: thread.filesFailed };
+  const failed = owed === undefined || outOfTries(owed) ? { givenUp: thread.filesFailed } : { failed: thread.filesFailed };
   return { apply, counted, notes: { skipped: thread.filesSkipped, ...failed } };
 };
 
@@ -709,9 +726,8 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Rendered>): RunNotes =>
 // are what the mailbox's own report names.
 const abandonedNotes = (notes: RunNotes, before: MailboxState, finished: MailboxState): RunNotes => {
   const named = (entry: { readonly threadId: string; readonly reason: string }): ReportEntry => ({ path: reportedAs(finished.titles, entry.threadId), reason: entry.reason });
-  const already = new Set(abandonedThreads(before.retry).map((entry) => entry.threadId));
-  const abandoned = abandonedThreads(finished.retry);
-  const gaveUp = abandoned.filter((entry) => !already.has(entry.threadId)).map(named);
+  const abandoned = threadsLeft(finished.retry, notes.givenUp);
+  const gaveUp = abandonedNow(before.retry, finished.retry, notes.givenUp).map(named);
   return withGaveUp({ ...notes, givenUp: [...notes.givenUp, ...abandoned.map(named)] }, [...notes.givenUp, ...gaveUp]);
 };
 
@@ -753,7 +769,7 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
         return false;
       }
       const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
-      const saved = await save(deps.files, statePath, advanced, input.dryRun);
+      const saved = done.left === true ? ok(undefined) : await save(deps.files, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;
         return false;
