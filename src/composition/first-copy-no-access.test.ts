@@ -8,7 +8,7 @@ const SOURCES: ReadonlyArray<readonly [string, string, Partial<RunSyncInput>]> =
   ['People', 'teams', { people: true }],
   ['Chats', 'chats', { chats: true }],
   ['Tasks', 'tasks of list-1', { every: ['todo'] }],
-  ['Notes', 'sections', { every: ['notebook'] }],
+  ['Notes', 'sections of notebook-1', { every: ['notebook'] }],
   ['Projects (lists)', 'lists', { listsSite: SITE.webUrl }],
 ];
 

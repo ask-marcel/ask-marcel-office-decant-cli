@@ -36,7 +36,7 @@ export const DENIED: DriveReaderError = { kind: 'permanent', status: 403, messag
 export const SIGNED_OUT: DriveReaderError = { kind: 'auth', message: 'sign in again' };
 
 export const SITE = { id: 'site-1', name: 'Projects', webUrl: 'https://tenant.example/sites/projects' };
-const OTHER = { id: 'site-2', name: 'Archive', webUrl: 'https://tenant.example/sites/archive' };
+export const OTHER = { id: 'site-2', name: 'Archive', webUrl: 'https://tenant.example/sites/archive' };
 export const DOCS = { id: 'drive-1', name: 'Documents' };
 export const PLANS = { id: 'drive-2', name: 'Drawings' };
 export const SALES = { id: 'team-1', name: 'Sales' };
@@ -47,6 +47,7 @@ const SOUTH = { id: 'group-2', name: 'South', mail: 'south@example.com' };
 const OFFSITE: Plan = { id: 'plan-1', title: 'Offsite', groupId: NORTH.id };
 const BUDGET: Plan = { id: 'plan-2', title: 'Budget', groupId: SOUTH.id };
 const NOTES = { id: 'notebook-1', name: 'Notes', webUrl: 'https://tenant.example/notes', site: SITE };
+const DIARY = { id: 'notebook-2', name: 'Diary', webUrl: 'https://tenant.example/diary', site: OTHER };
 const TASKS = { id: 'list-1', name: 'Tasks' };
 
 const SHARED_PART = refusedSource('/me/drive/sharedWithMe') ?? { id: '', name: '' };
@@ -165,7 +166,18 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
     people: createPeopleReaderFake(),
     calendar: { ...createCalendarReaderFake(), eventsDelta: async () => answer('calendar', { changes: [], deltaLink: 'calendar-1' }) },
     chat: { ...createChatReaderFake(), listChats: async () => answer('chats', []) },
-    notebook: { ...createNotebookReaderFake({ notebooks: [NOTES] }), sections: async () => answer('sections', []) },
+    notebook: {
+      ...createNotebookReaderFake(),
+      listNotebooks: async (sites, refusedOne) => {
+        const found = [NOTES, DIARY].filter(({ site }) => {
+          const theirs = answer(`notebooks of ${site.id}`, site);
+          if (!theirs.ok) refusedOne?.(site, theirs.error);
+          return theirs.ok && sites.some(({ id }) => id === site.id);
+        });
+        return ok(found);
+      },
+      sections: async (notebook) => answer(`sections of ${notebook.id}`, []),
+    },
     list: { ...createListReaderFake(), lists: async () => answer('lists', []) },
     plan: {
       ...plan,
