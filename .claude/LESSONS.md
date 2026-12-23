@@ -533,3 +533,11 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   cursor stays, or the state keeps what to ask for again, and the run names it as failed.
 - [gotcha] A call of the chat history walks up to twenty pages, so one call with no retry can fail each time for a
   long chat while Teams refuses only a few requests. Ask for one page first, then read with the retries.
+- [gotcha] Graph can answer 200 with 0 bytes for a file, a notebook page or a chat picture that is not empty.
+  `withWholeAnswers` (`src/infra/whole-answers.ts`) wraps the graph of every command, so all readers get
+  a network error for it. Only a file of a drive can really be empty, and its size of now says so. An empty notebook
+  page still comes as HTML.
+- [gotcha] Fewer bytes than the listed size is no proof of a cut download: SharePoint can list another size for an
+  Office file than it sends, and the library counts the bytes of a text without its byte order mark. Bun's `fetch`
+  itself throws when the connection ends before the `Content-Length` or the last chunk. Only an answer with neither can be
+  cut without a word, so a short file is read a second time, and the same length two times stands.

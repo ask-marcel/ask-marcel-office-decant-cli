@@ -8,6 +8,7 @@ import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
+import { withWholeAnswers } from './whole-answers.ts';
 import { isWithoutWaits } from './without-waits.ts';
 
 // The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
@@ -161,7 +162,7 @@ export type MarcelCall = (name: string, params: Record<string, string>, local?: 
 // run over a single unreadable file, so it is turned into an error for that one call instead.
 const attempt = async (command: MarcelCommand, api: MarcelApi, params: Record<string, string>, local: boolean): Promise<Result<unknown, DriveReaderError>> => {
   try {
-    const raw = local && command.executeLocal ? await command.executeLocal(api.fs, params) : await command.execute(api.graph, params);
+    const raw = local && command.executeLocal ? await command.executeLocal(api.fs, params) : await command.execute(withWholeAnswers(api.graph), params);
     return raw.ok ? ok(raw.value) : err(translate(raw.error));
   } catch (error) {
     return err({ kind: 'permanent', message: formatError(error) });
