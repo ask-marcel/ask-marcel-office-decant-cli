@@ -44,18 +44,41 @@ const isThere = async (files: Files, path: string): Promise<boolean> => {
   return there.ok && there.value;
 };
 
-const moveSettings = async (files: Files, kbRoot: string): Promise<Result<void, OldFilesRefused>> => {
-  const from = `${kbRoot}/${OLD_SETTINGS_FILE}`;
-  const to = `${kbRoot}/${SETTINGS_FILE}`;
-  if (!(await isThere(files, from))) return ok(undefined);
-  const old = await files.readText(from);
-  if (old.ok && isNotice(old.value)) return ok(undefined);
+// Settings at the new name with nothing at the old one: a run that was killed between the move and its
+// notice, or a knowledge base that never had an old file. Nothing in the folder tells the two apart, so
+// both get the notice: it is harmless in the second, and stops an old program there too.
+const giveNotice = async (files: Files, from: string, to: string): Promise<void> => {
+  const settings = await files.readText(to);
+  if (settings.ok) await files.writeText(from, noticeOf(settings.value));
+};
+
+// The settings of a move that was killed before it removed the old file: the same text at both names.
+const isLeftOver = async (files: Files, to: string, old: string): Promise<boolean> => {
+  const settings = await files.readText(to);
+  return settings.ok && settings.value === old;
+};
+
+const giveNewName = async (files: Files, from: string, to: string, settings: string): Promise<Result<void, OldFilesRefused>> => {
   const moved = await files.move(from, to);
-  // A notice that cannot be written stops no run: the settings are safe, and the README names the danger.
-  if (moved.ok) await files.writeText(from, noticeOf(old.ok ? old.value : ''));
+  // A notice that cannot be written stops no run: the settings are safe, and the next run writes it.
+  if (moved.ok) await files.writeText(from, noticeOf(settings));
   // The move is refused when settings are at the new name already, also from a run of the same moment.
   if (moved.ok || (await isThere(files, to))) return ok(undefined);
   return err({ kind: 'move-failed', message: `cannot rename ${from} to ${to}: ${moved.error.message}` });
+};
+
+const moveSettings = async (files: Files, kbRoot: string): Promise<Result<void, OldFilesRefused>> => {
+  const from = `${kbRoot}/${OLD_SETTINGS_FILE}`;
+  const to = `${kbRoot}/${SETTINGS_FILE}`;
+  const there = await files.exists(from);
+  if (!there.ok) return ok(undefined);
+  const old = there.value ? await files.readText(from) : undefined;
+  if (old === undefined || (old.ok && (await isLeftOver(files, to, old.value)))) {
+    await giveNotice(files, from, to);
+    return ok(undefined);
+  }
+  if (old.ok && isNotice(old.value)) return ok(undefined);
+  return giveNewName(files, from, to, old.ok ? old.value : '');
 };
 
 // Before anything of the knowledge base is read, and only while this run holds its lock: a version under the old name that writes now is
