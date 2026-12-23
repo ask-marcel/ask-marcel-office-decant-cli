@@ -363,3 +363,21 @@ describe('reading Teams chats with the markdown conversion of the library', () =
     expect(converted[0]?.html).toBe(['<p>syncmessage0boundary</p>', '<p><b>Look</b> [[picture 1]]</p>', ''].join('\n'));
   });
 });
+
+describe('how patiently the messages of a chat are asked for', () => {
+  it('the messages are asked for once when the run says so, and with the retries when it does not', async () => {
+    const asked: Array<readonly [string, boolean | undefined]> = [];
+    const reader = createChatReaderFromCall(async (name, _params, _local, once) => {
+      asked.push([name, once]);
+      return ok({});
+    });
+
+    await reader.messages('19:aaa@thread.v2', undefined, true);
+    await reader.messages('19:aaa@thread.v2');
+
+    expect(asked.filter(([name]) => name === 'list-teams-chat-history')).toEqual([
+      ['list-teams-chat-history', true],
+      ['list-teams-chat-history', false],
+    ]);
+  });
+});

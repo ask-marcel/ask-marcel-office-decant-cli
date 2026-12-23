@@ -749,6 +749,20 @@ describe('reacting to the ways Graph fails', () => {
     expect(answers).toHaveLength(1);
   });
 
+  it('a call asked once answers what the first try gave, with no wait and no second try', async () => {
+    const answers = [err<GraphErrorShape>({ type: 'api_error', status: 429, message: 'TooManyRequests' }), ok({ late: true })];
+    const waits: number[] = [];
+    const history: MarcelCommand = { execute: async () => answers.shift() ?? ok({}) };
+    const sleep = async (ms: number): Promise<void> => {
+      waits.push(ms);
+    };
+    const call = createMarcelCall({ graph: {}, fs: {}, commands: { 'list-teams-chat-history': history }, sleep });
+
+    expect(await call('list-teams-chat-history', {}, false, true)).toMatchObject({ ok: false, error: { kind: 'throttled' } });
+    expect(waits).toStrictEqual([]);
+    expect(await call('list-teams-chat-history', {})).toEqual({ ok: true, value: { late: true } });
+  });
+
   it('a command that throws instead of answering fails that one call, not the whole run', async () => {
     const thrower: MarcelCommand = {
       execute: async () => {
