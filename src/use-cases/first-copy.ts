@@ -17,12 +17,14 @@ import {
 } from '../domain/chosen-sources.ts';
 import type { Asked, Chosen, ChosenSource, Part, Refusal } from '../domain/chosen-sources.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
+import { PEOPLE_COMMAND } from '../domain/people-state.ts';
 import { NO_ACCESS_REASON } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
+import { isByOrderOnly } from '../domain/update-scope.ts';
 import type { ChosenStore } from './chosen-store.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RefusedPart, SourceRun } from './sync-site.ts';
@@ -64,7 +66,7 @@ const failedRun = (source: Named, name: string, reason: string): SourceRun => ({
   kind: source.kind,
   source: name,
   summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
-  notes: { skipped: [], failed: [{ path: name, reason }], givenUp: [], archived: [] },
+  notes: { skipped: [], failed: [{ path: name, reason }], givenUp: [], archived: [], ...(isByOrderOnly(source.kind) ? { askAgain: PEOPLE_COMMAND } : {}) },
 });
 
 const refusedForGood = (message: string): string => `Microsoft refused it on three different days, so it is asked again only once a day: ${message}`;
