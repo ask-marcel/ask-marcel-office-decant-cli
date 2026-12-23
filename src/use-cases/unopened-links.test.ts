@@ -5,11 +5,13 @@ import { CONV, LINK_BODIES, THREAD_FOLDER, THREAD_RELATIVE, message, run } from 
 
 const URL_OF_LINK = 'https://contoso.sharepoint.com/sites/team/Venue.docx';
 
+type Rendered = Awaited<ReturnType<typeof run>>;
+
 type Left = { readonly skipped: ReadonlyArray<ReportEntry>; readonly failed: ReadonlyArray<ReportEntry>; readonly events: ReadonlyArray<string>; readonly document: boolean };
 
-// What a thread leaves behind whose one message links to a report that arrives, and to `link`.
-const leftBy = async (link: UnopenedLink): Promise<Left> => {
-  const { outcome, files, logger } = await run({
+// A thread whose one message links to a report that arrives, and to `link`.
+const rendered = async (link: UnopenedLink): Promise<Rendered> =>
+  run({
     reader: {
       conversations: { [CONV]: [message()] },
       bodies: LINK_BODIES,
@@ -32,6 +34,9 @@ const leftBy = async (link: UnopenedLink): Promise<Left> => {
       },
     },
   });
+
+const leftBy = async (link: UnopenedLink): Promise<Left> => {
+  const { outcome, files, logger } = await rendered(link);
   const thread = outcome?.kind === 'rendered' ? outcome.thread : undefined;
   return {
     skipped: thread?.filesSkipped ?? [],
@@ -74,6 +79,18 @@ describe('a link of a mail that did not lead to its file', () => {
     expect(await reasonFor({ kind: 'permanent', status: 404, message: 'itemNotFound' })).toEqual(gone);
     expect(await reasonFor({ kind: 'permanent', status: 410, message: 'gone' })).toEqual(gone);
     expect(await reasonFor({ kind: 'permanent', status: 400, message: 'invalidRequest' })).toEqual(left('the source does not open this link: invalidRequest'));
+  });
+
+  it('is asked for on two later days only when the source refused it for itself', async () => {
+    const askedAgain = async (link: UnopenedLink): Promise<unknown> => {
+      const { outcome } = await rendered(link);
+      return outcome?.kind === 'rendered' ? outcome.thread.refusedLinks : outcome;
+    };
+
+    for (const status of [403, 404, 410]) expect(await askedAgain(refusedWith({ kind: 'permanent', status, message: 'refused' }))).toEqual([{ url: URL_OF_LINK }]);
+    expect(await askedAgain(refusedWith({ kind: 'permanent', status: 400, message: 'invalidRequest' }))).toBeUndefined();
+    expect(await askedAgain(refusedWith({ kind: 'throttled', message: 'busy' }))).toBeUndefined();
+    expect(await askedAgain({ name: 'a link', error: { kind: 'permanent', status: 403, message: 'accessDenied' } })).toBeUndefined();
   });
 
   it('is named by its words alone when it is a count of links with no address', async () => {
