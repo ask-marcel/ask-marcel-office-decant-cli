@@ -194,6 +194,32 @@ message. Such an update is not a full update: it writes only `last_run`, as a na
 never moves `at`. With `--max-age` it does nothing when the last **full** update is recent. It runs
 each time when the last full update is older, also when the last update of the same kinds is recent.
 
+### New sources that are not copied
+
+`update` copies only the sources that `kb/` holds. After the copy, one time in 24 hours, it also looks
+at what is new for you in Microsoft 365: a team, a group inbox, a site, a channel of a team that you copy, a
+plan, a notebook, and a library of a site that you copy. **It copies nothing of them.** It names them:
+
+- `kb/_sync-report.md` gets the section `## New, not copied`, with one line for each. A team and its
+  site are one line. A new team whose site is not known yet is named as waiting.
+- stdout gets the line `new sources: <number>`. Find it by its start. With no new source, there is no
+  line.
+- `kb/.new-sources.json` gives the same to a program, with the options that copy each source. It is
+  described in [docs/new-sources-file.md](docs/new-sources-file.md).
+
+The first look calls nothing new, because you left out some sources on purpose. The report then gives
+only the number of sources that are not copied, until the next look. A source leaves the list when
+`kb/` holds it, or when you cannot open it any more.
+
+An update with `--only` or `--skip`, a dry run, a named run and a run that stops do not look. A list that
+Microsoft 365 refuses keeps its earlier answer, and does not change the exit code.
+
+While Microsoft 365 answers, another run can start: the look holds `kb/` only to write. It ends after 3 minutes
+at most, also when Microsoft 365 does not answer, and the next one is then 6 hours later.
+
+The sites come from the search index of Microsoft 365, so a new site that is open to everybody in the company is
+named too. The look does not find the site of a private channel, a Loop workspace or a SharePoint list.
+
 ### What changed in each run
 
 Each run that changes one item or more writes `kb/_runs/<stamp>/changes.jsonl`: one JSON line for
@@ -629,6 +655,8 @@ kb/
                                     changed in each run)
   _sync-report.md                   what the last run left behind, every source in one file
   .sync-aside.json                  files let go that did not move to _archive/ (see Re-running)
+  .new-sources.json                 what you can open and `kb/` does not hold, one look in 24 hours (see New
+                                    sources that are not copied)
   Picked/...                        the items that `ask-marcel-office-sync get` fetched one at a time (see Get one
                                     file or one mail conversation)
   _archive/2026-10-13/...           the earlier copy of each file, under the day of the run that
@@ -2077,10 +2105,11 @@ ask-marcel-office-sync does not read, write or move a file outside the folder of
 `kb/.sync-aside.json` that points outside this folder stays in the list, and the report names it.
 Move that file to `_archive/` yourself, or remove the entry from the list.
 
-A run that finds nothing new at the source changes no file in `kb/`, with two exceptions. The first
+A run that finds nothing new at the source changes no file in `kb/`, with three exceptions. The first
 is the `.sync-cursor.json` beside each `.sync-state.json`. That file holds the time of the last run
 and the delta cursors, which change on each run. The second is `kb/.last-update.json`, which each
-`update` and each named run that gets to the end writes (see Run). Such a run writes no file in
+`update` and each named run that gets to the end writes (see Run). The third is
+`kb/.new-sources.json`, which a full `update` writes after each look for new sources. Such a run writes no file in
 `kb/_runs/`, but it can delete the `_runs/` folders older than `--keep-runs`. If the cursor file is lost or does not agree with the
 state, the next run reads the source whole one time. For a library, ask-marcel-office-sync then also moves to
 `_archive/` each recorded document that is not in the new list.

@@ -14,9 +14,16 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
+- **A full `update` can print a new line on stdout**: `new sources: <number>`. Find each line by its start.
 
 ### Added
 
+- **`update` names what is new for you and not copied**, and copies nothing of it: a team with its site, a group
+  inbox, a site, a channel, a plan, a library or a notebook. One time in 24 hours, after the copy, it looks, and writes
+  the section `## New, not copied` in `kb/_sync-report.md` and the file `kb/.new-sources.json`
+  ([docs/new-sources-file.md](docs/new-sources-file.md)). The first look gives only a number. The look makes about
+  one request for each group, team and site that you can open, and two for each site in `kb/`. It ends after 3
+  minutes, and another run can start while it asks.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
