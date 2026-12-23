@@ -1,3 +1,5 @@
+import { dayIn, markedDayIn } from './zoned-day.ts';
+
 // A Planner plan, its buckets and its tasks, as Graph answers for them. A plan belongs to a group
 // and is read as a board: the buckets are its lanes, and a task sits in one lane at a time. What
 // a task says beyond its card (the description, the checklist, the references) is a second
@@ -66,11 +68,10 @@ export const parseBucket = (raw: unknown): Bucket | undefined => {
   return { id, name: readString(raw, 'name') ?? id, orderHint: readString(raw, 'orderHint') ?? '' };
 };
 
-const DAY = 10;
-
 // Planner keeps a moment for a start, a due and a completion, but shows a day; the day is what
-// a reader wants and what survives.
-const dayOf = (value: unknown): string => (typeof value === 'string' ? value.slice(0, DAY) : '');
+// a reader wants and what survives. A start and a due day have no time of their own: Planner answers with
+// 10:00 in UTC, and another program can give a midnight. A completion is the moment the task was done.
+const dayOf = (value: unknown, day: (instantIso: string) => string): string => (typeof value === 'string' && value.length > 0 ? day(value) : '');
 
 // Graph's own default for a task nobody prioritised.
 const MEDIUM = 5;
@@ -87,10 +88,12 @@ const labelKeysOf = (raw: unknown): ReadonlyArray<string> =>
         .toSorted((left, right) => categoryNumber(left) - categoryNumber(right))
     : [];
 
-export const parsePlanTask = (raw: unknown): PlanTask | undefined => {
+// `zone` is the one the run counts its days in.
+export const parsePlanTask = (raw: unknown, zone = 'UTC'): PlanTask | undefined => {
   const id = readString(raw, 'id');
   if (!isRecord(raw) || id === undefined) return undefined;
   const assignments = raw['assignments'];
+  const marked = (instantIso: string): string => markedDayIn(instantIso, zone);
   return {
     id,
     title: textOf(raw, 'title'),
@@ -98,9 +101,9 @@ export const parsePlanTask = (raw: unknown): PlanTask | undefined => {
     orderHint: textOf(raw, 'orderHint'),
     percentComplete: readNumber(raw, 'percentComplete') ?? 0,
     priority: readNumber(raw, 'priority') ?? MEDIUM,
-    start: dayOf(raw['startDateTime']),
-    due: dayOf(raw['dueDateTime']),
-    completed: dayOf(raw['completedDateTime']),
+    start: dayOf(raw['startDateTime'], marked),
+    due: dayOf(raw['dueDateTime'], marked),
+    completed: dayOf(raw['completedDateTime'], (instantIso) => dayIn(instantIso, zone)),
     created: textOf(raw, 'createdDateTime'),
     assigneeIds: isRecord(assignments) ? Object.keys(assignments) : [],
     labels: labelKeysOf(raw['appliedCategories']),

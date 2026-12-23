@@ -124,3 +124,14 @@ describe('reading Planner through the ask-marcel library', () => {
     expect(await bare.reader.labelNames('plan-1')).toEqual({ ok: false, error: { kind: 'permanent', message: 'unknown command: get-planner-plan-details' } });
   });
 });
+
+describe('the zone of a Planner reader', () => {
+  it('is the one a completion is counted in', async () => {
+    const answer = { value: [{ id: 't', completedDateTime: '2026-12-23T23:10:42Z' }] };
+    const reader = createPlanReaderFromCall(async () => ok(answer), 'Asia/Shanghai');
+
+    const listed = await reader.tasks('plan-1');
+
+    expect(listed.ok ? listed.value.map((task) => task.completed) : []).toEqual(['2026-12-24']);
+  });
+});
