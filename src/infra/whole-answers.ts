@@ -1,0 +1,95 @@
+import type { Result } from '../domain/result.ts';
+import { err } from '../domain/result.ts';
+import type { GraphErrorShape } from './drive-reader-marcel.ts';
+
+// Microsoft answers 200 with 0 bytes now and then, for a file, a notebook page or a picture that is
+// not empty, and the library hands that on as the content. Every byte of the readers comes in through
+// the graph wrapped here, so such an answer is a read that failed for all of them: it is a network
+// error, tried again in the call and then by the same rules as a refusal that can pass.
+
+export type GraphAnswer = Result<unknown, GraphErrorShape>;
+
+type Ask = (address: string, ...rest: ReadonlyArray<unknown>) => Promise<GraphAnswer>;
+
+export type GraphOfBytes = { readonly get: Ask; readonly getBinary: Ask; readonly fetchUrl: Ask; readonly teamsChatMedia?: Ask };
+
+// The content of a file of a drive, and what follows the `?` when Microsoft renders it to another format.
+const DRIVE_CONTENT = /^(\/(?:drives\/[^/]+|me\/drive)\/items\/[^/?]+)\/content(\?.+)?$/;
+const NOTEBOOK_PAGE = /\/onenote\/pages\/[^/]+\/content$/;
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
+
+const isGraphOfBytes = (graph: unknown): graph is GraphOfBytes =>
+  isRecord(graph) && typeof graph['get'] === 'function' && typeof graph['getBinary'] === 'function' && typeof graph['fetchUrl'] === 'function';
+
+const sizeOf = (answer: GraphAnswer): number | undefined => {
+  const size = answer.ok && isRecord(answer.value) ? answer.value['size'] : undefined;
+  return typeof size === 'number' ? size : undefined;
+};
+
+const redirectOf = (answer: GraphAnswer): string | undefined => {
+  const address = answer.ok && isRecord(answer.value) ? answer.value['@microsoft.graph.downloadUrl'] : undefined;
+  return typeof address === 'string' ? address : undefined;
+};
+
+const failedRead = (message: string): GraphAnswer => err({ type: 'network_error', message });
+
+const nothingFor = (what: string): GraphAnswer => failedRead(`Microsoft answered with 0 bytes for ${what}`);
+
+const fileOf = (size: number | undefined): string => (size === undefined ? 'a file' : `a file of ${size} bytes`);
+
+const refuseEmpty = (answer: GraphAnswer, what: string): GraphAnswer => (sizeOf(answer) === 0 ? nothingFor(what) : answer);
+
+// The graph for one call of a command. The library reads the metadata of a file just before its
+// content, so the size kept here is the one of now, not the one of the listing. An empty answer asks
+// for it once more: a file emptied between the two reads is really empty.
+export const withWholeAnswers = (graph: unknown): unknown => {
+  if (!isGraphOfBytes(graph)) return graph;
+  const sizes = new Map<string, number>();
+  const redirects = new Map<string, string>();
+
+  const get: Ask = async (path, ...rest) => {
+    const answer = await graph.get(path, ...rest);
+    const size = sizeOf(answer);
+    if (size !== undefined) sizes.set(path, size);
+    return answer;
+  };
+
+  // Only a file of a drive can really be empty, and its size says so. Even an empty notebook page
+  // comes as the HTML around it, and a picture or an attached email of 0 bytes is none.
+  const wholeFile = async (item: string, answer: GraphAnswer): Promise<GraphAnswer> => {
+    if (sizeOf(answer) !== 0) return answer;
+    const asked = await get(item);
+    if (!asked.ok) return asked;
+    const size = sizes.get(item);
+    return size === 0 ? answer : nothingFor(fileOf(size));
+  };
+
+  const whole = (path: string, answer: GraphAnswer): GraphAnswer | Promise<GraphAnswer> => {
+    const file = DRIVE_CONTENT.exec(path);
+    if (file?.[1] !== undefined) return wholeFile(file[1], answer);
+    return refuseEmpty(answer, NOTEBOOK_PAGE.test(path) ? 'a page of a notebook' : 'an item');
+  };
+
+  const getBinary: Ask = async (path, ...rest) => {
+    const answer = await graph.getBinary(path, ...rest);
+    const redirect = redirectOf(answer);
+    if (redirect !== undefined) redirects.set(redirect, path);
+    return whole(path, answer);
+  };
+
+  const fetchUrl: Ask = async (url, ...rest) => {
+    const answer = await graph.fetchUrl(url, ...rest);
+    const path = redirects.get(url);
+    return path === undefined ? answer : whole(path, answer);
+  };
+
+  const media = graph.teamsChatMedia;
+  return {
+    ...graph,
+    get,
+    getBinary,
+    fetchUrl,
+    ...(media === undefined ? {} : { teamsChatMedia: async (url: string) => refuseEmpty(await media(url), 'a picture') }),
+  };
+};
