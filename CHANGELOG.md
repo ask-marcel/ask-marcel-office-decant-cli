@@ -18,6 +18,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 ### Changed
 
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
+- **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
+  either direction, each chat message is in one current note. When the old zone cannot be written down with the
+  chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.
 
 ## 0.3.0 (2026-12-23)
 

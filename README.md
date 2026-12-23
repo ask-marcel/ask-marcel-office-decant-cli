@@ -537,10 +537,14 @@ To change the zone, run one time with `--timezone`. ask-marcel-office-sync keeps
 ask-marcel-office-sync update --timezone Asia/Shanghai
 ```
 
-A dry run keeps nothing. The change does not move a thread folder that is already in `kb/`.
+A dry run keeps nothing. After the change, each mail, event, post and chat message stays in one current note:
 
-There is one limit in this version: do not move an existing knowledge base to a zone further west. Some
-chat messages can then be in `_archive/` only. After a move further east, some can be in two notes.
+- A thread folder that is already in `kb/` does not move.
+- The note of an event or of a Teams post moves to the folder of its new day when the event or the post
+  changes.
+- The day notes of a chat stay as they are. The new zone starts on the day after the last day note of the
+  chat. Near that day, a note can hold a message of the day beside it. The heading of that message gives
+  its day and its hour.
 
 ### Options
 

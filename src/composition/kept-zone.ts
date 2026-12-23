@@ -1,5 +1,6 @@
 import { SETTINGS_FILE, parseKeptZone, parseSettings, serializeSettings } from '../domain/sync-window.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
+import { rememberChatsZone } from '../use-cases/chats-zone.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Config, ConfigInput } from './config.ts';
@@ -19,7 +20,10 @@ export const readKeptConfig = async (input: ConfigInput, files: Files): Promise<
 export const keepZone = async (files: Files, logger: Logger, kbRoot: string, zone: string): Promise<void> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
   const text = await files.readText(path);
-  if (!text.ok || parseKeptZone(text.value) === zone) return;
+  if (!text.ok) return;
+  const kept = parseKeptZone(text.value);
+  if (kept === zone) return;
+  if (kept !== undefined) await rememberChatsZone(files, logger, kbRoot, kept);
   const since = parseSettings(text.value);
   if (!since.ok) return;
   const written = await files.writeText(path, withPruneKeysOf(text.value, serializeSettings(since.value, zone)));
