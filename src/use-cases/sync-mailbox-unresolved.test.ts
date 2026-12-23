@@ -110,6 +110,28 @@ describe('a new conversation whose headers Microsoft refuses', () => {
     expect(next.rendered).toEqual(['conv-a']);
   });
 
+  it('keeps the replies that came while it was refused, and is filed by one of them when the oldest is gone', async () => {
+    const files = createFilesFake();
+    const reply = message('b', { conversationId: 'conv-a', received: '2026-09-09T09:00:00Z' });
+    await run(files, { messages: [message('a')], refuse: { a: BUSY } });
+    await run(files, { messages: [reply], refuse: { a: BUSY } });
+
+    const next = await run(files, { refuse: { a: GONE } });
+
+    expect(next.asked).toEqual(['a', 'b']);
+    expect(next.rendered).toEqual(['conv-a']);
+  });
+
+  it('is asked for by its oldest message, also when a sweep brings that message again', async () => {
+    const files = createFilesFake();
+    const reply = message('b', { conversationId: 'conv-a', received: '2026-09-09T09:00:00Z' });
+    await run(files, { messages: [message('a'), reply], refuse: { a: BUSY } });
+
+    const next = await run(files, { messages: [message('a', { isRead: true })] });
+
+    expect(next.asked).toEqual(['a']);
+  });
+
   it('does not stop the others of the run', async () => {
     const files = createFilesFake();
 
@@ -171,6 +193,15 @@ describe('a mailbox that Microsoft refuses for a while', () => {
     expect(first.asked).toEqual(['a', 'b', 'c']);
     expect(first.run.summary.failed).toBe(5);
     expect(next.rendered.toSorted(compareText)).toEqual(['conv-a', 'conv-b', 'conv-c', 'conv-d', 'conv-e']);
+  });
+
+  it('is not said to refuse a conversation whose only message was removed', async () => {
+    const files = createFilesFake();
+    await run(files, { messages: five, refuse: { a: BUSY, b: BUSY, c: BUSY } });
+
+    const next = await run(files, { messages: [removed('e')], refuse: { a: BUSY, b: BUSY, c: BUSY } });
+
+    expect(next.run.summary.failed).toBe(4);
   });
 
   it('is asked on when one of them is answered in between', async () => {
