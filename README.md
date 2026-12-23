@@ -1585,8 +1585,10 @@ folder by its id.
 A page of your own notebooks renders through the library, pictures embedded. A page of a site
 notebook is answered as HTML only, with no renderer in the library for it, so its text is read out
 here the way a calendar event's body is, and a picture in it reads as a link to a Graph resource
-that needs a sign-in to open. Section groups inside a site notebook are out of reach on the site
-route, so the pages inside one are not offered. Both are gaps in the library rather than here.
+that needs a sign-in to open. Both are gaps in the library rather than here.
+
+ask-marcel-office-sync does not copy the sections inside a section group, in your own notebooks and in those of a
+site. It reads only the sections that are directly in the notebook, and the report does not name the others.
 
 ### What a SharePoint lists sync writes
 
