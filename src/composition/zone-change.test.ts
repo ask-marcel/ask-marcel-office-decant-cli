@@ -3,6 +3,7 @@ import type { CalendarEvent } from '../domain/calendar-event.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
+import { err } from '../domain/result.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -84,7 +85,7 @@ const CHANNEL = { id: 'channel-1', name: 'General' };
 
 // One run over everything written so far. Each post and each event also changes at each run, as a reply
 // or an edit does, so its note is written again.
-const run = async (files: FilesFake, moments: ReadonlyArray<string>, timezone: string, only: ReadonlyArray<'mailbox' | 'calendar' | 'chats' | 'team'>): Promise<void> => {
+const run = async (files: FilesFake, moments: ReadonlyArray<string>, timezone: string, only: ReadonlyArray<'mailbox' | 'calendar' | 'chats' | 'team'>): Promise<boolean> => {
   const config = await readKeptConfig({ env: {}, interactive: false, timezone, machineTimezone: 'UTC' }, files);
   const deps = buildDeps(config, {
     files,
@@ -128,7 +129,7 @@ const run = async (files: FilesFake, moments: ReadonlyArray<string>, timezone: s
     ...(only.includes('chats') ? { chats: true } : {}),
     ...(only.includes('team') ? { teamId: TEAM.id } : {}),
   });
-  expect(ran.ok).toBe(true);
+  return ran.ok;
 };
 
 const ALL = ['mailbox', 'calendar', 'chats', 'team'] as const;
@@ -151,35 +152,57 @@ describe('a knowledge base that changes its zone', () => {
     ['Pacific/Pago_Pago', 'Pacific/Kiritimati'],
   ])('from %s to %s holds each mail, event, post and chat message in one current note, in that run and in the ones after it', async (from, to) => {
     const files = createFilesFake({ directories: { kb: [] } });
-    await run(files, BEFORE, from, ALL);
+    expect(await run(files, BEFORE, from, ALL)).toBe(true);
 
-    await run(files, [...BEFORE, ...AFTER], to, ALL);
+    expect(await run(files, [...BEFORE, ...AFTER], to, ALL)).toBe(true);
     expect(FOLDERS.map((folder) => notesWith(files, folder, [...BEFORE, ...AFTER]))).toEqual(FOLDERS.map(() => ONCE([...BEFORE, ...AFTER])));
 
-    await run(files, EVERY, '', ALL);
+    expect(await run(files, EVERY, '', ALL)).toBe(true);
     expect(FOLDERS.map((folder) => notesWith(files, folder, EVERY))).toEqual(FOLDERS.map(() => ONCE(EVERY)));
   });
 
   it('and changes it back holds each chat message in one current note', async () => {
     const files = createFilesFake({ directories: { kb: [] } });
-    await run(files, BEFORE, 'UTC', ['chats']);
-    await run(files, [...BEFORE, ...AFTER], 'America/New_York', ['chats']);
-    await run(files, EVERY, 'Asia/Shanghai', ['chats']);
+    expect(await run(files, BEFORE, 'UTC', ['chats'])).toBe(true);
+    expect(await run(files, [...BEFORE, ...AFTER], 'America/New_York', ['chats'])).toBe(true);
+    expect(await run(files, EVERY, 'Asia/Shanghai', ['chats'])).toBe(true);
 
     expect(notesWith(files, 'Chats', EVERY)).toEqual(ONCE(EVERY));
   });
 
   it('in a run that leaves the chats out, with chats of an earlier version, still holds each chat message in one current note', async () => {
     const files = createFilesFake({ directories: { kb: [] } });
-    await run(files, BEFORE, 'UTC', ['chats']);
+    expect(await run(files, BEFORE, 'UTC', ['chats'])).toBe(true);
     const path = 'kb/Chats/.sync-state.json';
     const { zone, ...earlier } = JSON.parse(files.written.get(path) ?? '{}') as Record<string, unknown>;
     await files.writeText(path, JSON.stringify(earlier));
 
-    await run(files, BEFORE, 'America/New_York', ['calendar']);
-    await run(files, [...BEFORE, ...AFTER], '', ['chats']);
+    expect(await run(files, BEFORE, 'America/New_York', ['calendar'])).toBe(true);
+    expect(await run(files, [...BEFORE, ...AFTER], '', ['chats'])).toBe(true);
 
     expect(zone).toBe('UTC');
+    expect(notesWith(files, 'Chats', [...BEFORE, ...AFTER])).toEqual(ONCE([...BEFORE, ...AFTER]));
+  });
+
+  // Nothing says the old zone once the run counts in the new one, so the run stops before it writes.
+  it.each(['.sync-state.json', '.sync-settings.json'])('stops with nothing written when %s fails, and loses no chat message when it is run again', async (name) => {
+    const files = createFilesFake({ directories: { kb: [] } });
+    expect(await run(files, BEFORE, 'Asia/Shanghai', ['chats'])).toBe(true);
+    const path = 'kb/Chats/.sync-state.json';
+    const { zone, ...earlier } = JSON.parse(files.written.get(path) ?? '{}') as Record<string, unknown>;
+    await files.writeText(path, JSON.stringify(earlier));
+    const before = new Map(files.written);
+    const failing: FilesFake = {
+      ...files,
+      readText: async (at) => (name === '.sync-settings.json' && at.endsWith(name) ? err({ kind: 'read-failed', path: at, message: 'busy' }) : files.readText(at)),
+      writeText: async (at, text) => (at === path && name === '.sync-state.json' ? err({ kind: 'write-failed', path: at, message: 'busy' }) : files.writeText(at, text)),
+    };
+
+    expect(await run(failing, [...BEFORE, ...AFTER], 'America/New_York', ALL)).toBe(false);
+    expect(files.written).toEqual(before);
+
+    expect(await run(files, [...BEFORE, ...AFTER], 'America/New_York', ALL)).toBe(true);
+    expect(zone).toBe('Asia/Shanghai');
     expect(notesWith(files, 'Chats', [...BEFORE, ...AFTER])).toEqual(ONCE([...BEFORE, ...AFTER]));
   });
 });

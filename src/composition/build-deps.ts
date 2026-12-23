@@ -439,7 +439,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // next run on, whatever that run does. The files that would not move under the archive are moved
   // again before any source writes. A dry run keeps and moves nothing.
   const runAll: RunSync = async (input) => {
-    if (!input.dryRun) await keepZone(files, logger, config.kbRoot, config.timezone);
+    const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
+    if (!zoned.ok) return zoned;
     if (!input.dryRun) await ledger.retry();
     const ran = await run(input);
     seconds.show();
