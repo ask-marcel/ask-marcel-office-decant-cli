@@ -49,16 +49,17 @@ export const createNotebookReaderFromCall = (call: MarcelCall): NotebookReader =
   // One site's notebooks. A site that refuses (a tenant that has hit OneNote's item limit answers
   // every read with a refusal) costs its own notebooks and not the listing, which is what a picker
   // drawn short is for.
-  const siteNotebooks = async (site: NotebookSite): Promise<ReadonlyArray<Notebook>> => {
+  const siteNotebooks = async (site: NotebookSite, refused: Parameters<NotebookReader['listNotebooks']>[1]): Promise<ReadonlyArray<Notebook>> => {
     const listed = await everyEntry(call, { name: 'list-sharepoint-site-onenote-notebooks', params: { siteId: site.id } }, (entry) => parseNotebook(entry, site));
+    if (!listed.ok) refused?.(site, listed.error);
     return listed.ok ? listed.value : [];
   };
 
   return {
-    listNotebooks: async (sites) => {
+    listNotebooks: async (sites, refused) => {
       const own = await everyEntry(call, { name: 'list-onenote-notebooks', params: {} }, (entry) => parseNotebook(entry, undefined));
       if (!own.ok) return own;
-      const theirs = await Promise.all(sites.map(siteNotebooks));
+      const theirs = await Promise.all(sites.map(async (site) => siteNotebooks(site, refused)));
       return ok([...own.value, ...theirs.flat()]);
     },
     sections: async (notebook) => {

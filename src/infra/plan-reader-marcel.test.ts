@@ -135,3 +135,28 @@ describe('the zone of a Planner reader', () => {
     expect(listed.ok ? listed.value.map((task) => task.completed) : []).toEqual(['2026-12-24']);
   });
 });
+
+describe('a group that refuses its plans', () => {
+  it('is told, with the status of the refusal, so its plans can be asked for again', async () => {
+    const reader = createPlanReaderFromCall(async (name, params) => {
+      if (name === 'list-planner-plans') return ok({ value: [] });
+      return Object.values(params).some((one) => one.endsWith('-2')) ? err({ kind: 'permanent', status: 403, message: 'Forbidden' }) : ok({ value: [PLAN] });
+    });
+    const refused: unknown[] = [];
+
+    await reader.listPlans(
+      [
+        { id: 'group-1', name: 'Events' },
+        { id: 'group-2', name: 'Blocked' },
+      ],
+      (group, error) => refused.push([group, error])
+    );
+
+    expect(refused).toEqual([
+      [
+        { id: 'group-2', name: 'Blocked' },
+        { kind: 'permanent', status: 403, message: 'Forbidden' },
+      ],
+    ]);
+  });
+});

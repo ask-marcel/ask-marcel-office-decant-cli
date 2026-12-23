@@ -11,7 +11,8 @@ export type PlanGroup = { readonly id: string; readonly name: string };
 // by user id alone on the card, so a name is one more read; the labels by key, whose names are
 // the plan's and one read a plan.
 export type PlanReader = {
-  readonly listPlans: (groups: ReadonlyArray<PlanGroup>) => Promise<Result<ReadonlyArray<Plan>, PlanReaderError>>;
+  // A group that refuses costs its own plans and not the listing, and `refused` is told of it.
+  readonly listPlans: (groups: ReadonlyArray<PlanGroup>, refused?: (group: PlanGroup, error: PlanReaderError) => void) => Promise<Result<ReadonlyArray<Plan>, PlanReaderError>>;
   readonly plan: (planId: string) => Promise<Result<Plan, PlanReaderError>>;
   readonly buckets: (planId: string) => Promise<Result<ReadonlyArray<Bucket>, PlanReaderError>>;
   readonly tasks: (planId: string) => Promise<Result<ReadonlyArray<PlanTask>, PlanReaderError>>;
