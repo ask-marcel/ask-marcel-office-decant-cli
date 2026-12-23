@@ -15,7 +15,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
 - **A run that could not write its `problems.jsonl` ends with exit code 3**, and no longer with 0 when no item failed.
-
+- **A refused source no longer stops the sources after it, and the first copy is finished by each `update`.**
+  Before, one refused To Do list, plan, group or library ended the run or was never asked for again. Now the
+  run goes on, names it as failed, and ends with exit code 3. Each later run ends with 3 until everything you chose
+  is in the copy. A run in which you chose only one source still ends with 1 when it is refused.
+- A channel that you chose and that Teams refuses with 403 in the first copy gives a `failed` row and exit code 3 for
+  two days. The `no-access` row comes on the third day, one time, and can now come for each kind of source.
 - **`update` no longer refreshes the people directory**, also in a knowledge base that holds it. It cost one
   call for each person in each run. The pages and the links to them stay as they are, nothing is moved to the archive,
   and the first update says this one time. `all` at the picker does not take the directory. To
@@ -24,6 +29,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Added
 
+- `kb/.chosen-sources.json` names what you chose and is not in the copy yet. Its form is in
+  `docs/chosen-sources-file.md`. Version 0.3.0 does not read it and does not delete it.
+- The line `the first copy is not complete: ` with the names, until everything is there.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
@@ -44,6 +52,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   note to `_archive/` and before it saved its state, the next row of that note had no `archive_path`, and a note that
   could not be written again stayed away from its place. Now the next run finds the copy in `_archive/`, names it, and
   puts it back when the new version does not come.
+- **If you made your copy with 0.3.0, a source can be missing from it, and nobody told you.** This happened when
+  Microsoft 365 was busy during the first copy. 0.3.0 did not keep what you chose, so this version cannot see each such
+  hole. Do this one time: run the same command as for your first copy again, or choose the same sources again. It
+  brings what is missing, and does not copy again what is there. A site or a team with nothing in the copy is named by
+  each `update`, with what to do; if it has only one library or channel, the update takes it.
+- **A list of sites that came without a part is no longer taken as the whole list.** With `--sites all`, a site that
+  only the refused part names was missing for good. Now the question stays open until the list came whole. The picker
+  says when a list can be short, and a short list does not replace a longer stored one.
 - **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
   in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as

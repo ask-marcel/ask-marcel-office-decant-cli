@@ -145,7 +145,7 @@ The exit code tells a script how the run ended:
 | Code | Meaning |
 |---|---|
 | 0 | The run finished, and no item failed. |
-| 3 | The run finished, and one or more items failed. `kb/_sync-report.md` names them. Also when `problems.jsonl` could not be written: `problems.unwritten` is then in the logs. |
+| 3 | The run finished, and one or more items failed, or something that you chose is not in the copy yet. `kb/_sync-report.md` names them. Also when `problems.jsonl` could not be written: `problems.unwritten` is then in the logs. |
 | 1 | The run stopped before the end, for example because the sign-in lapsed. |
 | 2 | ask-marcel-office-sync did not accept the options. |
 | 4 | Another ask-marcel-office-sync process uses the same knowledge base. ask-marcel-office-sync did nothing. |
@@ -154,6 +154,13 @@ The exit code tells a script how the run ended:
 
 A script that copies the knowledge base after each run (a backup, or a commit to git) can continue
 after 0 and after 3.
+
+When you choose sources, ask-marcel-office-sync writes your choice in `kb/.chosen-sources.json` before it reads
+anything. If Microsoft 365 refuses one source, library, channel or list, the others are still copied. Each later
+`update` goes on with what is missing, also after a run that stopped or was killed. Until all is there, each run
+prints `the first copy is not complete: ` with the names, and ends with exit code 3. Only an expired sign-in or a full
+disk stops the run, or a refusal of the only source that you chose. The form of the file, and what happens with
+a source that you have no access to, are in [docs/chosen-sources-file.md](docs/chosen-sources-file.md).
 
 Only one ask-marcel-office-sync process at a time writes to one knowledge base. Each run that writes (`update`, a
 named run, a sync from the picker, `get`, `prune`) makes the file `kb/.sync.lock` at its start. The file
@@ -642,6 +649,7 @@ kb/
   .sync-settings.json                      how far back the runs reach (a day, a number of days, or all), the time zone,
                                     the prune number, if any (see Prune old notes), and the choice of every
                                     To Do list, if made
+  .chosen-sources.json            what you chose and is not in the copy yet (see Run)
   .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
@@ -1783,7 +1791,8 @@ that channel again. Only an expired sign-in stops the run.
 If Graph refuses the posts of a channel with status 403, you do not have access to that channel.
 The report names the channel in the list of items that ask-marcel-office-sync left in place, with the reason
 `no access`. This is not a failure, and the run does not end with exit code 3 for this cause. Each
-run sends one request for that channel again.
+run sends one request for that channel again. A channel that you chose and that was never copied is different:
+it counts as missing until Graph refused it with 403 on three different days.
 
 Only the channels of Teams you are a member of are offered, and only their standard, private and
 shared channels as Graph lists them. Teams chats (one-to-one, group and meeting chats) are a
