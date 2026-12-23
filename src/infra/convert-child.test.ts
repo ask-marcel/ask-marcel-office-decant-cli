@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { answerConversion } from './convert-child.ts';
 
-const folder = mkdtempSync(join(tmpdir(), 'decant-child-'));
+const folder = mkdtempSync(join(tmpdir(), 'ask-marcel-office-sync-child-'));
 const path = join(folder, 'Budget.csv');
 writeFileSync(path, 'Poste,Montant\nLoyer,1200\n');
 

@@ -98,7 +98,7 @@ const removeQuietly = async (folder: string): Promise<void> => {
 export const createChildConversion = (options: ChildConversionOptions): ChildConversion => ({
   path: async (params) => run(options, params),
   bytes: async (bytes, name, params) => {
-    const folder = `${options.scratch}/decant-${crypto.randomUUID()}`;
+    const folder = `${options.scratch}/ask-marcel-office-sync-${crypto.randomUUID()}`;
     const path = `${folder}/${copyName(name)}`;
     try {
       await Bun.write(path, bytes);

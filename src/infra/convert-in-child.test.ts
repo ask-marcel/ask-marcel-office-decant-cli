@@ -6,7 +6,7 @@ import { commands, createLocalFileReader } from '@ask-marcel/office-read';
 import type { ChildProcess, SpawnChild } from './convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from './convert-in-child.ts';
 
-const scratch = mkdtempSync(join(tmpdir(), 'decant-convert-'));
+const scratch = mkdtempSync(join(tmpdir(), 'ask-marcel-office-sync-convert-'));
 
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
@@ -93,7 +93,7 @@ describe('converting a file in a child process with a time limit', () => {
   });
 
   it('the real child converts a spreadsheet to the same table the library gives in this process', async () => {
-    const own = mkdtempSync(join(tmpdir(), 'decant-convert-real-'));
+    const own = mkdtempSync(join(tmpdir(), 'ask-marcel-office-sync-convert-real-'));
     const convert = createChildConversion({ spawn: createBunSpawn(), timeoutMs: 30_000, scratch: own });
 
     const converted = await convert.bytes(CSV, 'Budget.csv', { includeMetadata: 'true' });

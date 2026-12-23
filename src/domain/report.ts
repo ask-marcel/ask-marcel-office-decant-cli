@@ -47,7 +47,7 @@ export const unsupportedReason = (name: string): string => {
 
 export const PROTECTED_REASON = 'locked with a password, so nothing could be read from it';
 
-// Graph answers 403 for a file the signed-in person cannot open, the browser too: no run of decant
+// Graph answers 403 for a file the signed-in person cannot open, the browser too: no run of ask-marcel-office-sync
 // changes that, only its owner can. So it is left in place with this reason, and not tried again.
 export const NO_ACCESS_REASON = 'no access: you cannot open it at the source, ask its owner to share it with you';
 
@@ -97,7 +97,7 @@ export const reportHeading = (source: string): string => `# What did not reach t
 // The Graph code after it stays, for a report to the maintainer.
 const PERMANENT = /(^|: )permanent: /g;
 
-// The reason as a person reads it: in a report, and in the answer of `decant get`, which must give
+// The reason as a person reads it: in a report, and in the answer of `ask-marcel-office-sync get`, which must give
 // the same words for the same failure.
 export const readableReason = (reason: string): string => reason.replaceAll(PERMANENT, '$1');
 

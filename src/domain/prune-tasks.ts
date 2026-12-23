@@ -27,7 +27,7 @@ export const agesOf = <T extends { readonly id: string }>(tasks: ReadonlyArray<T
 type Done = (record: TaskRecordLike) => boolean | undefined;
 
 // A task is live while it is not done or while it repeats; done, it is aged by the day it was completed.
-// A record with no marks, or a done task with no day, has an age decant cannot tell.
+// A record with no marks, or a done task with no day, has an age ask-marcel-office-sync cannot tell.
 const factsOf = (key: string, record: TaskRecordLike, age: ItemAge | undefined, done: Done): UnitFacts => {
   const finished = done(record);
   if (finished === undefined) return { key, unknown: 'state not known' };
