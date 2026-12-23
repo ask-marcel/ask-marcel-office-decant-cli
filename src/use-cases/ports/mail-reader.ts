@@ -33,6 +33,10 @@ export type LinkedFile = {
   readonly name: string;
 };
 
+// A link of a message that did not lead to its file: refused, with the error of the source, or one that
+// this tool never opens, with the reason in words.
+export type UnopenedLink = { readonly url?: string; readonly name: string } & ({ readonly error: MailReaderError } | { readonly reason: string });
+
 // What reading one thread needs, whatever inbox holds it. A personal mailbox and a Microsoft 365
 // group inbox differ in how their threads are FOUND and not at all in how one is READ: both answer
 // with the messages, a rendering of each, and whatever they carried. Named for the job rather than
@@ -48,7 +52,7 @@ export type ThreadReader = {
   // The pictures a document attached to a mail holds. Same answer as the drive side gives for a file
   // found by sweeping a library, since a diagram inside a Word file survives nowhere else either.
   readonly attachmentImages: (messageId: string, attachmentId: string) => Promise<Result<ReadonlyArray<EmbeddedImage>, MailReaderError>>;
-  readonly sharepointLinks: (messageId: string) => Promise<Result<ReadonlyArray<LinkedFile>, MailReaderError>>;
+  readonly sharepointLinks: (messageId: string) => Promise<Result<ReadonlyArray<LinkedFile | UnopenedLink>, MailReaderError>>;
 };
 
 // Finding the threads, which is where the two inboxes part company. A mailbox walks a folder tree,
