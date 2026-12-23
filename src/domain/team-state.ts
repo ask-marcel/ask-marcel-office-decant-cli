@@ -10,7 +10,7 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isBefore } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
-import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import { UNDATED_DAY, dayIn } from './zoned-day.ts';
 import type { Attempts } from './retry-ledger.ts';
 
@@ -154,7 +154,7 @@ export type ChannelWork = { readonly write: ReadonlyArray<ChannelPost>; readonly
 // makes re-reading a delta after a stopped run cost nothing; the rest is written, oldest change
 // first so a stopped run leaves a prefix. A post last changed before the day is left out, and so is a
 // post that a prune deleted and that nothing changed since.
-export const channelWork = (state: TeamState, channelId: string, posts: ReadonlyArray<ChannelPost>, since?: string): ChannelWork => {
+export const channelWork = (state: TeamState, channelId: string, posts: ReadonlyArray<ChannelPost>, since?: string, today?: string): ChannelWork => {
   const known = state.channels[channelId]?.posts ?? {};
   const archive = posts.flatMap((post) => {
     const record = known[post.id];
@@ -166,7 +166,7 @@ export const channelWork = (state: TeamState, channelId: string, posts: Readonly
         !post.deleted &&
         known[post.id]?.lastModified !== post.lastModified &&
         !isBefore(post.lastModified, since) &&
-        !isGivenUp(state.retry?.[post.id], post.lastModified) &&
+        !isLeftAlone(state.retry?.[post.id], post.lastModified, today) &&
         !(known[post.id] === undefined && prunedAway(state.prunedBefore, post.lastModified, false))
     )
     .sort((left, right) => compareText(left.lastModified, right.lastModified));
