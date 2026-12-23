@@ -143,6 +143,17 @@ describe('the role of each folder when only the junk folder could not be read', 
     expect(second.roles).toEqual(FOLDERS.map(() => undefined));
   });
 
+  it('is deleted no more for a folder that the person took out of the trash', async () => {
+    const held = { ...stored(), wellKnown: { deletedItems: 'bin' }, folderRoles: { bin: 'deleted', 'bin-old': 'deleted', 'bin-older': 'deleted', 'junk-ads': 'junk' } } as const;
+    const synced = await sync(serializeMailboxState(held), {
+      folders: [...TOP, folder('bin-old', 'Alt', 1)],
+      children: { 'bin-old': CHILDREN['bin-old'], junk: CHILDREN.junk },
+      wellKnown: refused,
+    });
+
+    expect(synced.roles).toEqual(['', 'deleted', '', '', '', 'junk']);
+  });
+
   it('stays what it was, and a folder new in the trash is deleted', async () => {
     const held = { ...stored(), wellKnown: { deletedItems: 'bin' }, folderRoles: { bin: 'deleted', 'junk-ads': 'junk' } } as const;
     const synced = await sync(serializeMailboxState(held), { wellKnown: refused });
