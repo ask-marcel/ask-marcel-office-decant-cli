@@ -49,9 +49,9 @@ import type { WriteGlobalReport } from './write-global-report.ts';
 
 import { refusedStep } from './refused-step.ts';
 import { partOf } from './run-items.ts';
-import { sourceKindOf } from './chosen-entries.ts';
+import { EVERY, sourceKindOf } from './chosen-entries.ts';
 import type { Short } from './chosen-entries.ts';
-import type { Part } from '../domain/chosen-sources.ts';
+import type { Asked, Part } from '../domain/chosen-sources.ts';
 
 export type RunSyncDeps = {
   readonly reader: DriveReader;
@@ -886,11 +886,10 @@ const part = <T>(found: Result<T, StepError> | undefined, into: (value: T) => Pa
 const listedOrStop = <T>(listed: Result<T, DriveReaderError>, step: string, into: (value: T) => Partial<Sources>): Found =>
   listed.ok ? ok(into(listed.value)) : refusedStep(step, listed.error);
 
-const namedStanding = (input: RunSyncInput): Found | undefined => {
+const namedStanding = (input: RunSyncInput): ReadonlyArray<SourceKind> => {
   const chats = input.chats === true || input.chat !== undefined;
-  const named: Readonly<Record<string, boolean | undefined>> = { mailbox: input.mailbox, calendar: input.calendar, people: input.people, chats };
-  const standing = STANDING.map(({ kind }) => kind).filter((kind) => named[kind] === true);
-  return standing.length === 0 ? undefined : ok({ standing });
+  const asked: Readonly<Record<string, boolean | undefined>> = { mailbox: input.mailbox, calendar: input.calendar, people: input.people, chats };
+  return STANDING.map(({ kind }) => kind).filter((kind) => asked[kind] === true);
 };
 
 // Every site of one kind, off the same listing the picker draws: a Loop workspace and a OneDrive are
@@ -957,18 +956,35 @@ const WHOLE: Readonly<Record<WholeKind, Lookup>> = {
   plan: async (deps) => wholePlans(deps),
 };
 
-// The sources the command line can name one by one, and the OneDrive and the sources that stand
-// alone, which are one each.
-const NAMED: ReadonlyArray<Lookup> = [
-  async (deps, input) => part(await siteFromOptions(deps, input), (site) => ({ sites: [site] })),
-  async (deps, input) => part(await groupFromOptions(deps, input), (group) => ({ groups: [group] })),
-  async (deps, input) => part(await todoFromOptions(deps, input), (list) => ({ todoLists: [list] })),
-  async (deps, input) => part(await teamFromOptions(deps, input), (team) => ({ teams: [team] })),
-  async (deps, input) => part(await namedNotebook(deps, input), (notebook) => ({ notebooks: [notebook] })),
-  async (deps, input) => part(await listsSiteFromOptions(deps, input), (site) => ({ lists: [site] })),
-  async (deps, input) => part(await planFromOptions(deps, input), (plan) => ({ plans: [plan] })),
-  async (deps, input) => (input.onedrive === true ? wholeSites(deps, input, 'onedrive') : undefined),
-  async (_deps, input) => namedStanding(input),
+// One thing the command line asks for that a list must answer: how it is written down until then, and how
+// it is looked up.
+type Looking = { readonly asked: Asked; readonly lookup: (deps: RunSyncDeps, input: RunSyncInput) => Promise<Found> };
+
+const NO_SUCH: Found = err({ step: 'readChosen', cause: 'bad-choice', message: 'nothing is asked for' });
+
+const named = (kind: SourceKind, ask: Asked['ask'], name: string | undefined, lookup: Lookup): ReadonlyArray<Looking> =>
+  name === undefined ? [] : [{ asked: { kind, name, ask }, lookup: async (deps, input) => (await lookup(deps, input)) ?? NO_SUCH }];
+
+const siteAsk = (input: RunSyncInput): Asked['ask'] => ({
+  ...(input.siteUrl === undefined ? { siteId: input.siteId ?? '' } : { siteUrl: input.siteUrl }),
+  ...(input.driveIds.length === 0 ? {} : { driveIds: input.driveIds }),
+});
+
+const text = (value: string | undefined): string => value ?? '';
+
+// Everything the command line names that has to be looked up, one by one and then by kind.
+const lookupsOf = (input: RunSyncInput): ReadonlyArray<Looking> => [
+  ...named('site', siteAsk(input), input.siteUrl ?? input.siteId, async (deps, asked) => part(await siteFromOptions(deps, asked), (site) => ({ sites: [site] }))),
+  ...named('group', { groupId: text(input.groupId) }, input.groupId, async (deps, asked) => part(await groupFromOptions(deps, asked), (group) => ({ groups: [group] }))),
+  ...named('todo', { todoListId: text(input.todoListId) }, input.todoListId, async (deps, asked) => part(await todoFromOptions(deps, asked), (list) => ({ todoLists: [list] }))),
+  ...named('team', { teamId: text(input.teamId) }, input.teamId, async (deps, asked) => part(await teamFromOptions(deps, asked), (team) => ({ teams: [team] }))),
+  ...named('notebook', { notebookId: text(input.notebookId) }, input.notebookId, async (deps, asked) =>
+    part(await namedNotebook(deps, asked), (notebook) => ({ notebooks: [notebook] }))
+  ),
+  ...named('lists', { listsSite: text(input.listsSite) }, input.listsSite, async (deps, asked) => part(await listsSiteFromOptions(deps, asked), (site) => ({ lists: [site] }))),
+  ...named('plan', { planId: text(input.planId) }, input.planId, async (deps, asked) => part(await planFromOptions(deps, asked), (plan) => ({ plans: [plan] }))),
+  ...named('site', { onedrive: true }, input.onedrive === true ? 'your OneDrive' : undefined, async (deps, asked) => wholeSites(deps, asked, 'onedrive')),
+  ...(input.every ?? []).flatMap((kind) => named(sourceKindOf(kind), { every: [kind] }, EVERY[kind], WHOLE[kind])),
 ];
 
 // A source named twice, by its own flag and again by its kind taken whole, runs once.
@@ -992,14 +1008,15 @@ const joined = (left: Sources, right: Partial<Sources>): Sources => {
 // Every source the command line names, gathered before any of them runs, so a name nobody answers
 // to stops the run before it writes anything. Undefined when it names none.
 const gathered = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Sources, StepError> | undefined> => {
-  const lookups = [...NAMED, ...(input.every ?? []).map((kind) => WHOLE[kind])];
-  let sources: Sources | undefined;
-  for (const lookup of lookups) {
+  const lookings = lookupsOf(input);
+  let sources: Sources = { ...NOTHING, standing: namedStanding(input) };
+  if (lookings.length + sources.standing.length === 0) return undefined;
+  for (const { lookup } of lookings) {
     const found = await lookup(deps, input);
-    if (found !== undefined && !found.ok) return found;
-    if (found !== undefined) sources = joined(sources ?? NOTHING, found.value);
+    if (!found.ok) return found;
+    sources = joined(sources, found.value);
   }
-  return sources === undefined ? undefined : ok(sources);
+  return ok(sources);
 };
 
 // Only a site named by itself is asked which libraries to take. A team named on the command line is
