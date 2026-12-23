@@ -85,6 +85,23 @@ describe('reading Teams chats through the ask-marcel library', () => {
     expect(tokenless.recorded).toHaveLength(2);
   });
 
+  for (const [what, page, told] of [
+    ['more chats and gives no token', { hasMoreData: true }, 1],
+    ['more chats and gives a token it gave before', { hasMoreData: true, continuationToken: 'same' }, 1],
+    ['no more chats, with a token', { hasMoreData: false, continuationToken: 'page-2' }, 0],
+    ['nothing of more', {}, 0],
+  ] as const) {
+    it(`a list that says ${what} is told as cut short ${told} times`, async () => {
+      const { reader } = readerFor({ 'get-current-user': [ME], 'list-teams-chats-with-messages': [ok({ chats: [], ...page })] });
+      let cuts = 0;
+      await reader.listChats(() => {
+        cuts += 1;
+      });
+
+      expect(cuts).toBe(told);
+    });
+  }
+
   it('a sign-in that lapsed for every source shows on the first call as what it is, and no chat is listed', async () => {
     const { reader, recorded } = readerFor({ 'get-current-user': [err({ kind: 'auth', message: 'sign in again' })] });
 

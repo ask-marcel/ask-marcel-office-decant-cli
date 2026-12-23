@@ -343,8 +343,15 @@ type Outcome = { readonly progressing: Progressing; readonly saved: Result<undef
 
 // Every place of the limit stays busy: a chat that ends hands its place to the next one. Each chat
 // is folded into the state and saved as it ends, so a run that stops keeps what it filed.
-const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, reads: ReadonlyArray<ChatRead>, refusedLinks: RefusedLinks): Promise<Outcome> => {
-  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state };
+const readChats = async (
+  deps: SyncChatsDeps,
+  input: SyncChatsInput,
+  state: ChatsState,
+  reads: ReadonlyArray<ChatRead>,
+  refusedLinks: RefusedLinks,
+  unlisted: ReadonlyArray<ReportEntry>
+): Promise<Outcome> => {
+  let progressing: Progressing = { summary: { ...EMPTY, failed: unlisted.length }, notes: { ...NO_NOTES, failed: unlisted }, state };
   let saved: Result<undefined, StepError> = ok(undefined);
   deps.progress.start(reads.length, CHATS_SOURCE.name);
   await inPool(
@@ -390,6 +397,12 @@ const unknownZone = (zones: ReadonlyArray<string>): Result<never, StepError> =>
     `this computer does not know the time zone the chats were filed in (${zones.join(', ')}), so no chat was read or filed. Run ask-marcel-office-sync on a computer that knows it, or install a newer version`
   );
 
+// Teams says that there are more chats and gives no way to ask for them. The chats it did list are filed.
+const LIST_CUT_SHORT: ReportEntry = {
+  path: CHATS_SOURCE.name,
+  reason: 'Teams said that there are more chats, and gave no way to ask for them. A chat that is not in its list was not read, and the next run asks again',
+};
+
 export const createSyncChats =
   (run: SyncChatsDeps): SyncChats =>
   async (input) => {
@@ -397,7 +410,8 @@ export const createSyncChats =
     const deps: SyncChatsDeps = { ...run, lastRun: loaded.lastRun };
     const unknown = unknownChatZones(loaded);
     if (unknown.length > 0) return unknownZone(unknown);
-    const chats = await deps.reader.listChats();
+    const unlisted: ReportEntry[] = [];
+    const chats = await deps.reader.listChats(() => unlisted.push(LIST_CUT_SHORT));
     if (!chats.ok) return refusedStep('listChats', chats.error);
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
@@ -407,7 +421,7 @@ export const createSyncChats =
     const work = chatWork(state, chats.value, input.since, dayOfRun(deps.clock.nowIso()));
     const reads = lastTriesLast(work, ({ chat }) => lastAsked(state.retry?.[chat.id], chat.lastMessageAt));
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
-    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks);
+    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks, unlisted);
     if (!saved.ok) return saved;
     // Saved once at the end as well as per chat, so a run that found nothing to read still stamps its
     // own file and keeps what it was asked to follow.
