@@ -248,3 +248,26 @@ describe('a due day that an earlier run read wrong', () => {
     expect(free.written.get(`kb/${NOTE}`)).toContain('completed: "2026-12-24"\n');
   });
 });
+
+describe('a correction of many done tasks', () => {
+  it('that is killed on its way does not write again what it had put right', async () => {
+    const completed = (day: string): ReadonlyArray<TodoTask> => ['a', 'b', 'c', 'd', 'e'].map((id) => task({ id, title: `Task ${id}`, status: 'completed', completed: day }));
+    const files = createFilesFake();
+    await sync(files, completed('2026-12-23'), { at: '2026-09-08T14:00:00Z' });
+    const states: string[] = [];
+    const watched: FilesFake = {
+      ...files,
+      writeText: async (path, text) => {
+        if (path === STATE_PATH) states.push(text);
+        return files.writeText(path, text);
+      },
+    };
+    await sync(watched, completed('2026-12-24'));
+    // The state after the first window of four is all that a killed run leaves.
+    const resumed = createFilesFake({ texts: { ...Object.fromEntries(files.written), [STATE_PATH]: states[0] ?? '' } });
+
+    await sync(resumed, completed('2026-12-24'), { at: '2026-09-10T14:00:00Z' });
+
+    expect(resumed.moves.map((move) => move.from)).toEqual(['kb/To Do/Tasks/undated/Task e.md']);
+  });
+});
