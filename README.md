@@ -32,14 +32,25 @@ the tag `v3.1.0`. The sign-in is the program `ask-marcel-office-auth` of `ask-ma
 ## Requirements
 
 - [Bun](https://bun.sh) 1.2 or newer
-- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` of [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli). Install it from a clone of that repo: its [CONTRIBUTING.md](https://github.com/ask-marcel/ask-marcel-office-cli/blob/main/CONTRIBUTING.md) gives the build. Do not install `@ask-marcel/office-auth` from npm: the package there is a placeholder that is not from this project. Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, an `ask-marcel-office-sync` run that asks you questions (the picker) can open a browser where you sign in again. `ask-marcel-office-sync update`, `ask-marcel-office-sync get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
+- [Node.js](https://nodejs.org) 20 or newer, for the sign-in program
+- A Microsoft 365 account, and the sign-in command `ask-marcel-office-auth` of [ask-marcel-office-cli](https://github.com/ask-marcel/ask-marcel-office-cli) 3.1.0 or newer. Do not install `@ask-marcel/office-auth` from npm: that package is a placeholder that is not from this project. Run `ask-marcel-office-auth login` one time before the first run. When the sign-in lapsed, an `ask-marcel-office-sync` run that asks you questions (the picker) can open a browser where you sign in again. `ask-marcel-office-sync update`, `ask-marcel-office-sync get` and a run with `--yes` do not open a browser: they stop and tell you to run `ask-marcel-office-auth login`
 
 ## Install
 
-Get ask-marcel-office-sync in one of two ways:
+Get ask-marcel-office-sync in one of three ways:
 
-- **With the Ask Marcel skill.** The program of [ask-marcel](https://github.com/ask-marcel/ask-marcel) holds ask-marcel-office-sync and the sign-in. There is nothing else to install.
-- **From a clone of this repo:**
+- **With the Ask Marcel skill.** The program of [ask-marcel](https://github.com/ask-marcel/ask-marcel) holds this tool and the sign-in, from its first release on. There is nothing else to install.
+- **From a release.** The first line installs the sign-in, the second this tool:
+
+```bash
+bun add --global ask-marcel-office-cli@3
+bun add --global https://github.com/ask-marcel/ask-marcel-office-sync/releases/download/v0.3.0/ask-marcel-office-sync-0.3.0.tgz
+ask-marcel-office-auth login
+ask-marcel-office-sync --help
+```
+
+- **From a clone of this repo**, to change the code. There, `bun run sync` replaces `ask-marcel-office-sync` in the
+  commands below, and `bun test` runs the suite:
 
 ```bash
 git clone https://github.com/ask-marcel/ask-marcel-office-sync.git
@@ -48,11 +59,9 @@ bun install
 bun run sync --help
 ```
 
-In a clone, `bun run sync` replaces `ask-marcel-office-sync` in the commands below. `bun test` runs the suite.
-
 The package `ask-marcel-decant` on npm is version 0.1.1 of 12 November 2026. It is older than this page:
-do not use it. `package.json` is marked `private`, so nobody can publish a new one while the libraries in
-`vendor/` are not in a registry.
+do not use it. This tool is not on npm: `package.json` is marked `private`, because the libraries in `vendor/`
+are not in a registry.
 
 ### Change from the version with the old name
 
@@ -529,6 +538,9 @@ ask-marcel-office-sync update --timezone Asia/Shanghai
 ```
 
 A dry run keeps nothing. The change does not move a thread folder that is already in `kb/`.
+
+There is one limit in this version: do not move an existing knowledge base to a zone further west. Some
+chat messages can then be in `_archive/` only. After a move further east, some can be in two notes.
 
 ### Options
 
