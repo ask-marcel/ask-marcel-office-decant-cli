@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
 import { NOT_CONVERTED } from '../domain/retry-policy.ts';
+import type { MarcelCommand } from '../infra/drive-reader-marcel.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -36,6 +37,15 @@ const SITE = {
   lastRun: '',
   drives: { d1: { name: 'Documents', deltaLink: 'cursor', items: {}, retry: { a: documentOf('a'), b: documentOf('b'), c: documentOf('c'), d: documentOf('d') } } },
 };
+const CALENDAR = {
+  version: 1,
+  source: { kind: 'calendar', id: 'calendar', name: 'Calendar' },
+  lastRun: '',
+  events: {},
+  deltaLink: 'cursor',
+  retry: Object.fromEntries(['a', 'b', 'c', 'd'].map((id) => [id, { attempts: 3, version: 'unread', name: id, reason: 'busy', asked: LONG_BEFORE }])),
+};
+
 const parts = (texts: Readonly<Record<string, object>>, directories: Readonly<Record<string, ReadonlyArray<string>>>): DepOverrides => ({
   files: createFilesFake({ directories, texts: Object.fromEntries(Object.entries(texts).map(([path, state]) => [path, JSON.stringify(state)])) }),
   logger: createLoggerFake(),
@@ -55,6 +65,39 @@ const CONFIG = readConfig({ env: {}, interactive: false, timezone: '', machineTi
 const UPDATE = { command: 'update' as const, driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false };
 
 describe('the wired run, when Microsoft is busy', () => {
+  it('asks for three items out of tries without a wait, and leaves the rest', async () => {
+    const waits: number[] = [];
+    const asked: string[] = [];
+    const answered = (value: unknown): MarcelCommand => ({ execute: async () => ok(value) });
+    const deps = buildDeps(CONFIG, {
+      ...parts({ 'kb/Calendar/.sync-state.json': CALENDAR }, { kb: ['Calendar'] }),
+      reader: createDriveReaderFake(),
+      team: createTeamReaderFake(),
+      api: {
+        graph: {},
+        fs: {},
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+        commands: {
+          'next-page': answered({ value: [] }),
+          'list-calendar-view': answered({ value: [] }),
+          'get-calendar-event': {
+            execute: async (_graph, params) => {
+              asked.push(params['eventId'] ?? '');
+              return err({ type: 'api_error', status: 429, message: 'TooManyRequests' });
+            },
+          },
+        },
+      },
+    });
+
+    await deps.runSync(UPDATE);
+
+    expect(asked).toEqual(['a', 'b', 'c']);
+    expect(waits).toStrictEqual([]);
+  });
+
   it('asks for three documents out of tries, and leaves the rest', async () => {
     const converted: string[] = [];
     const fake = createDriveReaderFake({ pages: [{ items: [], skipped: 0, deltaLink: 'cursor' }] });
