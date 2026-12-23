@@ -101,6 +101,14 @@ describe('settings that name a time zone this computer does not know', () => {
     expect(files.written.get(SETTINGS)).toContain('Asia/Shangai');
   });
 
+  it('are named by a dry run with the file they are in, when it still has its old name', async () => {
+    const { deps, prompt } = await wired(createFilesFake({ texts: { 'kb/.decant.json': `{"since": "2026-12-01"${WRONG}}` } }));
+
+    await deps.runSync({ ...MAILBOX, dryRun: true });
+
+    expect(warningsOf(prompt)).toEqual([WARNING.replace('.sync-settings.json', '.decant.json')]);
+  });
+
   it('are named by a prune', async () => {
     const { deps, prompt } = await wired(holding(WRONG));
 
@@ -145,7 +153,7 @@ describe('settings that name a time zone this computer does not know', () => {
 
 describe('chats filed in a time zone this computer does not know', () => {
   const REASON =
-    'this computer does not know the time zone the chats were filed in (Nowhere/Land), so no chat was read or changed. Run ask-marcel-office-sync on a computer that knows it, or install a newer version';
+    'this computer does not know the time zone the chats were filed in (Nowhere/Land), so no chat was read or filed. Run ask-marcel-office-sync on a computer that knows it, or install a newer version';
   const UPDATE: RunSyncInput = { ...RUN, command: 'update' };
 
   // A knowledge base that holds mail, a calendar, the chats and a task list, its chat state then given

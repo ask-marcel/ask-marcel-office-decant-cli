@@ -19,7 +19,9 @@ export const readKeptConfig = async (input: ConfigInput, files: Files): Promise<
   const config = readConfig({ ...input, storedTimezone: kept.ok ? parseKeptZone(kept.value.text) : undefined });
   // A zone named for the run takes the place of the one in the settings, so there is nothing to warn of.
   const unknown = kept.ok && input.timezone === '' ? unknownKeptZone(kept.value.text) : undefined;
-  return unknown === undefined ? config : { ...config, zoneWarning: renderUnknownZone(unknown, config.timezone) };
+  if (!kept.ok || unknown === undefined) return config;
+  const file = kept.value.path.slice(kept.value.path.lastIndexOf('/') + 1);
+  return { ...config, zoneWarning: renderUnknownZone(file, unknown, config.timezone) };
 };
 
 // A knowledge base that keeps a reach keeps its zone beside it: written when none is kept yet, as in
