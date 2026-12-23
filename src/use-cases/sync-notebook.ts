@@ -11,6 +11,8 @@ import {
   withPage,
   withoutPage,
 } from '../domain/notebook-state.ts';
+import { lostPicturesFailure, lostPicturesNotice } from '../domain/notebook-pictures.ts';
+import type { LostPicture } from '../domain/notebook-pictures.ts';
 import type { ListedPage, NotebookState, PageRecord, PlannedPage } from '../domain/notebook-state.ts';
 import type { Notebook, NotebookSection } from '../domain/onenote.ts';
 import type { Change } from '../domain/change-row.ts';
@@ -28,8 +30,8 @@ import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, lastAsked, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
-import type { Unread } from '../domain/retry-ledger.ts';
-import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import type { Attempts, Unread } from '../domain/retry-ledger.ts';
+import { NOT_BY_DAY, dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { withGaveUp } from '../domain/report.ts';
@@ -172,13 +174,36 @@ const rowsOf = (row: Change | undefined): ReadonlyArray<Change> => (row === unde
 
 const reportName = (entry: ListedPage): string => `${placeOf(entry.section)}/${entry.page.title}`;
 
+// What a page that landed without some of its pictures adds: a failure and a try, for a picture that
+// was refused, and nothing for one that is too large, which its note says.
+type Owing = { readonly retry: (ledger: Attempts | undefined) => Attempts | undefined; readonly failed: number; readonly notes: Partial<RunNotes>; readonly busy?: boolean };
+
+const owingFor = (deps: SyncNotebookDeps, state: NotebookState, entry: ListedPage, lost: ReadonlyArray<LostPicture>): Owing => {
+  const { id, lastModified } = entry.page;
+  const failure = lostPicturesFailure(lost);
+  if (failure === undefined) return { retry: (ledger) => clearAttempt(ledger, id), failed: 0, notes: {} };
+  deps.logger.warn('page.pictures-failed', { page: id, pictures: lost.length });
+  const day = failure.known ? dayOfRun(deps.clock.nowIso()) : NOT_BY_DAY;
+  const attempt = nextAttempt(state.retry?.[id], lastModified, reportName(entry), failure.reason, day);
+  const notes = isGivenUp(attempt, lastModified) ? {} : { failed: [{ path: reportName(entry), reason: failure.reason }] };
+  return { retry: (ledger) => recordAttempt(ledger, id, attempt), failed: 1, notes, busy: isBusy(failure.reason) };
+};
+
 const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, state: NotebookState, planned: PlannedPage): Promise<Done> => {
   const { entry, file } = planned;
-  const markdown = await deps.reader.pageMarkdown(input.notebook, entry.page.id);
+  const lost: LostPicture[] = [];
+  const markdown = await deps.reader.pageMarkdown(input.notebook, entry.page.id, (picture) => lost.push(picture));
   const written = markdown.ok
     ? await deps.files.writeText(
         file,
-        renderNotebookPage({ entry, notebook: input.notebook.name, notebookId: input.notebook.id, markdown: markdown.value, syncedAt: deps.clock.nowIso() })
+        renderNotebookPage({
+          entry,
+          notebook: input.notebook.name,
+          notebookId: input.notebook.id,
+          markdown: markdown.value,
+          notice: lostPicturesNotice(lost),
+          syncedAt: deps.clock.nowIso(),
+        })
       )
     : markdown;
   const id = entry.page.id;
@@ -199,7 +224,14 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
     when: entry.page.lastModified,
     archived: aside.moved[0]?.to,
   });
-  return { apply: (carried) => ({ ...withPage(carried, id, record), retry: clearAttempt(carried.retry, id) }), counted: { converted: 1 }, notes: {}, rows: rowsOf(row) };
+  const owing = owingFor(deps, state, entry, lost);
+  return {
+    apply: (carried) => ({ ...withPage(carried, id, record), retry: owing.retry(carried.retry) }),
+    counted: { converted: 1, failed: owing.failed },
+    notes: owing.notes,
+    busy: owing.busy,
+    rows: rowsOf(row),
+  };
 };
 
 // A page out of tries has its one try a day, which the run can leave for the next one.

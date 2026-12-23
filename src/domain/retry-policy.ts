@@ -56,6 +56,8 @@ export const dueAgain = (entry: { readonly reason: string; readonly asked?: stri
 // the last try of an item out of tries, and nothing for any other.
 export const lastTriesLast = <T>(work: ReadonlyArray<T>, askedOf: (item: T) => string | undefined): ReadonlyArray<T> =>
   work.toSorted((left, right) => compareText(askedOf(left) ?? '', askedOf(right) ?? ''));
+// The day given to an item out of tries that no later day asks for again: it waits for a change.
+export const NOT_BY_DAY = '9999-12-31';
 
 // The day a run counts its tries on, in UTC as every moment of a run is.
 export const dayOfRun = (nowIso: string): string => nowIso.slice(0, 10);

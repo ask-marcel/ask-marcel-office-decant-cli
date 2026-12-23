@@ -108,6 +108,10 @@ export const withoutPage = (state: NotebookState, id: string): NotebookState => 
 // A page with the section it was listed under, which is where it is filed.
 export type ListedPage = { readonly page: NotebookPage; readonly section: NotebookSection };
 
+// A page written without its pictures is on record at its version, and its entry in the ledger says
+// that it is asked for again.
+const isOwed = (state: NotebookState, page: NotebookPage): boolean => state.retry?.[page.id]?.version === page.lastModified;
+
 export type NotebookWork = { readonly write: ReadonlyArray<ListedPage>; readonly archive: ReadonlyArray<{ readonly id: string; readonly record: PageRecord }> };
 
 // What the run owes, from the whole listing against the ledger: a new page and a changed one are
@@ -129,7 +133,7 @@ export const notebookWorklist = (
     write: listed
       .filter(
         (entry) =>
-          state.pages[entry.page.id]?.lastModified !== entry.page.lastModified &&
+          (state.pages[entry.page.id]?.lastModified !== entry.page.lastModified || isOwed(state, entry.page)) &&
           !isBefore(entry.page.lastModified, since) &&
           !isLeftAlone(state.retry?.[entry.page.id], entry.page.lastModified, today) &&
           !(state.pages[entry.page.id] === undefined && prunedAway(state.prunedBefore, entry.page.lastModified, false))

@@ -8,6 +8,8 @@ export type RenderNotebookPageInput = {
   readonly notebook: string;
   readonly notebookId?: string;
   readonly markdown: string;
+  // Said under the title when the note does not hold each picture of the page.
+  readonly notice?: string;
   readonly syncedAt: string;
 };
 
@@ -31,7 +33,7 @@ const fieldsOf = (input: RenderNotebookPageInput): ReadonlyArray<FrontMatterFiel
 // nothing is headed and no more.
 const bodyOf = (input: RenderNotebookPageInput): string => {
   const said = input.markdown.trim();
-  return [`# ${input.entry.page.title}`, ...(said.length === 0 ? [] : ['', said])].join('\n');
+  return [`# ${input.entry.page.title}`, ...(input.notice === undefined ? [] : ['', input.notice]), ...(said.length === 0 ? [] : ['', said])].join('\n');
 };
 
 export const renderNotebookPage = (input: RenderNotebookPageInput): string => withFrontMatter(renderFrontMatter(fieldsOf(input)), bodyOf(input));
