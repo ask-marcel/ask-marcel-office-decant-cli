@@ -37,14 +37,31 @@ the process.
 
 - The file of that run holds the rows of the items that the run wrote before it stopped. Use these
   rows: the items are in `kb/`, and their state is saved.
-- A killed run prints no `changes:` line. The last line of its file can be cut. Skip a last line
-  that is not valid JSON.
+- A killed run prints no `changes:` line. The last line of its file can be cut. Each run has its own
+  file, so no later run writes after that line.
 - A run got to the end if and only if `last_run` in `kb/.last-update.json` is equal to the `run` of
   its rows. A stopped or killed run does not change `last_run`.
-- A row can come again in the next run. This occurs when the process was killed after ask-marcel-office-sync wrote
+- A row can come again in the next run. This occurs when the run stopped or was killed after ask-marcel-office-sync wrote
   the row and before it saved the state. The repeated row has the same `source_kind`, `source`,
   `key`, `kind`, `what` and ids, and a later `run`. Thus ask-marcel-office-sync gives each change one time or
   more, never zero times. A caller must accept a row that it already has.
+- There is one exception. ask-marcel-office-sync does not wait until the disk has each row for good. If the
+  computer loses its power or its system stops, the rows of the last moments can be missing, although
+  their items are in `kb/`.
+
+### A line that is not valid JSON
+
+Skip each line that is not valid JSON, at the end of the file or in the middle, and read the lines
+after it.
+
+- When a row cannot be written (for example, the disk is full), ask-marcel-office-sync takes back what it wrote of
+  that row, and the file ends with the last whole row. The source stops, and it does not save the
+  item as done. The next run writes the item and gives its row again. Thus no change is lost.
+- When the disk also refuses to take the text back, a part of a row stays. The next row starts on a new
+  line. Thus only the part is not valid JSON.
+- In a file of version 0.3.0 or older, the next row can stand on the same line, behind the part. That
+  row is lost, and no later run gives it again. If a line in the middle of such a file is not valid
+  JSON, one change or more can be missing.
 
 ## The folder name
 

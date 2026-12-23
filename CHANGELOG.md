@@ -28,6 +28,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
   failed, with exit code 3, until its messages come. If you used 0.3.0, you have nothing to do: the first run of
   this version reads the chats that 0.3.0 gave up.
+- **A full disk no longer damages the change file or hides a change.** Before, a part of a row could stay in
+  `changes.jsonl` with the next row on the same line, and nobody could read either. In a group inbox, a thread whose
+  row could not be written could be passed over for good. Now the part is taken back, the source stops, and the next
+  run gives each of its changes.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
