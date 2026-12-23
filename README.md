@@ -1970,6 +1970,14 @@ is not filed under a guess. The run names it as failed, keeps it in its state, a
 again until it is filed. When Microsoft 365 is busy for three conversations in a row, the run asks for no
 more of them and keeps the rest for the next run. New conversations come first.
 
+Version 0.3.0 could miss such a conversation and did not write down which one. So the first run of a later
+version looks one time for mail that is missing. It reads the list of each folder from the start, or from the
+day of `--since`, with one question for 100 messages: about 500 questions for 50,000 messages. It files each
+conversation that is not in the knowledge base, and it does not write again the ones that are there. When it
+ends, a line on the screen says how many conversations were missing. If the run is stopped, the next one goes on.
+If Microsoft 365 refuses a folder, the run names that folder as failed, and each next run reads it again. A dry
+run does not make this search.
+
 The day is the day in the zone of the knowledge base (see Time zone). Every
 timestamp Graph returns is UTC, so a message received at 16:40Z is the next day in a UTC+8 tenant,
 and the folder name is written once.

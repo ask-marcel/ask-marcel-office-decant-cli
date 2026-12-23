@@ -549,3 +549,6 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   next write of the thread converts it again. A refused text of a PDF is such a part and not a whole
   failure as in a library: the thread is written all the same, and the PDF is worth keeping beside it.
   Only `unrenderable` says that a PDF has no text layer. Each other error says nothing about the file.
+- [gotcha] A folder cursor says only what changed after it, so an item that an older version lost comes back
+  only from a read from the start. Keep the cursor beside that read: only the cursor names what was removed.
+  The state holds where the read stands, and one folder that is always refused must not hold the others.
