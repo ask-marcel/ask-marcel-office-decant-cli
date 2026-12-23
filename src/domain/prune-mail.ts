@@ -20,7 +20,7 @@ const keepFolderOf = (messages: ReadonlyArray<MessageRecord>, keepFolders: Reado
 
 // Why a thread is live: an open follow-up flag, an unsent draft, a message in a keep folder. A draft in
 // the trash or the junk folder (`binned`, by id) was put away, so it does not keep the thread. A draft
-// whose folder decant does not know as one of those keeps it.
+// whose folder ask-marcel-office-sync does not know as one of those keeps it.
 const liveReason = (messages: ReadonlyArray<MessageRecord>, keepFolders: ReadonlyArray<string>, binned: ReadonlySet<string>): string | undefined => {
   if (messages.some((message) => message.flag === OPEN_FLAG)) return 'open follow-up flag';
   if (messages.some((message) => message.draft && !binned.has(message.folderId))) return 'unsent draft';

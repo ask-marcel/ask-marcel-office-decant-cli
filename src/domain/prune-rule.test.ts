@@ -27,7 +27,7 @@ describe('what a prune does with one unit', () => {
     expect(judge({ ...unit, live: 'not completed', activity: '2026-12-01T09:00:00Z' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'young' });
   });
 
-  it('a unit whose age decant cannot tell stays, with the reason, whatever its last activity', () => {
+  it('a unit whose age ask-marcel-office-sync cannot tell stays, with the reason, whatever its last activity', () => {
     expect(judge({ ...unit, unknown: 'state not known' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'keep', reason: 'state not known' });
     expect(judge({ ...unit, activity: '2026-12-01T09:00:00Z' }, '2026-11-25', KEEP_NONE)).toEqual({ kind: 'keep', reason: 'date not known' });
   });

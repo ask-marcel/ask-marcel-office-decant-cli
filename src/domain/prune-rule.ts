@@ -3,8 +3,8 @@ import { err, ok } from './result.ts';
 import { isBefore, startDay } from './sync-window.ts';
 
 // One unit as a source sees it. `age` is the last moment it was live, when it is not live now and
-// decant can tell; `live` is why it is live now; `activity` is its last activity, which says whether a
-// live unit is old enough to name; `unknown` is why decant cannot tell its age.
+// ask-marcel-office-sync can tell; `live` is why it is live now; `activity` is its last activity, which says whether a
+// live unit is old enough to name; `unknown` is why ask-marcel-office-sync cannot tell its age.
 export type UnitFacts = {
   readonly key: string;
   readonly age?: string;
@@ -29,7 +29,7 @@ export const keepKey = (sourceKind: string, source: string, key: string): string
 const keep = (reason: string): Verdict => ({ kind: 'keep', reason });
 
 // A live unit is named only when its last activity is before the limit day: an open task from today is
-// not news. A unit whose age decant cannot tell always stays (rule 4).
+// not news. A unit whose age ask-marcel-office-sync cannot tell always stays (rule 4).
 export const judge = (unit: UnitFacts, limit: string, keepList: ReadonlySet<string>): Verdict => {
   if (unit.live !== undefined) return isBefore(unit.activity ?? '', limit) ? keep(unit.live) : { kind: 'young' };
   if (unit.age === undefined) return keep(unit.unknown ?? DATE_NOT_KNOWN);

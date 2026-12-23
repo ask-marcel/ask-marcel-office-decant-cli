@@ -25,7 +25,7 @@ const queuedIds = (drive: DriveState): ReadonlySet<string> => new Set(drive.pend
 
 // A file is live while a unit that stays links to it, and is aged by its last change. A file queued or
 // owed another try is not settled, and a file with no time cannot be told: each of them stays. With
-// links decant cannot read, a file stays as a live one does: named only when it is old.
+// links ask-marcel-office-sync cannot read, a file stays as a live one does: named only when it is old.
 const factsOf = (
   drive: DriveState,
   place: LibraryPlace,

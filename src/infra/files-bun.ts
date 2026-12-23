@@ -55,7 +55,7 @@ const listDirectoryNamesAt = async (path: string): Promise<Result<ReadonlyArray<
 };
 
 // Beside the file, under a name nothing else takes: eight characters, inside the room the names are
-// planned with for what decant adds after them.
+// planned with for what ask-marcel-office-sync adds after them.
 const besideOf = (path: string): string => `${path}.~${crypto.randomUUID().slice(0, 6)}`;
 
 // A file another program holds open for a moment (OneDrive uploading it, a virus scanner reading it)
