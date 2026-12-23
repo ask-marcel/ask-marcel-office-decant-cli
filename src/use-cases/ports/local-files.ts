@@ -1,6 +1,6 @@
 import type { Result } from '../../domain/result.ts';
 
-// What a path of the disk names, for `decant get` of a file on the disk: a file with its size and the
+// What a path of the disk names, for `ask-marcel-office-sync get` of a file on the disk: a file with its size and the
 // time it changed, a folder, or nothing.
 export type LocalEntry = { readonly kind: 'file'; readonly size: number; readonly modified: string } | { readonly kind: 'folder' } | { readonly kind: 'missing' };
 

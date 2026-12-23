@@ -17,7 +17,7 @@ export const PICKED_LOCAL = 'Picked/Local';
 // the computer, so the note keeps only the name of the file.
 const LOCAL_SOURCE = 'local file';
 
-// The causes that a person can correct before any work: `decant get` ends with exit code 2 for them.
+// The causes that a person can correct before any work: `ask-marcel-office-sync get` ends with exit code 2 for them.
 export const REFUSED_PATHS: ReadonlySet<string> = new Set(['inside-export-folder', 'folder']);
 
 export type GetLocalDeps = {

@@ -30,7 +30,7 @@ export type ConvertAttachmentDeps = {
   readonly unpackArchive: (path: string) => Promise<Result<ArchiveEntries, { readonly kind: string; readonly message: string }>>;
   // Reads a file already on disk, which is what a part taken out of a saved email is by then.
   readonly convertLocal: (path: string) => Promise<Result<string, { readonly kind: string; readonly message: string }>>;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
 };
 

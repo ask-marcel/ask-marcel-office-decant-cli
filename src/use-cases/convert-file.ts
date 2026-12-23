@@ -22,7 +22,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 
 // What a conversion reads of one file: a library file through Graph, or a file of the disk with no
-// Graph call at all (`decant get <path>`).
+// Graph call at all (`ask-marcel-office-sync get <path>`).
 export type ConvertReader = Pick<DriveReader, 'markdown' | 'pdf' | 'bytes' | 'images' | 'localMarkdown' | 'localArchive'>;
 
 export type ConvertFileDeps = {
@@ -31,7 +31,7 @@ export type ConvertFileDeps = {
   readonly clock: Clock;
   readonly logger: Logger;
   readonly progress: Progress;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
 };
 

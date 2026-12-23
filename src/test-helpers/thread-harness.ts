@@ -75,7 +75,7 @@ export const run = async (
     attachments?: Record<string, AttachmentRecord>;
     // What the source is called, so a test can render a thread as a group inbox rather than the mailbox.
     sourceName?: string;
-    // How long a path may be as decant writes it, so a test can put the knowledge base deep on a disk.
+    // How long a path may be as ask-marcel-office-sync writes it, so a test can put the knowledge base deep on a disk.
     pathBudget?: number;
     // The name of each mail folder by its id, as the sync hands them to the render.
     folders?: Record<string, string>;

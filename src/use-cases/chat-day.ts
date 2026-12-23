@@ -36,7 +36,7 @@ export type ChatDayDeps = {
   readonly kbRoot: string;
   // The zone the knowledge base counts its days in.
   readonly timezone: string;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // Where the files a day lets go that would not move under the archive are written down.
   readonly writeDown?: WriteDown;
