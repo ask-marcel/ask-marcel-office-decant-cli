@@ -106,7 +106,8 @@ type Placed = {
   // and its line, and only the report names these.
   readonly leftOut?: ReportEntry;
   readonly kept?: boolean;
-  // What the card says of a file that is neither left out nor failed, a share link.
+  // What the card says of a file that is neither left out nor failed: a share link, or what this write
+  // was refused of a file it named as failed for an earlier message.
   readonly note?: string;
   readonly hash?: string;
 };
@@ -158,6 +159,9 @@ type Placing = {
   readonly shared: Record<string, AttachmentRecord>;
   // Every name a file of the thread holds or this write gave out, as it lands on disk.
   readonly taken: string[];
+  // The contents this write converted, so a file that landed without a part of it is asked for one
+  // time in a write, however many messages carried it.
+  readonly converted: Set<string>;
 };
 
 // One file as a message carried it, and the name it was written under before, when it was.
@@ -188,7 +192,6 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
   // recorded. A card for a file too large to pull, or of a kind nothing reads, is the only place
   // its arrival and the reason are written down, and the body needs a name to link at.
   const { messageId, attachment } = arrival;
-  const inline = isInlinePicture(attachment);
   if (attachment.kind === 'reference') return { asName: reserve(placing, nameOf(place, placing, arrival)), paths: [], note: SHARED_LINK };
   // Named by its content type before a byte is fetched, so a file too large to fetch is named so too.
   const typed = withName(arrival, typedName(attachment));
@@ -202,7 +205,16 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
     if (arrival.recorded !== undefined) return keptAs(placing, arrival.recorded, failed);
     return { asName: reserve(placing, nameOf(place, placing, typed)), paths: [], failed };
   }
-  const hash = address.value.hash;
+  return placeContent(deps, place, placing, { arrival, typed, address: address.value }, stamp);
+};
+
+// One file whose bytes, or whose rendering, are in hand: as it came, and as its content type names it.
+type Arrived = { readonly arrival: Arrival; readonly typed: Arrival; readonly address: Addressed };
+
+const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, arrived: Arrived, stamp: DocumentStamp): Promise<Placed> => {
+  const { arrival, typed, address } = arrived;
+  const { hash } = address;
+  const inline = isInlinePicture(arrival.attachment);
   // Within this thread only. A signature riding on ten messages of one conversation is converted
   // once; the same file arriving in another thread is written there too, because a thread folder
   // that has to reach into another thread to be read is not self-contained.
@@ -213,16 +225,29 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
   // A file the thread holds already keeps the name it was written under and takes no second one, so a
   // file joining it is numbered as though both had come in one write. A picture keeps its place in the
   // names however it is stored, so what follows it is numbered the same whether or not it was.
-  if (seen !== undefined) {
+  if (seen !== undefined && isSettled(placing, hash, seen)) {
     if (inline) reserve(placing, nameOf(place, placing, typed));
-    return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, media: seen.media, hash };
+    return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, media: seen.media, note: seen.lost, hash };
   }
+  placing.converted.add(hash);
   // A content new to the thread is named by what it is. A name the thread gave it before stays.
-  const named = withName(typed, address.value.name);
-  const asName = reserve(placing, freshName(place, placing, named));
-  const fresh: Fresh = { messageId, attachment: named.attachment, sentAs: attachment.name, stamp, asName, hash, inline, rendered: address.value.rendered };
+  const named = withName(typed, address.name);
+  const asName = seen?.name ?? reserve(placing, freshName(place, placing, named));
+  const fresh: Fresh = { messageId: arrival.messageId, attachment: named.attachment, sentAs: arrival.attachment.name, stamp, asName, hash, inline, rendered: address.rendered };
   if (inline) return convertPicture(deps, place, placing, fresh);
-  return convertFresh(deps, place, placing.store, fresh);
+  const held = seen !== undefined || arrival.recorded === asName;
+  return convertAttached(deps, place, placing, fresh, held);
+};
+
+// Nothing left to ask the source for in this write: the file landed whole, or this write asked for
+// the part it lacks already.
+const isSettled = (placing: Placing, hash: string, record: AttachmentRecord): boolean => record.lost === undefined || placing.converted.has(hash);
+
+// A file the thread wrote before under this name, now refused whole, keeps the text it has, as one
+// whose bytes do not come does.
+const convertAttached = async (deps: FileDeps, place: FilePlace, placing: Placing, fresh: Fresh, held: boolean): Promise<Placed> => {
+  const placed = await convertFresh(deps, place, placing.store, fresh);
+  return held && placed.failed !== undefined && placed.primary === undefined ? keptAs(placing, fresh.asName, placed.failed) : placed;
 };
 
 // A picture is converted once for the run: a thread that meets one another thread converts, or did,
@@ -286,7 +311,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
   const outcome = await deps.convertAttachment({ messageId, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline });
   if (outcome.kind === 'skipped') return { asName, paths: [], skipped: { path: sentAs, reason: skipReason(outcome.reason, place.maxBytes, attachment.name) } };
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
-  into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media };
+  into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   const leftOut = outcome.leftOut === undefined ? {} : { leftOut: cutArchiveEntry(sentAs, outcome.leftOut) };
   return {
@@ -296,6 +321,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
     picture: inline ? outcome.primary : undefined,
     media: outcome.media,
     hash,
+    ...(outcome.lost === undefined ? {} : { failed: { path: sentAs, reason: outcome.lost } }),
     ...leftOut,
   };
 };
@@ -415,6 +441,7 @@ export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: Rea
     // A file of a message gone that would not move aside, or one waiting on a read, is on disk until a
     // run moves it, and its name with it.
     taken: [...Object.values(place.names ?? {}), ...Object.values(store).map((record) => record.name), ...namesHeldIn(`${place.here}/${ATTACHMENTS_FOLDER}`, place.held)],
+    converted: new Set(),
   };
   // A signature logo rides on every message of a thread, so the same file is offered many times.
   // Every offer is fetched and hashed rather than recognised beforehand by its name and length: a

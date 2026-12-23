@@ -89,6 +89,9 @@ export type AttachmentRecord = {
   readonly paths: ReadonlyArray<string>;
   readonly primary: string;
   readonly media: ReadonlyArray<string>;
+  // What the source refused of a file that landed: the next write of its thread converts it again.
+  // Additive, so `STATE_VERSION` stays where it is.
+  readonly lost?: string;
 };
 
 // Bumped whenever the shape below, or the layout it describes, changes. A file written by another
@@ -217,11 +220,13 @@ export const linkedOf = (entry: Record<string, unknown>): LinkedRecord => ({ pat
 // wrote, which is the only one for a document and the file itself for everything else.
 export const attachmentOf = (entry: Record<string, unknown>): AttachmentRecord => {
   const paths = pathList(entry['paths']);
+  const lost = readString(entry, 'lost');
   return {
     name: readString(entry, 'name') ?? '',
     paths,
     primary: posixPath(readString(entry, 'primary') ?? paths[0] ?? ''),
     media: pathList(entry['media']),
+    ...(lost === undefined ? {} : { lost }),
   };
 };
 
