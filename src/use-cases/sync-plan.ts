@@ -1,4 +1,4 @@
-import { prunedAway } from '../domain/prune-mark.ts';
+import { prunedAway, withAge } from '../domain/prune-mark.ts';
 import { agesOf, planAge, prunedPlanTask } from '../domain/prune-tasks.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
@@ -14,6 +14,7 @@ import {
   planTaskFiles,
   planTaskMarks,
   serializePlanState,
+  showsWrongDay,
   withTask,
   withoutTask,
 } from '../domain/plan-state.ts';
@@ -246,12 +247,13 @@ const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanSta
   // Planner gives no time for a change to a task.
   const row = writtenChange({
     item: itemOf(deps, input, id),
-    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint, marks: before.marks },
+    // The same version with other marks is a day an earlier run read wrong, not a change in Planner.
+    before: before === undefined ? undefined : { file: before.file, version: before.fingerprint, marks: before.fingerprint === fingerprint ? record.marks : before.marks },
     after: { file: planned.file, version: fingerprint, marks: record.marks },
     archived,
   });
   return {
-    apply: (carried) => ({ ...withTask(carried, id, record), retry: clearAttempt(carried.retry, id) }),
+    apply: (carried) => withAge({ ...withTask(carried, id, record), retry: clearAttempt(carried.retry, id) }, id, planAge(read.task)),
     counted: { converted: 1 },
     notes: {},
     rows: row === undefined ? [] : [row],
@@ -304,15 +306,22 @@ const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, prog
 };
 
 // A task is owed when the card or the details moved, when its page belongs somewhere else now, which
-// a bucket renamed does without touching the card, or when its page has no ids yet, unless it ran out
-// of tries on this version.
+// a bucket renamed does without touching the card, when its page has no ids yet or shows a wrong day, or
+// when its last write failed, unless it ran out of tries on this version.
 // A task whose details could not be read is counted apart, before any page is written.
 const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNames): ReadonlyArray<DetailedWriting> =>
   entries.filter(hasDetails).filter(({ read, planned }) => {
     const record = state.tasks[read.task.id];
-    const fingerprint = taskFingerprint(read.task, read.details, labelsOf(read.task, labels));
-    const stale = record === undefined || record.fingerprint !== fingerprint || record.file !== planned.file || record.marks === undefined;
-    return stale && !isGivenUp(state.retry?.[read.task.id], fingerprint);
+    const named = labelsOf(read.task, labels);
+    const fingerprint = taskFingerprint(read.task, read.details, named);
+    const tried = state.retry?.[read.task.id];
+    const stale =
+      record?.fingerprint !== fingerprint ||
+      record.file !== planned.file ||
+      record.marks === undefined ||
+      tried?.version === fingerprint ||
+      showsWrongDay(state, read.task, (task) => planTaskMarks(task, read.details, named));
+    return stale && !isGivenUp(tried, fingerprint);
   });
 
 const writePages = async (

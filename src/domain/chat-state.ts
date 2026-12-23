@@ -1,3 +1,4 @@
+import { dayBefore } from './zoned-day.ts';
 import { chatFolderName, chatName } from './chat.ts';
 import type { Chat, ChatKind } from './chat.ts';
 import type { DayMessages } from './chat-document.ts';
@@ -134,15 +135,6 @@ const isFollowed = (state: ChatsState, chat: Chat): boolean => state.follow === 
 // One chat to read: the folder it is filed in, and the day its messages are asked from, absent when
 // the whole chat is.
 export type ChatRead = { readonly chat: Chat; readonly folder: string; readonly from?: string };
-
-const DAY_MS = 86_400_000;
-const DAY_LENGTH = 'YYYY-MM-DD'.length;
-
-// The day before, and none for a day nobody lived, which is where a message with no time is filed.
-const dayBefore = (day: string): string | undefined => {
-  const at = Date.parse(`${day}T00:00:00Z`);
-  return Number.isNaN(at) ? undefined : new Date(at - DAY_MS).toISOString().slice(0, DAY_LENGTH);
-};
 
 const laterOf = (left: string | undefined, right: string | undefined): string | undefined => {
   if (left === undefined || right === undefined) return left ?? right;

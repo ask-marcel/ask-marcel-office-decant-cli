@@ -66,3 +66,12 @@ export const markedDayIn = (instantIso: string, zone: string): string => {
   if (at % QUARTER_HOUR !== 0 || timeIn(instantIso, zone).endsWith(' 00:00')) return dayIn(instantIso, zone);
   return dayIn(new Date(at + HALF_DAY).toISOString(), 'UTC');
 };
+
+const DAY_MS = 86_400_000;
+const DAY_LENGTH = 'YYYY-MM-DD'.length;
+
+// The day before, and none for a day nobody lived, which is where a message with no time is filed.
+export const dayBefore = (day: string): string | undefined => {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(at) ? undefined : new Date(at - DAY_MS).toISOString().slice(0, DAY_LENGTH);
+};
