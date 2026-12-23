@@ -1,3 +1,5 @@
+import { roleOf } from './folder-role.ts';
+import type { FolderRole, FolderRoles } from './folder-role.ts';
 import { indexDay, renderIndexPage } from './index-page.ts';
 import type { IndexRow } from './index-page.ts';
 import type { Correspondent } from './mail-message.ts';
@@ -87,6 +89,8 @@ export type MessageRow = {
   readonly cc_emails: ReadonlyArray<string>;
   readonly subject: string;
   readonly folder: string;
+  // `deleted` or `junk`, or empty for any other folder. Absent until a sweep has looked.
+  readonly folder_role?: FolderRole | '';
   readonly flag: string;
   readonly categories: ReadonlyArray<string>;
   readonly importance: string;
@@ -125,7 +129,7 @@ const namesOf = (who: ReadonlyArray<Correspondent>): ReadonlyArray<string> => wh
 
 const addressesOf = (who: ReadonlyArray<Correspondent>): ReadonlyArray<string> => who.map((one) => one.address);
 
-type Placed = { readonly threadId: string; readonly record: ThreadRecord; readonly position: string };
+type Placed = { readonly threadId: string; readonly record: ThreadRecord; readonly position: string; readonly roles: FolderRoles | undefined };
 
 const messageRow = (message: MessageRecord, placed: Placed, own: ReadonlySet<string>, zone: string): MessageRow => ({
   ...arrival(message.received, zone),
@@ -139,6 +143,7 @@ const messageRow = (message: MessageRecord, placed: Placed, own: ReadonlySet<str
   cc_emails: addressesOf(message.cc),
   subject: message.subject,
   folder: message.folder,
+  ...roleOf(placed.roles, message.folderId),
   flag: flagWord(message.flag),
   categories: message.categories,
   importance: message.importance,
@@ -163,7 +168,7 @@ export const messageRows = (state: MailboxState, zone: string): ReadonlyArray<Me
   const own = new Set(state.ownAddresses);
   return Object.entries(state.threads)
     .flatMap(([threadId, record]) =>
-      (record.messages ?? []).map((message, index, all) => messageRow(message, { threadId, record, position: `${index + 1}/${all.length}` }, own, zone))
+      (record.messages ?? []).map((message, index, all) => messageRow(message, { threadId, record, position: `${index + 1}/${all.length}`, roles: state.folderRoles }, own, zone))
     )
     .toSorted((left, right) => compareText(left.utc, right.utc) || compareText(left.message_id, right.message_id));
 };
