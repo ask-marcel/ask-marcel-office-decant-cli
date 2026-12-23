@@ -1091,6 +1091,7 @@ the messages. Each run writes the file again from the state. The fields are:
 | `to`, `to_emails`, `cc`, `cc_emails` | The names and the addresses in To and in Cc. |
 | `subject` | The subject of the message. |
 | `folder` | The name of the folder of the message. It is empty when ask-marcel-office-sync does not know the folder. |
+| `folder_role` | `deleted` for a message in Deleted Items or in a folder inside it, `junk` for the same with Junk Email, else empty. It does not depend on the language of the mailbox. A line with no `folder_role` field is from before ask-marcel-office-sync looked. |
 | `flag` | `open`, `complete`, or empty for no flag. |
 | `categories`, `importance` | The categories of the message, and `low`, `normal` or `high`. |
 | `attachments`, `linked_files` | The names of the files that the message carried, and of the SharePoint files that it links to. |

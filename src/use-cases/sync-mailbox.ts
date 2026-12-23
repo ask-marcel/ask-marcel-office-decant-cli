@@ -1,3 +1,4 @@
+import { folderRoles } from '../domain/folder-role.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
 import { isExcludedFolder, syncableFolders } from '../domain/mail-folder.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
@@ -169,12 +170,14 @@ const stepFailure = (step: string, error: MailReaderError): Result<never, StepEr
 // Every folder that holds correspondence, including the ones nested inside another, and the top-level
 // ones the sweep passes over. Those are named and never read: a conversation can hold a message in
 // the outbox all the same, and the listing that named it is already in hand.
-type FolderTree = { readonly swept: ReadonlyArray<MailFolder>; readonly unswept: ReadonlyArray<MailFolder> };
+// `parents` gives the folder that each nested one sits in, by id.
+type FolderTree = { readonly swept: ReadonlyArray<MailFolder>; readonly unswept: ReadonlyArray<MailFolder>; readonly parents: Readonly<Record<string, string>> };
 
 const folderTree = async (deps: SyncMailboxDeps): Promise<Result<FolderTree, MailReaderError>> => {
   const top = await deps.reader.listFolders();
   if (!top.ok) return top;
   const found: MailFolder[] = [];
+  const parents: Record<string, string> = {};
   const queue = [...syncableFolders(top.value)];
   while (queue.length > 0) {
     const folder = queue.shift();
@@ -183,9 +186,10 @@ const folderTree = async (deps: SyncMailboxDeps): Promise<Result<FolderTree, Mai
     if (folder.childCount === 0) continue;
     const children = await deps.reader.listChildFolders(folder.id);
     if (!children.ok) return children;
+    for (const child of children.value) parents[child.id] = folder.id;
     queue.push(...syncableFolders(children.value));
   }
-  return ok({ swept: found, unswept: top.value.filter((folder) => isExcludedFolder(folder.name)) });
+  return ok({ swept: found, unswept: top.value.filter((folder) => isExcludedFolder(folder.name)), parents });
 };
 
 type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage> };
@@ -369,7 +373,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   }
   const folders = await folderTree(deps);
   if (!folders.ok) return stepFailure('listFolders', folders.error);
-  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state));
+  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value.parents);
   deps.progress.start(folders.value.swept.length, SWEEPING);
   const named = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   const swept = await sweepFolders(deps, named, folders.value.swept, input.since);
@@ -400,14 +404,18 @@ const ownAddressesRead = async (deps: SyncMailboxDeps, state: MailboxState): Pro
 
 // The ids of the trash and the junk folder, asked for only while the state does not hold them: the id
 // of a folder does not change. An empty folder names none, and a failed read leaves it to the next run.
-const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState): Promise<MailboxState> => {
+// The roles of the folders follow from them. After a failed read they stay what they were, since a trash
+// that nobody could name is not a folder with no role.
+const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents: Readonly<Record<string, string>>): Promise<MailboxState> => {
   let current = state;
+  let answered = true;
   for (const key of unknownFolders(state.wellKnown)) {
     const id = await deps.reader.wellKnownFolderId(WELL_KNOWN_FOLDERS[key]);
     if (!id.ok) deps.logger.warn('mail.well-known-unread', { wellKnown: WELL_KNOWN_FOLDERS[key], cause: id.error.kind });
+    answered = answered && id.ok;
     if (id.ok && id.value !== undefined) current = withWellKnown(current, key, id.value);
   }
-  return current;
+  return answered ? { ...current, folderRoles: folderRoles(current.wellKnown, parents) } : current;
 };
 
 const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders: ReadonlyArray<MailFolder>, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {

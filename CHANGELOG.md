@@ -15,6 +15,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
 
+### Added
+
+- `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
+  the mailbox. The first update adds it and reads no mail again for it.
+
 ### Changed
 
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
