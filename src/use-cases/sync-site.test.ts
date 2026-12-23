@@ -1471,6 +1471,109 @@ describe('following the folders of a library', () => {
     expect(logger.calls).toContainEqual({ level: 'warn', event: 'sync.reread-failed', meta: { driveId: 'b!one', itemId: '01ABC', cause: 'permanent' } });
   });
 
+  describe('a document that a moved folder took along and that Microsoft refuses to describe', () => {
+    const NEW = 'kb/SharePoint sites/Espace Contoso/Documents/Contrats 2026/Contrat.docx.md';
+    const DENIED = { '01ABC': { kind: 'permanent', status: 403, message: 'Access denied' } } as const;
+    const moved = { items: [folder('01F', 'Contrats 2026')], skipped: 0, deltaLink: 'cursor-2' };
+    const quiet = { items: [], skipped: 0, deltaLink: 'cursor-3' };
+    const first = async (): Promise<Awaited<ReturnType<typeof run>>> =>
+      run({ files: { texts: { [STATE_PATH]: recorded({ folders: { '01F': 'Projets' } }), [BEFORE]: 'the contract' } }, reader: { pages: [moved], failItemReads: DENIED } });
+    const after = async (before: FilesFake, reader: DriveReaderSeed): Promise<Awaited<ReturnType<typeof run>>> =>
+      run({ files: { texts: Object.fromEntries(before.written) }, reader: { pages: [quiet], ...reader } });
+    const copies = (files: FilesFake): ReadonlyArray<string> =>
+      [...files.written.keys()].filter((path) => path.includes('/Documents/') && path.endsWith('Contrat.docx.md') && !path.includes('_archive'));
+
+    it('is named as failed under the path it has now, and its file stays', async () => {
+      const { summary, notes, files } = await first();
+
+      expect(summary).toMatchObject({ converted: 0, archived: 0, failed: 1 });
+      expect(notes?.failed).toEqual([{ path: 'Contrats 2026/Contrat.docx', reason: 'permanent: Access denied' }]);
+      expect(copies(files)).toEqual([BEFORE]);
+    });
+
+    it('is read again by the next run, and then only one file stays, at its new place', async () => {
+      const { summary, notes, files, reader } = await after((await first()).files, { items: { '01ABC': MOVED } });
+
+      expect(reader.calls).toContain('item:01ABC');
+      expect(summary).toMatchObject({ converted: 1, failed: 0 });
+      expect(notes?.failed).toStrictEqual([]);
+      expect(copies(files)).toEqual([NEW]);
+      expect(libraryAfter(files)?.items['01ABC']?.path).toBe('Contrats 2026/Contrat.docx');
+      expect(libraryAfter(files)?.unplaced).toBeUndefined();
+    });
+
+    it('is put aside when the source no longer has it', async () => {
+      const { summary, files } = await after((await first()).files, {});
+
+      expect(summary).toMatchObject({ archived: 1, failed: 0 });
+      expect(copies(files)).toStrictEqual([]);
+      expect(libraryAfter(files)?.unplaced).toBeUndefined();
+    });
+
+    it('is not read again when the library reports it itself', async () => {
+      const { reader, files } = await after((await first()).files, { pages: [{ ...quiet, items: [MOVED] }], failItemReads: DENIED });
+
+      expect(reader.calls).not.toContain('item:01ABC');
+      expect(copies(files)).toEqual([NEW]);
+      expect(libraryAfter(files)?.unplaced).toBeUndefined();
+    });
+
+    it('is given up on by the third run, asked for one time a day after that, and still arrives', async () => {
+      const second = await after((await first()).files, { failItemReads: DENIED });
+      const third = await after(second.files, { failItemReads: DENIED });
+      const sameDay = await after(third.files, { items: { '01ABC': MOVED } });
+
+      expect([second.notes?.failed.length, third.notes?.failed.length, third.notes?.gaveUp?.length]).toEqual([1, 0, 1]);
+      expect(sameDay.reader.calls).not.toContain('item:01ABC');
+      expect(sameDay.summary.failed).toBe(0);
+      expect(sameDay.notes?.givenUp).toEqual([{ path: 'Contrats 2026/Contrat.docx', reason: 'permanent: Access denied' }]);
+      const texts = Object.fromEntries([...sameDay.files.written].map(([path, text]) => [path, text.replace('"asked": "2026-07-23"', '"asked": "2026-07-22"')]));
+      const nextDay = await run({ files: { texts }, reader: { pages: [quiet], items: { '01ABC': MOVED } } });
+      expect(copies(nextDay.files)).toEqual([NEW]);
+    });
+
+    it('is named after the path of a second move, and a busy service does not stop its library', async () => {
+      const again = { ...quiet, items: [folder('01F', 'Contrats 2027'), item({ id: '01NEW', name: 'New.docx', path: 'New.docx' })] };
+      const { summary, notes } = await after((await first()).files, { pages: [again], failItemReads: { '01ABC': { kind: 'transient', message: 'Graph is busy' } } });
+
+      expect(summary).toMatchObject({ converted: 1, failed: 1 });
+      expect(notes?.failed).toEqual([{ path: 'Contrats 2027/Contrat.docx', reason: 'transient: Graph is busy' }]);
+    });
+
+    it('still ends the site on a sign-in that lapsed', async () => {
+      expect((await after((await first()).files, { failItemReads: { '01ABC': { kind: 'auth', message: 'sign in again' } } })).ok).toBe(false);
+    });
+
+    const DOC: DriveState['items'][string] = { path: 'Projets/Contrat.docx', cTag: 'c1', outputs: [BEFORE] };
+    const waiting = (attempts: number): DriveState['unplaced'] => ({
+      '01ABC': { attempts, version: 'unread', name: 'Contrats 2026/Contrat.docx', reason: 'permanent: Access denied', ...(attempts < 3 ? {} : { asked: '2026-07-22' }) },
+    });
+
+    for (const [attempts, named] of [
+      [1, ['Contrats 2026/Contrat.docx']],
+      [3, []],
+    ] as const) {
+      it(`refused ${attempts} times: a run that only finishes the queue of a run before it names ${named.length} as failed`, async () => {
+        const pending: DriveState['pending'] = [{ kind: 'convert', item: item({ id: '01NEW', name: 'New.docx', path: 'New.docx' }) }];
+
+        const { summary, notes, reader } = await run({ files: { texts: { [STATE_PATH]: recorded({ pending, unplaced: waiting(attempts) }) } } });
+
+        expect(summary).toMatchObject({ converted: 1, failed: named.length });
+        expect(notes?.failed.map((note) => note.path)).toEqual([...named]);
+        expect(reader.calls).not.toContain('item:01ABC');
+      });
+    }
+
+    it('is forgotten when the copy no longer records it', async () => {
+      const { summary, files, reader } = await run({
+        files: { texts: { [STATE_PATH]: recorded({ folders: {}, items: { '01OTHER': DOC }, unplaced: waiting(1) }) } },
+        reader: { pages: [quiet], failItemReads: DENIED },
+      });
+
+      expect([summary.failed, reader.calls.includes('item:01ABC'), libraryAfter(files)?.unplaced]).toEqual([0, false, undefined]);
+    });
+  });
+
   // The cursor stays where it was, so the next run reads the same changes, the moved folder with them.
   it('a document under a moved folder that cannot be read for now names the library as failed, keeping the record it had', async () => {
     const before = recorded({ folders: { '01F': 'Projets' } });

@@ -3,7 +3,7 @@ import type { Change } from '../domain/change-row.ts';
 import { extensionOf, planFile } from '../domain/conversion-plan.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { libraryIndexPage } from '../domain/library-index.ts';
-import { sweptFolders, underMoved } from '../domain/drive-folders.ts';
+import { movedPath, sweptFolders, underMoved } from '../domain/drive-folders.ts';
 import type { FolderMove } from '../domain/drive-folders.ts';
 import { goneItem, sameVersion } from '../domain/drive-item.ts';
 import { fileChange, fileGone } from '../domain/file-change.ts';
@@ -13,7 +13,6 @@ import { categoryFolderOf } from '../domain/kb-category.ts';
 import { disambiguateSegment, idHash, safeRelPath, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
-import { MAILBOX_NAME, parseMailboxState } from '../domain/mail-state.ts';
 import { PEOPLE_NAME, emptyPeopleState, parsePeopleState } from '../domain/people-state.ts';
 import type { PeopleState } from '../domain/people-state.ts';
 import { hasMembers, peopleLinksOf, renderSiteMembers } from '../domain/site-members.ts';
@@ -35,7 +34,18 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
-import { dayOfRun, forgetSwept, givenUp, isBusy, nextFailure } from '../domain/retry-policy.ts';
+import { dayOfRun, forgetSwept, givenUp, isBusy, isBusyKind, nextFailure } from '../domain/retry-policy.ts';
+import {
+  UNREAD,
+  forgetAttempts,
+  gaveUpNotes as gaveUpAttempts,
+  givenUpNotes as givenUpAttempts,
+  heldAttempts,
+  isGivenUp,
+  isLeftAlone,
+  triedReads,
+} from '../domain/retry-ledger.ts';
+import type { Attempts, TriedReads, Unread } from '../domain/retry-ledger.ts';
 import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
@@ -50,6 +60,7 @@ import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
+import { heldOwnAddresses } from './own-addresses.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader, DriveReaderError, DriveSummary } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -172,13 +183,9 @@ export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise
 // `own` holds the addresses of the signed-in user, in lower case, that tell my changes from others.
 export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string> };
 
-// The addresses the mailbox sync kept for the signed-in user, with no call to Graph. Without a mailbox
-// state, or with one that cannot be read, ask-marcel-office-sync knows none, and a row cannot say who made a change.
 const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
-  const text = await files.readText(`${kbRoot}/${MAILBOX_NAME}/${STATE_FILE_NAME}`);
-  const parsed = text.ok ? parseJson(text.value) : undefined;
-  const state = parsed?.ok ? parseMailboxState(parsed.value) : undefined;
-  return new Set(state?.ok ? state.value.ownAddresses.map((address) => address.toLowerCase()) : []);
+  const held = await heldOwnAddresses(files, kbRoot);
+  return new Set(held.map((address) => address.toLowerCase()));
 };
 
 // The library as a reader scans it, made from the state. A page that will not write is logged and
@@ -323,8 +330,17 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const done = await processQueue(deps, input, drive, queued.value.state, statePath);
   if (!done.ok) return done;
   const stamped = await stampDrive(deps, drive.id, done.value);
-  const after = stamped.state.drives[drive.id];
-  return ok({ ...stamped, notes: mergeNotes(stamped.notes, { givenUp: givenUpNotes(after), gaveUp: gaveUpNotes(state.drives[drive.id], after) }) });
+  const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
+  const { unplaced } = queued.value;
+  return ok({
+    state: stamped.state,
+    summary: add(stamped.summary, { failed: unplaced.tried }),
+    notes: mergeNotes(stamped.notes, {
+      failed: unplaced.failed,
+      givenUp: [...givenUpNotes(after), ...givenUpAttempts(after?.unplaced)],
+      gaveUp: [...gaveUpNotes(before, after), ...gaveUpAttempts(before?.unplaced, after?.unplaced)],
+    }),
+  });
 };
 
 // The notes a library holds from before ask-marcel-office-sync kept the ids get them one time, after its queue, from
@@ -367,6 +383,14 @@ const gaveUpNotes = (before: DriveState | undefined, after: DriveState | undefin
 const queueUnder = (held: DriveState, since: string | undefined): DriveState =>
   held.pending.length === 0 || !narrows(held.since, since) ? held : { ...held, since, pending: withinReach(held.pending, held.items, since) };
 
+type Queued = { readonly state: SiteState; readonly unplaced: Pick<TriedReads, 'tried' | 'failed'> };
+
+// A run that only finishes a queue reads nothing by id, and still names what is waiting to be placed.
+const stillUnplaced = (ledger: Attempts | undefined): Queued['unplaced'] => {
+  const waiting = Object.values(ledger ?? {}).filter((attempt) => !isGivenUp(attempt, UNREAD));
+  return { tried: waiting.length, failed: waiting.map(({ name, reason }) => ({ path: name, reason })) };
+};
+
 // The queue goes on as it stands, with no question to Graph. One the day cut down is saved first, so
 // a run stopped again resumes the shorter queue.
 const resumeQueue = async (
@@ -375,12 +399,13 @@ const resumeQueue = async (
   state: SiteState,
   statePath: string,
   queue: { readonly driveId: string; readonly held: DriveState; readonly known: DriveState }
-): Promise<Result<{ state: SiteState }, StepError>> => {
+): Promise<Result<Queued, StepError>> => {
+  const unplaced = stillUnplaced(queue.known.unplaced);
   deps.logger.info('sync.resuming', { driveId: queue.driveId, pending: queue.known.pending.length });
-  if (queue.known === queue.held) return ok({ state });
+  if (queue.known === queue.held) return ok({ state, unplaced });
   const next = withDrive(state, queue.driveId, queue.known);
   const saved = await save(deps.files, statePath, next, input.dryRun);
-  return saved.ok ? ok({ state: next }) : saved;
+  return saved.ok ? ok({ state: next, unplaced }) : saved;
 };
 
 // Version 0.3.0 left a PDF that a password closes on the disk with no note, and recorded nothing for it.
@@ -414,7 +439,7 @@ const unsettled = (items: Manifest, again: ReadonlyArray<DriveItem>): Manifest =
   ...Object.fromEntries(again.map((item) => [item.id, { path: item.path, cTag: '', outputs: [] }])),
 });
 
-const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<{ state: SiteState }, StepError>> => {
+const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<Queued, StepError>> => {
   const held: DriveState = state.drives[drive.id] ?? { name: drive.name, pending: [], items: {}, retry: {} };
   const known = queueUnder(held, input.since);
   if (known.pending.length > 0) return resumeQueue(deps, input, state, statePath, { driveId: drive.id, held, known });
@@ -422,31 +447,27 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   if (!swept.ok) return { ok: false, error: { step: 'enumerate', cause: swept.error.kind, message: swept.error.message } };
   deps.logger.info('sync.enumerated', { driveId: drive.id, items: swept.value.items.length, skipped: swept.value.skipped });
   const folders = sweptFolders(known.folders ?? {}, swept.value.items);
-  const followed = await followMoves(deps, { driveId: drive.id, concurrency: input.concurrency }, known, swept.value.items, folders.moves);
+  const today = dayOfRun(deps.clock.nowIso());
+  const followed = await followMoves(deps, { driveId: drive.id, concurrency: input.concurrency, today }, known, swept.value.items, folders.moves);
   if (!followed.ok) return { ok: false, error: { step: 'enumerate', cause: followed.error.kind, message: followed.error.message } };
-  if (folders.moves.length > 0) deps.logger.info('sync.folders-moved', { driveId: drive.id, folders: folders.moves.length, documents: followed.value.length });
-  const items = listedItems(known, swept.value, followed.value);
+  if (folders.moves.length > 0) deps.logger.info('sync.folders-moved', { driveId: drive.id, folders: folders.moves.length, documents: followed.value.found.length });
+  const items = listedItems(known, swept.value, followed.value.found);
   const locked = await lockedPdfs(deps, input, drive, known);
   const listed = new Set(items.map((item) => item.id));
+  const unplaced = triedReads(stillHeld(known, items), [], followed.value.refused, today);
   const queued = {
     ...known,
     name: drive.name,
     deltaLink: swept.value.deltaLink,
     since: input.since,
-    pending: buildWorklist(
-      [...items, ...locked.filter((item) => !listed.has(item.id))],
-      unsettled(known.items, locked),
-      known.retry,
-      input.since,
-      state.prunedBefore,
-      dayOfRun(deps.clock.nowIso())
-    ),
+    pending: buildWorklist([...items, ...locked.filter((item) => !listed.has(item.id))], unsettled(known.items, locked), known.retry, input.since, state.prunedBefore, today),
     retry: forgetSwept(known.retry, items),
+    unplaced: unplaced.retry,
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
   const next = withDrive(state, drive.id, queued);
   const saved = await save(deps.files, statePath, next, input.dryRun);
-  return saved.ok ? ok({ state: next }) : saved;
+  return saved.ok ? ok({ state: next, unplaced }) : saved;
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back
@@ -503,31 +524,72 @@ const recordedPaths = (known: DriveState): Readonly<Record<string, string>> => (
   ...Object.fromEntries(Object.entries(known.items).map(([id, entry]) => [id, entry.path])),
 });
 
+// The documents still to be placed: one the source reported, or no longer has, is decided from what it
+// says now, and one the copy no longer records has nothing left to place.
+const stillHeld = (known: DriveState, items: ReadonlyArray<DriveItem>): Attempts | undefined =>
+  heldAttempts(
+    forgetAttempts(
+      known.unplaced,
+      items.map((item) => item.id)
+    ),
+    new Set([...Object.keys(known.items), ...Object.keys(known.retry)])
+  );
+
+// The documents an earlier run could not place, due for another read and not reported by this sweep.
+const dueUnplaced = (known: DriveState, swept: ReadonlyArray<DriveItem>, today: string): ReadonlyArray<string> =>
+  Object.entries(stillHeld(known, swept) ?? {})
+    .filter(([, attempt]) => !isLeftAlone(attempt, UNREAD, today))
+    .map(([id]) => id);
+
+type Followed = { readonly found: ReadonlyArray<DriveItem>; readonly refused: ReadonlyArray<Unread> };
+
+// Whether a refusal ends the library here, before its cursor moves: the next run then reads the same
+// changes and looks again. For a document an earlier run could not place, the cursor moved long ago.
+const endsLibrary = (error: DriveReaderError, waited: boolean): boolean => error.kind === 'auth' || (!waited && error.kind !== 'permanent');
+
+// One document read by id. The one try a day of a document out of tries is shared with all such items of
+// the run, so a busy service ends them; one that was not asked for stays as it was.
+const readPlace = async (deps: SyncSiteDeps, driveId: string, known: DriveState, itemId: string): Promise<Result<DriveItem, DriveReaderError> | undefined> =>
+  tried(
+    deps.lastTries,
+    isGivenUp(known.unplaced?.[itemId], UNREAD),
+    async () => deps.reader.item({ driveId, itemId }),
+    (answer) => !answer.ok && isBusyKind(answer.error.kind)
+  );
+
+const lastPath = (known: DriveState, paths: Readonly<Record<string, string>>, itemId: string): string => known.unplaced?.[itemId]?.name ?? paths[itemId] ?? itemId;
+
 // The documents a moved folder took with it: Graph reports the folder alone, so each document recorded
 // under the path it left is read again by id, a few at a time. One Graph answers 404 for is gone.
 // Another refusal that will not pass, or an answer that cannot be read, says nothing of where the
-// document is: it stays where it is recorded, named in the log. Any other failure stops the library
-// before its cursor moves, so the next run reads the same changes, the moved folder with them, and
-// looks again.
+// document is: it stays where it is recorded, named as failed under the path it has now, and the next
+// runs read it again.
 const followMoves = async (
   deps: SyncSiteDeps,
-  where: { readonly driveId: string; readonly concurrency: number },
+  where: { readonly driveId: string; readonly concurrency: number; readonly today: string },
   known: DriveState,
   swept: ReadonlyArray<DriveItem>,
   moves: ReadonlyArray<FolderMove>
-): Promise<Result<ReadonlyArray<DriveItem>, DriveReaderError>> => {
-  const ids = underMoved(recordedPaths(known), swept, moves);
+): Promise<Result<Followed, DriveReaderError>> => {
+  const paths = recordedPaths(known);
+  const waited = new Set(dueUnplaced(known, swept, where.today));
+  const ids = [...new Set([...underMoved(paths, swept, moves), ...waited])];
   const found: DriveItem[] = [];
+  const refused: Unread[] = [];
   for (let at = 0; at < ids.length; at += where.concurrency) {
-    const read = await Promise.all(ids.slice(at, at + where.concurrency).map(async (itemId) => ({ itemId, outcome: await deps.reader.item({ driveId: where.driveId, itemId }) })));
+    const read = await Promise.all(ids.slice(at, at + where.concurrency).map(async (itemId) => ({ itemId, outcome: await readPlace(deps, where.driveId, known, itemId) })));
     for (const { itemId, outcome } of read) {
+      if (outcome === undefined) continue;
       if (outcome.ok) found.push(outcome.value);
       else if (notFound(outcome.error)) found.push(goneItem(itemId));
-      else if (outcome.error.kind !== 'permanent') return outcome;
-      else deps.logger.warn('sync.reread-failed', { driveId: where.driveId, itemId, cause: outcome.error.kind });
+      else if (endsLibrary(outcome.error, waited.has(itemId))) return outcome;
+      else {
+        deps.logger.warn('sync.reread-failed', { driveId: where.driveId, itemId, cause: outcome.error.kind });
+        refused.push({ id: itemId, name: movedPath(lastPath(known, paths, itemId), moves), reason: `${outcome.error.kind}: ${outcome.error.message}` });
+      }
     }
   }
-  return ok(found);
+  return ok({ found, refused });
 };
 
 // What the moving counter names for each item: the path it sits at, or the id of one being archived.

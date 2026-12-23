@@ -15,7 +15,7 @@ const within = (path: string, folder: string): boolean => path.startsWith(`${fol
 
 // The deepest moved folder that holds a path gives it its new place: a folder moved inside a folder
 // that moved too was reported at the path it has now.
-const movedPath = (path: string, moves: ReadonlyArray<FolderMove>): string => {
+export const movedPath = (path: string, moves: ReadonlyArray<FolderMove>): string => {
   const holding = moves.filter((move) => within(path, move.from)).sort((left, right) => right.from.length - left.from.length)[0];
   return holding === undefined ? path : `${holding.to}${path.slice(holding.from.length)}`;
 };

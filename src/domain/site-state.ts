@@ -4,6 +4,8 @@ import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import type { RetryEntry, RetryLedger } from './retry-policy.ts';
+import { parseAttempts } from './retry-ledger.ts';
+import type { Attempts } from './retry-ledger.ts';
 import type { Manifest, ManifestEntry, WorkItem } from './worklist.ts';
 
 // What one run leaves behind so the next one, or a restart after a stop, picks up exactly where it
@@ -26,6 +28,9 @@ export type DriveState = {
   // ids: the next run adds them to the notes on disk, with no new conversion. Additive, so
   // `STATE_VERSION` stays.
   readonly idsStamped?: boolean;
+  // The documents a moved folder took with it and that Microsoft refused to describe, by id, each named
+  // after the path it has now. They stay recorded where they were, and are asked for again.
+  readonly unplaced?: Attempts;
 };
 
 export type SiteRef = { readonly id: string; readonly name: string; readonly webUrl: string };
@@ -103,6 +108,7 @@ const parseDrive = (raw: unknown): DriveState => {
     retry: parseRetry(raw['retry']),
     folders: parseFolders(raw['folders']),
     ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
+    unplaced: parseAttempts(raw['unplaced']),
   };
 };
 

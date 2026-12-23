@@ -125,6 +125,15 @@ line under `Unreleased` in the same pull request. A release gives that section t
   copy. A copy of Microsoft 365 that this version makes from its start needs none of this.
 - `ask-marcel-office-sync get` says when Microsoft 365 refused the pictures or the scanned pages of the file, in a line on
   stderr. Before, nothing said it.
+- **A Planner card no longer shows an id in place of the name of a person for good.** When Microsoft 365 did not give
+  a name one time, the card kept the id until the task changed. Now the name is asked for again in the next run, and the
+  card is written when the name comes. Labels that could not be read no longer go away from the cards.
+- **A document in a folder that was moved is no longer left at its old place without a word.** When Microsoft 365 did not
+  let the tool read such a document, the note stayed under the old folder name for good. Now the document is named as failed
+  under its new path and read again by the next runs. When it can be read, it moves, and only one note stays.
+- **`who` in the change file no longer says `other` when it cannot know.** When Microsoft 365 did not say who you are, a
+  group post or a mail of your own was marked as written by another person. Now the value is `unknown`, or `me` when the
+  mailbox in the copy knows your addresses. In Teams, each channel asks again.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
