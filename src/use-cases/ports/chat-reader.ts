@@ -12,7 +12,8 @@ export type ChatReaderError = DriveReaderError;
 // Finding the chats of the signed-in person, reading the messages of one, and fetching what a message
 // carried: the pictures pasted in it, and where a file it shared sits at the source.
 export type ChatReader = {
-  readonly listChats: () => Promise<Result<ReadonlyArray<Chat>, ChatReaderError>>;
+  // `cutShort` is told when the source says that there are more chats and gives no way on to them.
+  readonly listChats: (cutShort?: () => void) => Promise<Result<ReadonlyArray<Chat>, ChatReaderError>>;
   // With a day, the source is asked only for the messages written on or after it, counted in UTC.
   // Followed to its end before anything is handed back.
   // `once` starts with one call and no wait, for a chat the source refused in the runs before. The rest
