@@ -157,3 +157,30 @@ describe('the due day of a task in a zone that is not the one it was given in', 
     expect(completedAt('2026-12-24T02:11:09.0000000')).toBe('2026-12-23');
   });
 });
+
+describe('what a task keeps for the pruning and for its note', () => {
+  it('a task with a rule to come again is marked as one that repeats, and a task done once carries no such mark', () => {
+    const weekly = { ...graphTask, recurrence: { pattern: { type: 'weekly', interval: 1 }, range: { type: 'noEnd', startDate: '2026-09-12' } } };
+
+    expect(parseTodoTask(weekly)?.repeats).toBe(true);
+    expect(Object.keys(parseTodoTask(graphTask) ?? {})).not.toContain('repeats');
+  });
+
+  it('a task whose empty fields Graph answered as null is read as a task without them, and does not repeat', () => {
+    const empty = { id: 'AAMkAGI-null', title: 'Water the plants', body: null, dueDateTime: null, completedDateTime: null, recurrence: null };
+
+    expect(parseTodoTask(empty)).toStrictEqual(parseTodoTask({ id: 'AAMkAGI-null', title: 'Water the plants' }));
+  });
+
+  it('a completion given late in the evening of a named zone is that day, not the day after', () => {
+    const lateInShanghai = { dateTime: '2026-12-31T23:30:00.0000000', timeZone: 'Asia/Shanghai' };
+
+    expect(parseTodoTask({ ...graphTask, completedDateTime: lateInShanghai })?.completed).toBe('2026-12-31');
+  });
+
+  it('a link with neither a name nor an application keeps its address, with both left empty', () => {
+    const url = 'https://tenant.sharepoint.com/sites/X/Contract.docx';
+
+    expect(parseTodoTask({ ...graphTask, linkedResources: [{ id: 'l1', webUrl: url }] })?.links).toEqual([{ name: '', url, application: '' }]);
+  });
+});
