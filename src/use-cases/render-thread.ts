@@ -19,6 +19,7 @@ import { FILE_SLUG_LIMIT, FOLDER_SLUG_LIMIT, slugify } from '../domain/thread-sl
 import { dayIn } from '../domain/zoned-day.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { ThreadPart } from '../domain/thread.ts';
+import type { LinkAddress } from '../domain/refused-link.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { AttachmentOutcome, ConvertAttachment, ConvertAttachmentInput } from './convert-attachment.ts';
 import { ATTACHMENTS_FOLDER, attachmentsOf } from './thread-files.ts';
@@ -106,6 +107,8 @@ export type RenderedThread = {
   readonly unread?: ReadonlyArray<string>;
   // Microsoft was busy when it was asked for the list of the files or links of a message. Absent when not.
   readonly listBusy?: true;
+  // The linked files the source refused for themselves. Absent when there was none.
+  readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 export type RenderThreadOutcome = { readonly kind: 'rendered'; readonly thread: RenderedThread } | { readonly kind: 'empty' };
@@ -369,6 +372,7 @@ const writeThread = async (
       filesFailed: inThread([...attachments.failed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
       ...([...attachments.unlisted, ...links.unlisted].some(isBusyKind) ? { listBusy: true as const } : {}),
+      ...(links.refused.length === 0 ? {} : { refusedLinks: links.refused }),
     },
   });
 };
