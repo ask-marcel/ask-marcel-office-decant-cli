@@ -11,6 +11,8 @@ import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS, askedOn, canPass, dueAgain, lastTriesLast } from './retry-policy.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { parseFolderRoles } from './folder-role.ts';
+import { parseLostMail } from './lost-mail.ts';
+import type { LostMailMark } from './lost-mail.ts';
 import { parseUnresolved } from './unresolved-mail.ts';
 import type { UnresolvedMail } from './unresolved-mail.ts';
 import type { FolderRoles } from './folder-role.ts';
@@ -161,7 +163,8 @@ export type MailboxState = {
   // The conversations whose thread is not known yet. Additive: a file from before holds none.
   readonly unresolved?: UnresolvedMail;
 } & PruneMark &
-  PicturesMark;
+  PicturesMark &
+  LostMailMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -315,6 +318,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     ...wellKnownOf(raw['wellKnown']),
     ...parseFolderRoles(raw['folderRoles']),
     ...parseUnresolved(raw['unresolved']),
+    ...parseLostMail(raw),
     ...pruneMarkOf(raw),
     ...picturesMarkOf(raw),
   });
