@@ -20,7 +20,7 @@ import { followTodoLists } from '../domain/todo-follow.ts';
 import type { HeldSource } from '../domain/todo-follow.ts';
 import { todoRootName } from '../domain/todo-state.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
-import type { DriveReader, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
+import type { DriveReader, DriveReaderError, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { PickerView } from './ports/picker-view.ts';
@@ -47,6 +47,12 @@ import type { SiteCache } from '../domain/site-cache.ts';
 import type { SyncMailbox } from './sync-mailbox.ts';
 import type { WriteGlobalReport } from './write-global-report.ts';
 
+import { refusedStep } from './refused-step.ts';
+import { partOf } from './run-items.ts';
+import { sourceKindOf } from './chosen-entries.ts';
+import type { Short } from './chosen-entries.ts';
+import type { Part } from '../domain/chosen-sources.ts';
+
 export type RunSyncDeps = {
   readonly reader: DriveReader;
   readonly prompt: Prompt;
@@ -59,7 +65,7 @@ export type RunSyncDeps = {
   readonly savedDrives: (site: SiteRef) => Promise<ReadonlyArray<DriveSummary>>;
   // What the last run listed, so this one draws its picker at once instead of waiting on Graph.
   readonly cachedSites: () => Promise<SiteCache | undefined>;
-  readonly rememberSites: (sites: ReadonlyArray<SiteSummary>) => Promise<void>;
+  readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>) => Promise<void>;
   // How far back the runs reach, as an earlier run kept it: undefined when none ever was, refused
   // when the file keeping it says something that is not a reach.
   readonly storedSince: () => Promise<Result<Reach | undefined, StepError>>;
@@ -190,7 +196,7 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
 // The same rule a site's libraries follow: asked about only when this team is the one thing chosen.
 const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): Promise<Result<ReadonlyArray<ChannelSummary>, StepError>> => {
   const channels = await deps.teams.listChannels(team.id);
-  if (!channels.ok) return failed('listChannels', channels.error.kind, channels.error.message);
+  if (!channels.ok) return refusedStep('listChannels', channels.error);
   return ask ? chooseChannels(deps, channels.value) : ok(channels.value);
 };
 
@@ -205,7 +211,7 @@ const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSum
 // once per site is exactly what choosing them together was meant to avoid, so every library is taken.
 const librariesFor = async (deps: RunSyncDeps, site: SiteRef, wanted: ReadonlyArray<string>, ask: boolean): Promise<Result<ReadonlyArray<DriveSummary>, StepError>> => {
   const drives = await deps.reader.listDrives(site.id);
-  if (!drives.ok) return failed('listDrives', drives.error.kind, drives.error.message);
+  if (!drives.ok) return refusedStep('listDrives', drives.error);
   if (wanted.length > 0) return ok(drives.value.filter((drive) => wanted.includes(drive.id)));
   return ask ? chooseLibraries(deps, drives.value) : ok(drives.value);
 };
@@ -354,7 +360,7 @@ const allTodoLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<boo
 const withTodoLists = async (deps: RunSyncDeps, input: RunSyncInput, held: ReadonlyArray<SyncedSource>): Promise<Holding> => {
   if (!(await allTodoLists(deps, input))) return { held, refused: [] };
   const listed = await deps.todo.taskLists();
-  if (!listed.ok) return { held, refused: [refusedList('todo-lists', CATEGORY_FOLDER.todo, failed('listTaskLists', listed.error.kind, listed.error.message))] };
+  if (!listed.ok) return { held, refused: [refusedList('todo-lists', CATEGORY_FOLDER.todo, refusedStep('listTaskLists', listed.error))] };
   const followed = followTodoLists(held, listed.value);
   const refused = followed.clashing.map(({ id, name }) =>
     refusedList(id, name, failed('placeTodoList', 'folder-taken', `another list has the folder ${todoRootName(name)}; give this list another name`))
@@ -440,7 +446,7 @@ const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
   if (input.siteUrl !== undefined) return siteAt(deps, input.siteUrl);
   if (input.siteId === undefined) return undefined;
   const found = await deps.reader.siteById(input.siteId);
-  return found.ok ? ok(found.value) : failed('siteById', found.error.kind, found.error.message);
+  return found.ok ? ok(found.value) : refusedStep('siteById', found.error);
 };
 
 // A group named outright is looked up in the listing rather than fetched by id: `listGroups` is one
@@ -449,7 +455,7 @@ const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
 const groupFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<GroupSummary, StepError> | undefined> => {
   if (input.groupId === undefined) return undefined;
   const listed = await deps.groups.listGroups();
-  if (!listed.ok) return failed('listGroups', listed.error.kind, listed.error.message);
+  if (!listed.ok) return refusedStep('listGroups', listed.error);
   const found = listed.value.find((group) => group.id === input.groupId || group.mail === input.groupId);
   return found === undefined ? failed('findGroup', 'bad-choice', `no group you belong to is ${input.groupId}`) : ok(found);
 };
@@ -460,7 +466,7 @@ const groupFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise
 const todoFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<TodoList, StepError> | undefined> => {
   if (input.todoListId === undefined) return undefined;
   const listed = await deps.todo.taskLists();
-  if (!listed.ok) return failed('listTaskLists', listed.error.kind, listed.error.message);
+  if (!listed.ok) return refusedStep('listTaskLists', listed.error);
   const found = listed.value.find((list) => list.id === input.todoListId || list.name === input.todoListId);
   return found === undefined ? failed('findTodoList', 'bad-choice', `no To Do list of yours is ${input.todoListId}`) : ok(found);
 };
@@ -470,19 +476,26 @@ const todoFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
 const teamFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<TeamSummary, StepError> | undefined> => {
   if (input.teamId === undefined) return undefined;
   const listed = await deps.teams.listTeams();
-  if (!listed.ok) return failed('listTeams', listed.error.kind, listed.error.message);
+  if (!listed.ok) return refusedStep('listTeams', listed.error);
   const found = listed.value.find((team) => team.id === input.teamId || team.name === input.teamId);
   return found === undefined ? failed('findTeam', 'bad-choice', `no team you belong to is ${input.teamId}`) : ok(found);
 };
 
+// A refusal that a later run may not meet, where a permanent one is an answer.
+const isPassing = (error: DriveReaderError): boolean => error.kind === 'auth' || error.kind === 'throttled' || error.kind === 'transient';
+
 // A notebook named outright is looked up among the notebooks of the sites the picker knows and
 // the user's own, by name or by id.
-const notebookFromOptions = async (deps: RunSyncDeps, input: RunSyncInput, sites: ReadonlyArray<SiteSummary>): Promise<Result<Notebook, StepError> | undefined> => {
+const notebookFromOptions = async (deps: RunSyncDeps, input: RunSyncInput, { sites, short }: Listing): Promise<Result<Notebook, StepError> | undefined> => {
   if (input.notebookId === undefined) return undefined;
-  const listed = await deps.notebooks.listNotebooks(sites);
-  if (!listed.ok) return failed('listNotebooks', listed.error.kind, listed.error.message);
+  const refused: DriveReaderError[] = short.map(({ error }) => error);
+  const listed = await deps.notebooks.listNotebooks(sites, (_site, error) => refused.push(error));
+  if (!listed.ok) return refusedStep('listNotebooks', listed.error);
   const found = listed.value.find((notebook) => notebook.id === input.notebookId || notebook.name === input.notebookId);
-  return found === undefined ? failed('findNotebook', 'bad-choice', `no notebook you can read is ${input.notebookId}`) : ok(found);
+  if (found !== undefined) return ok(found);
+  // Not among those that answered: it can be one of a site whose list passed for now.
+  const passing = refused.find(isPassing);
+  return passing === undefined ? failed('findNotebook', 'bad-choice', `no notebook you can read is ${input.notebookId}`) : refusedStep('listNotebooks', passing);
 };
 
 const syncTheNotebook = async (deps: RunSyncDeps, input: RunSyncInput, notebook: Notebook): Promise<Result<SourceRun, StepError>> => {
@@ -511,12 +524,18 @@ const syncThePlan = async (deps: RunSyncDeps, input: RunSyncInput, plan: Plan, f
 // named, and its id is what a person has, off the address bar.
 const planFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Plan, StepError> | undefined> => {
   if (input.planId === undefined) return undefined;
-  const listed = await deps.plans.listPlans(await listedGroups(deps));
-  if (!listed.ok) return failed('listPlans', listed.error.kind, listed.error.message);
+  const refused: DriveReaderError[] = [];
+  const groups = await deps.groups.listGroups();
+  if (!groups.ok) deps.logger.warn('groups.unlisted', { cause: groups.error.kind });
+  if (!groups.ok) refused.push(groups.error);
+  const listed = await deps.plans.listPlans(groups.ok ? groups.value : [], (_group, error) => refused.push(error));
+  if (!listed.ok) return refusedStep('listPlans', listed.error);
   const found = listed.value.find((plan) => plan.id === input.planId || plan.title === input.planId);
   if (found !== undefined) return ok(found);
   const fetched = await deps.plans.plan(input.planId);
-  return fetched.ok ? ok(fetched.value) : failed('findPlan', 'bad-choice', `no plan you can read is ${input.planId}`);
+  if (fetched.ok) return ok(fetched.value);
+  const passing = [...refused, fetched.error].find(isPassing);
+  return passing === undefined ? failed('findPlan', 'bad-choice', `no plan you can read is ${input.planId}`) : refusedStep('findPlan', passing);
 };
 
 // A site named for its lists is looked up among the sites the picker knows, by name or by id, or
@@ -527,12 +546,15 @@ const listsSiteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Pro
   const listing = await listedSites(deps, input);
   if (!listing.ok) return listing;
   const found = listing.value.sites.find((site) => site.id === input.listsSite || site.name === input.listsSite);
-  return found === undefined ? failed('findListsSite', 'bad-choice', `no site you can read is ${input.listsSite}`) : ok(found);
+  if (found !== undefined) return ok(found);
+  // Not on a list that lacks a part: it can be on that part.
+  const passing = listing.value.short.map(({ error }) => error).find(isPassing);
+  return passing === undefined ? failed('findListsSite', 'bad-choice', `no site you can read is ${input.listsSite}`) : refusedStep('listSites', passing);
 };
 
 const siteAt = async (deps: RunSyncDeps, url: string): Promise<Result<SiteRef, StepError>> => {
   const found = await deps.reader.siteByUrl(url);
-  return found.ok ? ok(found.value) : failed('siteByUrl', found.error.kind, found.error.message);
+  return found.ok ? ok(found.value) : refusedStep('siteByUrl', found.error);
 };
 
 // What a choice came to. Sites and groups travel together because one picker offers both and one
@@ -550,6 +572,11 @@ export type Sources = {
   // all but the people with `all` beside every numbered row.
   readonly standing: ReadonlyArray<SourceKind>;
 };
+
+// A group or a site whose own list was refused while the others answered.
+type RefusedOne = { readonly part: Part; readonly step: string; readonly error: DriveReaderError };
+
+type Looked = Partial<Sources> & { readonly refused?: ReadonlyArray<RefusedOne> };
 
 type Chosen = Sources | 'update-all' | 'quit' | 'mailbox' | 'people' | 'calendar' | 'chats';
 
@@ -592,26 +619,41 @@ const resolve = async (deps: RunSyncDeps, choice: Selection, offered: Omit<Sourc
 // and refreshed only once the run is committed to work, where thirty seconds alongside a sync that
 // takes minutes costs nothing; quitting leaves the stored list as it was rather than paying for a
 // refresh nobody asked for. Nothing stored, or `--refresh`, means listing for real before drawing.
-type Listing = { readonly sites: ReadonlyArray<SiteSummary>; readonly fromCache: boolean };
+type Listing = { readonly sites: ReadonlyArray<SiteSummary>; readonly fromCache: boolean; readonly short: ReadonlyArray<RefusedOne> };
 
-const listedSites = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Listing, StepError>> => {
+// Whether a stored list can answer: any will do to choose from, and only one known to be whole can say
+// what every site is.
+const canAnswer = (cached: SiteCache | undefined, whole: boolean): cached is SiteCache => cached !== undefined && (!whole || cached.short?.length === 0);
+
+const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, whole = false): Promise<Result<Listing, StepError>> => {
   const cached = input.refresh === true ? undefined : await deps.cachedSites();
-  if (cached !== undefined) return ok({ sites: cached.sites, fromCache: true });
-  const fresh = await deps.reader.listSites();
-  if (!fresh.ok) return failed('listSites', fresh.error.kind, fresh.error.message);
-  await deps.rememberSites(fresh.value);
-  return ok({ sites: fresh.value, fromCache: false });
+  if (canAnswer(cached, whole)) return ok({ sites: cached.sites, fromCache: true, short: (cached.short ?? []).map((part) => ({ part, step: 'listSites', error: STORED_SHORT })) });
+  const short: RefusedOne[] = [];
+  const fresh = await deps.reader.listSites((part, error) => short.push({ part, step: 'listSites', error }));
+  if (!fresh.ok) return refusedStep('listSites', fresh.error);
+  await deps.rememberSites(
+    fresh.value,
+    short.map(({ part }) => part)
+  );
+  return ok({ sites: fresh.value, fromCache: false, short });
 };
+
+// A part that was missing when the list was stored: nothing is known of it now.
+const STORED_SHORT: DriveReaderError = { kind: 'transient', message: 'missing from the stored list' };
 
 // Listed again for next time, alongside the work rather than in front of it. A listing that fails
 // leaves the stored one alone: it is still the best answer available, and the run has already got
 // what it came for.
 const refreshInBackground = async (deps: RunSyncDeps): Promise<void> => {
-  const fresh = await deps.reader.listSites();
-  if (fresh.ok) await deps.rememberSites(fresh.value);
+  const short: Part[] = [];
+  const fresh = await deps.reader.listSites((part) => short.push(part));
+  if (fresh.ok) await deps.rememberSites(fresh.value, short);
 };
 
-type Picked = { readonly chosen: Chosen; readonly fromCache: boolean };
+type Picked = { readonly chosen: Chosen; readonly fromCache: boolean; readonly short: ReadonlyArray<Short> };
+
+// What is found through the list of sites, and so lacks what that list lacks.
+const THROUGH_SITES: ReadonlyArray<WholeKind> = ['site', 'loop', 'lists', 'notebook'];
 
 const chooseSite = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Picked, StepError>> => {
   const listing = await listedSites(deps, input);
@@ -624,12 +666,14 @@ const chooseSite = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Resul
   // A group that cannot be listed costs the group inboxes and not the run: the sites are still
   // there to choose from, and a picker that refused to draw because one listing failed would be
   // worse than one drawn short.
-  const groups = await listedGroups(deps);
-  const todoLists = await listedTodoLists(deps);
-  const teams = await listedTeams(deps);
-  const notebooks = await listedNotebooks(deps, listing.value.sites);
+  const missing = listing.value.short.map(({ part }) => part);
+  const short: Short[] = missing.length === 0 ? [] : THROUGH_SITES.map((kind) => ({ kind, of: missing }));
+  const groups = await listedGroups(deps, short);
+  const todoLists = await listedTodoLists(deps, short);
+  const teams = await listedTeams(deps, short);
+  const notebooks = await listedNotebooks(deps, listing.value.sites, short);
   const lists = sitesWithLists(sites);
-  const plans = await listedPlans(deps, groups);
+  const plans = await listedPlans(deps, groups, short);
   const marks = await syncedMarks(deps);
   const rows = [
     ...annotate(sites, marks),
@@ -648,10 +692,11 @@ const chooseSite = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Resul
       chats: standingRow(CHATS_SOURCE.id, CHATS_SOURCE.name, marks),
     })
   );
+  if (short.length > 0) deps.prompt.show(deps.view.listsRefused(short.map(({ kind }) => sourceKindOf(kind))));
   const chosen = parseSelection(await deps.prompt.ask('Source:'), rows.length);
   if (!chosen.ok) return failed('pickSite', chosen.error.kind, chosen.error.message);
   const resolved = await resolve(deps, chosen.value, { sites, groups, todoLists, teams, notebooks, lists, plans });
-  return resolved.ok ? ok({ chosen: resolved.value, fromCache }) : resolved;
+  return resolved.ok ? ok({ chosen: resolved.value, fromCache, short }) : resolved;
 };
 
 // The one row a source that is the only one of its kind gets: marked if it has been synced, and
@@ -661,10 +706,12 @@ const standingRow = (id: string, name: string, marks: Readonly<Record<string, Sy
 // A group inbox has no address of its own, so it says what it is instead of being read off one.
 const asChoosable = (group: GroupSummary): { id: string; name: string; kind: 'group' } => ({ id: group.id, name: group.name, kind: 'group' });
 
-const listedGroups = async (deps: RunSyncDeps): Promise<ReadonlyArray<GroupSummary>> => {
+const listedGroups = async (deps: RunSyncDeps, short: Array<Short>): Promise<ReadonlyArray<GroupSummary>> => {
   const listed = await deps.groups.listGroups();
   if (listed.ok) return listed.value;
   deps.logger.warn('groups.unlisted', { cause: listed.error.kind });
+  // The plans are found through the groups, so they are not all there either.
+  short.push({ kind: 'group' }, { kind: 'plan' });
   return [];
 };
 
@@ -673,28 +720,33 @@ const asChoosableList = (list: TodoList): { id: string; name: string; kind: 'tod
 
 // An account with To Do switched off costs the lists and not the run, exactly as a refused group
 // listing does: the sites are still there to choose from.
-const listedTodoLists = async (deps: RunSyncDeps): Promise<ReadonlyArray<TodoList>> => {
+const listedTodoLists = async (deps: RunSyncDeps, short: Array<Short>): Promise<ReadonlyArray<TodoList>> => {
   const listed = await deps.todo.taskLists();
   if (listed.ok) return listed.value;
   deps.logger.warn('todo.unlisted', { cause: listed.error.kind });
+  short.push({ kind: 'todo' });
   return [];
 };
 
 const asChoosableTeam = (team: TeamSummary): { id: string; name: string; kind: 'team' } => ({ id: team.id, name: team.name, kind: 'team' });
 
-const listedTeams = async (deps: RunSyncDeps): Promise<ReadonlyArray<TeamSummary>> => {
+const listedTeams = async (deps: RunSyncDeps, short: Array<Short>): Promise<ReadonlyArray<TeamSummary>> => {
   const listed = await deps.teams.listTeams();
   if (listed.ok) return listed.value;
   deps.logger.warn('teams.unlisted', { cause: listed.error.kind });
+  short.push({ kind: 'team' });
   return [];
 };
 
 const asChoosableNotebook = (notebook: Notebook): { id: string; name: string; kind: 'notebook' } => ({ id: notebook.id, name: notebook.name, kind: 'notebook' });
 
-const listedNotebooks = async (deps: RunSyncDeps, sites: ReadonlyArray<SiteSummary>): Promise<ReadonlyArray<Notebook>> => {
-  const listed = await deps.notebooks.listNotebooks(sites);
+const listedNotebooks = async (deps: RunSyncDeps, sites: ReadonlyArray<SiteSummary>, short: Array<Short>): Promise<ReadonlyArray<Notebook>> => {
+  const of: Part[] = [];
+  const listed = await deps.notebooks.listNotebooks(sites, (site) => of.push(partOf(site)));
+  if (of.length > 0) short.push({ kind: 'notebook', of });
   if (listed.ok) return listed.value;
   deps.logger.warn('notebooks.unlisted', { cause: listed.error.kind });
+  short.push({ kind: 'notebook' });
   return [];
 };
 
@@ -716,10 +768,13 @@ const asChoosablePlan = (plan: Plan): { id: string; name: string; kind: 'plan' }
 
 // The plans are found through the groups, so a group listing that failed already cost them; a
 // plan listing that fails costs the plans and not the picker.
-const listedPlans = async (deps: RunSyncDeps, groups: ReadonlyArray<GroupSummary>): Promise<ReadonlyArray<Plan>> => {
-  const listed = await deps.plans.listPlans(groups);
+const listedPlans = async (deps: RunSyncDeps, groups: ReadonlyArray<GroupSummary>, short: Array<Short>): Promise<ReadonlyArray<Plan>> => {
+  const of: Part[] = [];
+  const listed = await deps.plans.listPlans(groups, (group) => of.push(partOf(group)));
+  if (of.length > 0) short.push({ kind: 'plan', of });
   if (listed.ok) return listed.value;
   deps.logger.warn('plans.unlisted', { cause: listed.error.kind });
+  short.push({ kind: 'plan' });
   return [];
 };
 
@@ -811,7 +866,7 @@ const namedNotebook = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Re
   if (input.notebookId === undefined) return undefined;
   const listing = await listedSites(deps, input);
   if (!listing.ok) return listing;
-  return notebookFromOptions(deps, input, listing.value.sites);
+  return notebookFromOptions(deps, input, listing.value);
 };
 
 // A run `update` settles on its own.
@@ -819,7 +874,7 @@ const updateRun = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOut
 
 // What looking up sources the command line names came to: nothing named, a refusal, or the part of
 // the run they add.
-type Found = Result<Partial<Sources>, StepError>;
+type Found = Result<Looked, StepError>;
 
 const part = <T>(found: Result<T, StepError> | undefined, into: (value: T) => Partial<Sources>): Found | undefined => {
   if (found === undefined) return undefined;
@@ -828,8 +883,8 @@ const part = <T>(found: Result<T, StepError> | undefined, into: (value: T) => Pa
 
 // A listing asked for by name is a listing the run needs: one that fails stops the run, where the
 // picker would draw without it.
-const listedOrStop = <T>(listed: Result<T, { readonly kind: string; readonly message: string }>, step: string, into: (value: T) => Partial<Sources>): Found =>
-  listed.ok ? ok(into(listed.value)) : failed(step, listed.error.kind, listed.error.message);
+const listedOrStop = <T>(listed: Result<T, DriveReaderError>, step: string, into: (value: T) => Partial<Sources>): Found =>
+  listed.ok ? ok(into(listed.value)) : refusedStep(step, listed.error);
 
 const namedStanding = (input: RunSyncInput): Found | undefined => {
   const chats = input.chats === true || input.chat !== undefined;
@@ -840,30 +895,52 @@ const namedStanding = (input: RunSyncInput): Found | undefined => {
 
 // Every site of one kind, off the same listing the picker draws: a Loop workspace and a OneDrive are
 // sites underneath, and only their address says which they are.
-const sitesOfKind = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind): Promise<Result<ReadonlyArray<SiteSummary>, StepError>> => {
-  const listing = await listedSites(deps, input);
-  return listing.ok ? ok(listing.value.sites.filter((site) => kindOf(site) === kind)) : listing;
+const sitesOfKind = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind, into: (sites: ReadonlyArray<SiteSummary>) => Partial<Sources>): Promise<Found> => {
+  const listing = await listedSites(deps, input, true);
+  if (!listing.ok) return listing;
+  const found = into(listing.value.sites.filter((site) => kindOf(site) === kind));
+  return withRefused(ok(found), listing.value.short, 'listSites');
 };
 
 const wholeSites = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind): Promise<Found> => {
-  const sites = await sitesOfKind(deps, input, kind);
-  return sites.ok ? ok({ sites: sites.value }) : sites;
+  return sitesOfKind(deps, input, kind, (sites) => ({ sites }));
 };
 
 // The lists of every SharePoint site the picker offers lists for: no Loop workspace, no OneDrive.
 const wholeLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Found> => {
-  const sites = await sitesOfKind(deps, input, 'site');
-  return sites.ok ? ok({ lists: sites.value }) : sites;
+  return sitesOfKind(deps, input, 'site', (lists) => ({ lists }));
+};
+
+// The groups or sites that refused, carried beside what the others gave; a sign-in that ended is no such
+// refusal.
+const withRefused = (found: Found, refused: ReadonlyArray<RefusedOne>, step: string): Found => {
+  const signedOut = refused.find(({ error }) => error.kind === 'auth');
+  if (signedOut !== undefined) return refusedStep(step, signedOut.error);
+  return found.ok ? ok({ ...found.value, refused }) : found;
 };
 
 const wholeNotebooks = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Found> => {
-  const listing = await listedSites(deps, input);
-  return listing.ok ? listedOrStop(await deps.notebooks.listNotebooks(listing.value.sites), 'listNotebooks', (notebooks) => ({ notebooks })) : listing;
+  const listing = await listedSites(deps, input, true);
+  if (!listing.ok) return listing;
+  const refused: RefusedOne[] = [...listing.value.short];
+  const listed = await deps.notebooks.listNotebooks(listing.value.sites, (site, error) => refused.push({ part: partOf(site), step: 'listNotebooks', error }));
+  return withRefused(
+    listedOrStop(listed, 'listNotebooks', (notebooks) => ({ notebooks })),
+    refused,
+    'listNotebooks'
+  );
 };
 
 const wholePlans = async (deps: RunSyncDeps): Promise<Found> => {
   const groups = await deps.groups.listGroups();
-  return groups.ok ? listedOrStop(await deps.plans.listPlans(groups.value), 'listPlans', (plans) => ({ plans })) : failed('listGroups', groups.error.kind, groups.error.message);
+  if (!groups.ok) return refusedStep('listGroups', groups.error);
+  const refused: RefusedOne[] = [];
+  const listed = await deps.plans.listPlans(groups.value, (group, error) => refused.push({ part: partOf(group), step: 'listPlans', error }));
+  return withRefused(
+    listedOrStop(listed, 'listPlans', (plans) => ({ plans })),
+    refused,
+    'listPlans'
+  );
 };
 
 type Lookup = (deps: RunSyncDeps, input: RunSyncInput) => Promise<Found | undefined>;
