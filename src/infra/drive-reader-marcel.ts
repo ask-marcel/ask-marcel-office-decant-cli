@@ -7,6 +7,7 @@ import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
+import { isWithoutWaits } from './without-waits.ts';
 
 // The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
 // package really exposes (a command registry whose results are `unknown`), so a test can hand in
@@ -172,7 +173,7 @@ export const createMarcelCall = (api: MarcelApi): MarcelCall => {
       const outcome = await attempt(command, api, params, local);
       if (outcome.ok) return outcome;
       last = outcome.error;
-      if (once || !isWorthRetrying(last) || tries === RETRY_DELAYS_MS.length) return err(last);
+      if (once || isWithoutWaits() || !isWorthRetrying(last) || tries === RETRY_DELAYS_MS.length) return err(last);
       await pause(delayFor(last, tries));
     }
     return err(last);
