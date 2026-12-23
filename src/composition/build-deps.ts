@@ -66,6 +66,7 @@ import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { SiteListPart } from '../domain/site-list-part.ts';
+import { createChosenStore } from '../use-cases/chosen-store.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
@@ -501,6 +502,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     ...sinceAt(files, logger, config.kbRoot, config.timezone),
     allTodoLists: choiceAt(files, logger, config.kbRoot, ALL_TODO_LISTS),
     peopleByOrder: choiceAt(files, logger, config.kbRoot, PEOPLE_BY_ORDER),
+    chosen: createChosenStore(files, config.kbRoot),
     today: () => dayIn(clock.nowIso(), config.timezone),
     writeGlobalReport,
   });
