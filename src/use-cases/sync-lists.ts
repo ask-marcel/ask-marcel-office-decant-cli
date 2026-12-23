@@ -35,7 +35,7 @@ export type SyncListsDeps = {
   readonly logger: Logger;
   readonly progress: Progress;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: Windows' limit less what stands in front of the
+  // How long a path may be as ask-marcel-office-sync writes it: Windows' limit less what stands in front of the
   // knowledge base on disk. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // Where the files this sync lets go that would not move under the archive are written down, so a
@@ -208,7 +208,7 @@ const save = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, pr
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
-// The tables written before decant kept the ids of their list get them one time, from the record of
+// The tables written before ask-marcel-office-sync kept the ids of their list get them one time, from the record of
 // each list, with no new write of the table: one written in this run has them already and stays as it
 // is. A table that will not take its ids is named as failed, and the next run tries again.
 const stampTables = async (deps: SyncListsDeps, input: SyncListsInput, done: Progressing): Promise<Progressing> => {

@@ -30,7 +30,7 @@ export const archivePrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArra
   return noState('_archive', root, archiveUnits(deps.kbRoot, folders));
 };
 
-// What `decant get` fetched: each thread folder under `Picked/Mailbox/threads/`, and each file under
+// What `ask-marcel-office-sync get` fetched: each thread folder under `Picked/Mailbox/threads/`, and each file under
 // `Picked/Files/` and `Picked/Local/`. The pictures of `Picked/Mailbox/_inline/` stay: no state says
 // which thread shows them.
 export const pickedPrunes = async (deps: FolderPruneDeps): Promise<ReadonlyArray<SourcePrune>> => {

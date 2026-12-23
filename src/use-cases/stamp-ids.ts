@@ -6,8 +6,8 @@ import type { Files } from './ports/files.ts';
 // One note on disk and the ids it gets, with the name the report gives its item.
 export type IdsOwed = { readonly label: string; readonly path: string; readonly fields: ReadonlyArray<FrontMatterField> };
 
-// The ids a note written before decant kept them gets one time, from the record of its item, with no
-// read at the source: a note that already has them, or whose stamp decant cannot read, stays as it is.
+// The ids a note written before ask-marcel-office-sync kept them gets one time, from the record of its item, with no
+// read at the source: a note that already has them, or whose stamp ask-marcel-office-sync cannot read, stays as it is.
 // A note that will not write is named, and the source tries again on its next run.
 export const stampIds = async (files: Pick<Files, 'readText' | 'writeText'>, owed: ReadonlyArray<IdsOwed>): Promise<ReadonlyArray<ReportEntry>> => {
   const failed: ReportEntry[] = [];

@@ -187,7 +187,7 @@ describe('the rows a group inbox gives for the change file', () => {
     expect(changes).toStrictEqual([]);
   });
 
-  // The notes keep the quoted part of each post now, so a thread written by an older decant is written
+  // The notes keep the quoted part of each post now, so a thread written by an older ask-marcel-office-sync is written
   // again one time, with no new post. Its posts are the same, so it is no news.
   it('a thread written in an older form is written again one time with no row, and the run after writes nothing', async () => {
     const older: GroupState = { ...filed([post()]), threads: { [THREAD]: record([post()]) } };
