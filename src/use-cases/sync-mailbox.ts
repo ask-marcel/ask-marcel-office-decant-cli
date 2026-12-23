@@ -49,6 +49,7 @@ import {
   keptTitles,
   withTitles,
 } from '../domain/mail-state.ts';
+import { unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
@@ -61,7 +62,7 @@ import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
-import { expiredCursor } from './graph-status.ts';
+import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
@@ -302,13 +303,13 @@ const sweepFolder = async (deps: SyncMailboxDeps, state: MailboxState, folder: M
   return ok({ state: withFolderCursor(state, folder.id, folder.name, read.value.deltaLink, read.value.filtered), messages: read.value.messages });
 };
 
-// `subject` is the oldest message's, which is what the thread's document is titled after. `marks` is how
-// each message the sweep returned is marked now, to compare with what its thread was written with.
+// `messageIds` is oldest first. `subject` is the oldest message's, which is what the thread's document is
+// titled after. `marks` is how each message the sweep returned is marked now, to compare with what its
+// thread was written with.
 type Conversation = {
   readonly id: string;
   readonly messageIds: ReadonlyArray<string>;
   readonly last: string;
-  readonly oldest: string;
   readonly subject: string;
   readonly marks: ReadonlyArray<SweptMarks>;
   // An open follow-up flag or an unsent draft among its messages: a cause to bring a pruned thread back.
@@ -325,7 +326,6 @@ const conversationOf = (id: string, first: MailMessage, rest: ReadonlyArray<Mail
     id,
     messageIds: ordered.map((message) => message.id),
     last: (ordered[ordered.length - 1] ?? first).received,
-    oldest: earliest.id,
     subject: earliest.subject,
     marks: ordered.map((message) => ({ id: message.id, ...marksOf(message), isRead: message.isRead, modified: message.modified })),
     live: ordered.some((message) => message.flag === 'flagged' || message.isDraft === true),
@@ -356,24 +356,69 @@ const resolveThreads = async (deps: SyncMailboxDeps, state: MailboxState, conver
   const unresolved = conversations.filter((conversation) => threadOfConversation(state, conversation.id) === undefined);
   deps.progress.start(unresolved.length, RESOLVING);
   let current = state;
+  let refused: Refused = { inARow: 0, reason: '' };
   for (const conversation of unresolved) {
     const shown = readable(bareSubject(conversation.subject));
     deps.progress.begin(shown);
-    current = await resolveThread(deps, current, conversation);
+    const answer: Resolving =
+      refused.inARow < REFUSED_IN_A_ROW
+        ? await resolveThread(deps, current, conversation)
+        : { state: keptUnresolved(current, conversation, refused.reason), refused: refused.reason };
+    current = answer.state;
+    refused = answer.refused === undefined ? { inARow: 0, reason: '' } : { inARow: refused.inARow + 1, reason: answer.refused };
     deps.progress.step(shown);
   }
   deps.progress.done();
   return current;
 };
 
-const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, conversation: Conversation): Promise<MailboxState> => {
-  const headers = await deps.reader.messageHeaders(conversation.oldest);
-  if (!headers.ok) {
+// How many conversations in a row Microsoft may refuse before the rest of the run asks for no more: each
+// refused read costs its waits, and the ones not asked for are kept for the next run all the same.
+const REFUSED_IN_A_ROW = 3;
+
+type Refused = { readonly inARow: number; readonly reason: string };
+
+type Resolving = { readonly state: MailboxState; readonly refused?: string };
+
+const keptUnresolved = (state: MailboxState, conversation: Conversation, reason: string): MailboxState =>
+  withUnresolved(state, conversation.id, { messageIds: conversation.messageIds, last: conversation.last, subject: conversation.subject, live: conversation.live, reason });
+
+// A conversation whose headers are refused is kept: without its root it cannot be filed, since the root
+// names a folder that is never renamed, and a conversation Exchange split off could never join it. A
+// message that is gone is passed over for the next one, and a conversation with none left is let go: a
+// message that only moved comes back from its new folder under a new id.
+const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, conversation: Conversation): Promise<Resolving> => {
+  for (const messageId of conversation.messageIds) {
+    const headers = await deps.reader.messageHeaders(messageId);
+    if (headers.ok) {
+      const root = rootMessageId(headers.value, messageId);
+      return { state: withConversation(state, conversation.id, { threadId: threadIdOf(root), root }) };
+    }
     deps.logger.warn('thread.unresolved', { conversationId: conversation.id, cause: headers.error.kind });
-    return state;
+    if (!notFound(headers.error)) return { state: keptUnresolved(state, conversation, headers.error.message), refused: headers.error.message };
   }
-  const root = rootMessageId(headers.value, conversation.oldest);
-  return withConversation(state, conversation.id, { threadId: threadIdOf(root), root });
+  return { state };
+};
+
+// The conversations an earlier run could not resolve, to ask for again, without the messages this sweep
+// says were removed. One the sweep brought again is asked for with what it brought and what was kept.
+// One before the kept day, or that a prune would delete now, is let go.
+const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, found: Found, since: string | undefined): ReadonlyArray<Conversation> => {
+  const removed = new Set(found.messages.filter((message) => message.isDeleted).map((message) => message.id));
+  const kept = Object.entries(state.unresolved ?? {}).map(([id, entry]) => ({
+    ...entry,
+    id,
+    messageIds: entry.messageIds.filter((messageId) => !removed.has(messageId)),
+    marks: [],
+  }));
+  const inReach = kept.filter((entry) => entry.messageIds.length > 0 && !(since !== undefined && entry.last < since) && !prunedAway(state.prunedBefore, entry.last, entry.live));
+  const swept = new Map(dirty.map((conversation) => [conversation.id, conversation]));
+  const merged = inReach.map((entry) => {
+    const now = swept.get(entry.id);
+    return now === undefined ? entry : { ...now, messageIds: [...new Set([...entry.messageIds, ...now.messageIds])], subject: entry.subject };
+  });
+  const taken = new Set(merged.map((entry) => entry.id));
+  return [...merged, ...dirty.filter((conversation) => !taken.has(conversation.id))];
 };
 
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
@@ -494,9 +539,10 @@ const dirtyOf = (state: MailboxState, messages: ReadonlyArray<MailMessage>, sinc
 };
 
 const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, found: Found): Promise<Result<MailboxState, StepError>> => {
-  const dirty = dirtyOf(state, found.messages, input.since);
+  const dirty = askedAgain(state, dirtyOf(state, found.messages, input.since), found, input.since);
   deps.logger.info('mail.enumerated', { messages: found.messages.length, conversations: conversationsOf(found.messages, input.since).length, queued: dirty.length });
-  const resolved = await resolveThreads(deps, state, dirty);
+  // Each kept conversation is asked for here, so what is kept after this is only what is refused now.
+  const resolved = await resolveThreads(deps, { ...state, unresolved: undefined }, dirty);
   const triedOut = (threadId: string): boolean => outOfTries(resolved.retry[threadId]);
   const extra = [...found.extra, ...found.removed].filter((threadId) => !triedOut(threadId));
   const swept = [...new Set([...threadsToRender(resolved, dirty), ...extra])];
@@ -557,7 +603,7 @@ const cleared = (state: MailboxState, fresh: ReadonlyArray<string>): MailboxStat
 // window. Two conversations of one merged thread arriving in the same window would each decide the
 // thread was new, each mint a folder for it, and each write a document holding only its own half:
 // the second would overwrite the first, and `needsRender` would answer false for both from then on.
-// A conversation left unresolved has no thread to be rendered into and waits for the next sweep.
+// A conversation left unresolved has no thread to be rendered into; the next sweep asks for it again.
 const threadsToRender = (state: MailboxState, dirty: ReadonlyArray<Conversation>): ReadonlyArray<string> => {
   const threadIds = dirty.flatMap((conversation) => {
     const belongs = threadOfConversation(state, conversation.id);
@@ -743,8 +789,9 @@ const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> 
 
 const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<SourceRun, StepError>> => {
   let current = state;
-  let summary = EMPTY;
-  let notes: RunNotes = NO_NOTES;
+  const unresolved = unresolvedNotes(state.unresolved);
+  let summary: RunSummary = { ...EMPTY, failed: unresolved.length };
+  let notes: RunNotes = { ...NO_NOTES, failed: unresolved };
   let unsaved: Result<never, StepError> | undefined;
   const onDisk = await threadFoldersOn(deps.files, mailboxRoot(deps.kbRoot));
   deps.progress.start(current.pending.length, MAILBOX_NAME);

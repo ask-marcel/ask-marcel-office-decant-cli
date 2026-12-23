@@ -9,6 +9,8 @@ import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS, askedOn, canPass, dueAgain, lastTriesLast } from './retry-policy.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { parseFolderRoles } from './folder-role.ts';
+import { parseUnresolved } from './unresolved-mail.ts';
+import type { UnresolvedMail } from './unresolved-mail.ts';
 import type { FolderRoles } from './folder-role.ts';
 import { wellKnownOf } from './well-known-folders.ts';
 import type { WellKnownFolders } from './well-known-folders.ts';
@@ -147,6 +149,8 @@ export type MailboxState = {
   // The folders that are the trash or the junk, or sit inside one, as the last sweep found them: what the
   // message index gives. Additive: a file from before holds none, and the next sweep finds them.
   readonly folderRoles?: FolderRoles;
+  // The conversations whose thread is not known yet. Additive: a file from before holds none.
+  readonly unresolved?: UnresolvedMail;
 } & PruneMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -283,6 +287,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     ownAddresses: stringList(raw['ownAddresses']),
     ...wellKnownOf(raw['wellKnown']),
     ...parseFolderRoles(raw['folderRoles']),
+    ...parseUnresolved(raw['unresolved']),
     ...pruneMarkOf(raw),
   });
 };

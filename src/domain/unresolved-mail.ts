@@ -1,0 +1,48 @@
+import type { ReportEntry } from './report.ts';
+import { bareSubject } from './thread-subject.ts';
+
+// A conversation the sweep brought whose thread is not known yet: the headers that name it were refused.
+// The cursors of the folders moved past its messages, so no later sweep brings them again, and what the
+// next run needs to ask once more is kept here. `messageIds` is oldest first.
+export type Unresolved = {
+  readonly messageIds: ReadonlyArray<string>;
+  readonly last: string;
+  readonly subject: string;
+  readonly live: boolean;
+  readonly reason: string;
+};
+
+export type UnresolvedMail = Readonly<Record<string, Unresolved>>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+const textAt = (entry: Record<string, unknown>, key: string): string => {
+  const value = entry[key];
+  return typeof value === 'string' ? value : '';
+};
+
+const idsOf = (raw: unknown): ReadonlyArray<string> => (Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []);
+
+// Absent when there is none, so a state with nothing to ask for stays as it was. An entry with no message
+// cannot be asked for.
+export const parseUnresolved = (raw: unknown): { readonly unresolved?: UnresolvedMail } => {
+  if (!isRecord(raw)) return {};
+  const kept = Object.entries(raw).flatMap(([id, entry]) => {
+    const messageIds = isRecord(entry) ? idsOf(entry['messageIds']) : [];
+    if (!isRecord(entry) || messageIds.length === 0) return [];
+    return [[id, { messageIds, last: textAt(entry, 'last'), subject: textAt(entry, 'subject'), live: entry['live'] === true, reason: textAt(entry, 'reason') }] as const];
+  });
+  return kept.length === 0 ? {} : { unresolved: Object.fromEntries(kept) };
+};
+
+export const withUnresolved = <T extends { readonly unresolved?: UnresolvedMail }>(state: T, conversationId: string, entry: Unresolved): T => ({
+  ...state,
+  unresolved: { ...state.unresolved, [conversationId]: entry },
+});
+
+// Named in each run until its thread is found, under the subject the reader knows it by.
+export const unresolvedNotes = (unresolved: UnresolvedMail | undefined): ReadonlyArray<ReportEntry> =>
+  Object.values(unresolved ?? {}).map((entry) => {
+    const subject = bareSubject(entry.subject);
+    return { path: `thread ${subject.length > 0 ? subject : '(no subject)'}`, reason: `its headers could not be read: ${entry.reason}` };
+  });
