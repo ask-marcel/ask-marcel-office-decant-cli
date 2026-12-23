@@ -184,7 +184,7 @@ describe('indexing each message the mailbox holds', () => {
     expect(directions([recorded({ from: undefined })])).toEqual(['received']);
   });
 
-  // A thread written before decant kept the read state does not know it until it is written again:
+  // A thread written before ask-marcel-office-sync kept the read state does not know it until it is written again:
   // the line says so rather than calling the mail read or unread.
   it('a message recorded before the read state was kept is neither read nor unread, and has no link', () => {
     const [row] = messageRows(holding([recorded({ isRead: undefined, modified: undefined, webLink: undefined })]), 'UTC');
@@ -207,7 +207,7 @@ describe('indexing each message the mailbox holds', () => {
     expect(messageRows(state, 'UTC').map((row) => row.message_id)).toEqual(['a', 'b', 'd', 'c']);
   });
 
-  // 0 says the message quotes nothing. A message recorded by a decant that did not count its quoted
+  // 0 says the message quotes nothing. A message recorded by an ask-marcel-office-sync that did not count its quoted
   // part gives no field, which says that nobody knows: a reader tells the two apart.
   it('the count of words of the quoted part is the last field of a line, and a message recorded before it was kept has none', () => {
     const lines = renderJsonl(messageRows(holding([recorded({ id: 'a', quotedWords: 42 }), recorded({ id: 'b', quotedWords: 0 }), recorded({ id: 'c' })]), 'UTC')).split('\n');

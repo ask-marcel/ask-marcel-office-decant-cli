@@ -20,7 +20,7 @@ const dayAfter = (day: string): string | undefined => {
 };
 
 // The end of an event of no rule: kept with its age, or read from the times its marks compare. A record
-// with no marks was written before decant knew whether it was a series, so it has no end decant trusts.
+// with no marks was written before ask-marcel-office-sync knew whether it was a series, so it has no end ask-marcel-office-sync trusts.
 const endOf = (record: EventRecord, age: ItemAge | undefined): string | undefined => age?.end ?? record.marks?.['time']?.split(' ')[1];
 
 const seriesFacts = (key: string, record: EventRecord, seriesEnd: string): UnitFacts => {

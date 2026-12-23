@@ -70,8 +70,8 @@ const pickedGroups = (files: ReadonlyArray<FolderFile>): ReadonlyArray<{ readonl
   ];
 };
 
-// The items `decant get` fetched, aged by the latest time one of their files was written. A unit with a
-// file whose time decant cannot read stays.
+// The items `ask-marcel-office-sync get` fetched, aged by the latest time one of their files was written. A unit with a
+// file whose time ask-marcel-office-sync cannot read stays.
 export const pickedUnits = (
   kbRoot: string,
   threads: ReadonlyArray<{ readonly folder: string; readonly files: ReadonlyArray<FolderFile> }>,

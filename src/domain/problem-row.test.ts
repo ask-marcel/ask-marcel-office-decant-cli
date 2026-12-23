@@ -48,7 +48,7 @@ describe('the rows of the problem file of a run', () => {
     expect(rows.map((row) => [row['list'], row['item']])).toEqual([['given-up', 'Budget.xlsx']]);
   });
 
-  it('a skipped entry with no access gives a no-access row, and a file of a kind decant does not read or an archived file gives none', () => {
+  it('a skipped entry with no access gives a no-access row, and a file of a kind ask-marcel-office-sync does not read or an archived file gives none', () => {
     const refused: ReportEntry = { ...SHARED, reason: NO_ACCESS_REASON };
     const unread: ReportEntry = { path: 'Documents/Demo.mp4', reason: 'a .mp4 file, which this tool does not read' };
     const rows = rowsOf([chats({ skipped: [refused, unread], archived: [LIBRARY_FILE] })]);

@@ -38,7 +38,7 @@ export type MessageRecord = MessageMarks & {
   // before they were kept.
   readonly modified?: string;
   readonly webLink?: string;
-  // How many words the quoted part of its body holds, 0 for none. Absent when recorded by a decant that
+  // How many words the quoted part of its body holds, 0 for none. Absent when recorded by an ask-marcel-office-sync that
   // did not count them: nobody knows until its thread is written again.
   readonly quotedWords?: number;
 };

@@ -53,12 +53,12 @@ export type ThreadRecord = {
   // What each message was when the thread was written, oldest first: the marks a sweep compares, and
   // what the message index lists it by. Absent from a thread written before they were kept.
   readonly messages?: ReadonlyArray<MessageRecord>;
-  // The form the note was written in, `THREAD_FORM` for a note this decant wrote. Absent from a note an
-  // older decant wrote, which a run writes again one time.
+  // The form the note was written in, `THREAD_FORM` for a note this ask-marcel-office-sync wrote. Absent from a note an
+  // older ask-marcel-office-sync wrote, which a run writes again one time.
   readonly form?: number;
 };
 
-// The form of the notes this decant writes. A step up writes each thread again one time, whatever its
+// The form of the notes this ask-marcel-office-sync writes. A step up writes each thread again one time, whatever its
 // messages: form 1 keeps the quoted part of each message.
 export const THREAD_FORM = 1;
 
@@ -368,7 +368,7 @@ export const storesWithout = (stores: FileStores, paths: ReadonlyArray<string>):
   };
 };
 
-// The threads whose notes an older decant wrote, each written again by the next run.
+// The threads whose notes an older ask-marcel-office-sync wrote, each written again by the next run.
 export const threadsOfOlderForm = (state: MailboxState): ReadonlyArray<string> =>
   Object.entries(state.threads)
     .filter(([, record]) => olderForm(record))
@@ -391,7 +391,7 @@ export const withoutCursors = (state: MailboxState): MailboxState => ({
   folders: Object.fromEntries(Object.entries(state.folders).map(([id, folder]) => [id, { name: folder.name }])),
 });
 
-// A thread is recorded when its note is written, so its record carries the form this decant writes.
+// A thread is recorded when its note is written, so its record carries the form this ask-marcel-office-sync writes.
 export const withThread = (state: MailboxState, conversationId: string, record: ThreadRecord): MailboxState => ({
   ...state,
   threads: { ...state.threads, [conversationId]: { ...record, form: THREAD_FORM } },
