@@ -296,4 +296,4 @@ const ALL_SOURCES: ReadonlyArray<AskedSource> = [
 ];
 
 // The sources that ask for an item one time a day.
-export const ASKED_SOURCES: ReadonlyArray<AskedSource> = ALL_SOURCES.filter(({ name }) => name.startsWith('a document '));
+export const ASKED_SOURCES: ReadonlyArray<AskedSource> = ALL_SOURCES.filter(({ name }) => /^(?:a document|an event|a mail|a thread|a file of)/.test(name));

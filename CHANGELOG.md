@@ -28,11 +28,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
   failed, with exit code 3, until its messages come. If you used 0.3.0, you have nothing to do: the first run of
   this version reads the chats that 0.3.0 gave up.
-- **A document that failed three times is tried again one time a day.** Before, one that Microsoft 365 did not
+- **A document, a mail thread, a thread of a group inbox or an event that failed three times is tried again one time a day.** Before, one that Microsoft 365 did not
   give in three runs was missing until it changed at the source. Now a run asks for it one time a day until it arrives.
   A file that cannot be converted still waits for a change. If you used 0.3.0, you have nothing to do: the first run
   asks again for what 0.3.0 gave up. When Microsoft 365 is busy for three such items of one source in a row, the
   run stops these tries for that source, and the next run goes on.
+- **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
+  deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
+  does not have it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in

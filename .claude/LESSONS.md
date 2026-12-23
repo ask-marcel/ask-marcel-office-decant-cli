@@ -523,3 +523,6 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   without waits, and three busy answers in a row end these tries for the run. With the waits, 2,000 such
   documents held the run for hours. An item that is not asked for keeps its day, and the work puts what waits
   longest first (`lastTriesLast`), so each run goes on where the one before stopped.
+- [gotcha] An item asked for by its ledger needs a way out of the ledger for each answer, also for "arrived, but
+  not to be written" (an event before the kept day) and "not there any more" (404 with no removal in the
+  delta). Without it, the item is asked for on every run, or named each day, for good.
