@@ -2,7 +2,7 @@
 
 > **Resolved in `ask-marcel-office-cli` 2.5.0.** The release adds the three commands:
 > `list-group-thread-posts`, `get-group-post` and `convert-group-post-to-markdown`. They use the
-> `Group.Read.All` scope that the token already has. `decant` reads a group inbox through the first
+> `Group.Read.All` scope that the token already has. `ask-marcel-office-sync` reads a group inbox through the first
 > and the third, in `src/infra/group-reader-marcel.ts`. Kept as the record of what was asked for and why.
 
 **Package:** `ask-marcel-office-cli` 2.4.0
@@ -63,7 +63,7 @@ sibling would let a caller treat a group thread exactly like a mail conversation
 
 ## What it unlocks
 
-`decant` mirrors a mailbox into markdown, one document per conversation. With a posts reader, a
+`ask-marcel-office-sync` mirrors a mailbox into markdown, one document per conversation. With a posts reader, a
 group inbox is the same job with one call swapped: threads instead of conversations, posts instead
 of messages, the rest unchanged. Without it, a synced group would be one truncated line per thread,
 which is not worth writing down.

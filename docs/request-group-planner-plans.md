@@ -2,7 +2,7 @@
 
 > **Resolved in `ask-marcel-office-cli` 2.8.0.** Both commands landed as asked:
 > `list-group-planner-plans --group-id` for the plans a group owns, and `get-planner-plan-details
-> --planner-plan-id` for the `categoryDescriptions` that name a plan's labels. `decant` had wired
+> --planner-plan-id` for the `categoryDescriptions` that name a plan's labels. `ask-marcel-office-sync` had wired
 > both ahead of the release and took the dependency on 2026-09-28, so the picker fills from the
 > groups and labels carry their names. Kept as the record of what was asked for and why.
 
@@ -13,7 +13,7 @@ plans a person can read cannot be listed, and a plan's labels cannot be named.
 
 ## Context
 
-`decant` mirrors Microsoft 365 into markdown for local agents. It is adding Planner: one folder per
+`ask-marcel-office-sync` mirrors Microsoft 365 into markdown for local agents. It is adding Planner: one folder per
 plan, one markdown file per task under the bucket it sits in, with its description, checklist and
 references, and a board file that lays the whole plan out as a table, so an agent can answer "what
 is open on the Atlas project, who has it, when is it due" without a Graph call.
@@ -72,7 +72,7 @@ nothing; it leaves them out.
 
 ## What the consumer does meanwhile
 
-`decant` lists what `/me/planner/plans` answers, asks every group for its plans through
+`ask-marcel-office-sync` lists what `/me/planner/plans` answers, asks every group for its plans through
 `list-group-planner-plans` and takes the refusal quietly while the command does not exist, and
 accepts a plan named by id on the command line (`--plan <id>`), which is how it was verified. When
 `list-group-planner-plans` lands, nothing in the consumer moves: the adapter already calls it by

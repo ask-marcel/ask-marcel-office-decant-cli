@@ -191,7 +191,7 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   account can change: a sync that took ninety seconds ran past an hour because the account had moved
   to another tenant whose mail held 113 pasted screenshots against 5, each an OCR pass. Ask per run
   rather than carrying an answer forward. A thread's folder is dated in the zone the knowledge base
-  keeps in `.decant.json` (`kept-zone.ts`) and frozen at creation; `my-quick-context` reports the
+  keeps in `.sync-settings.json` (`kept-zone.ts`) and frozen at creation; `my-quick-context` reports the
   tenant zone in Windows spelling, which `--timezone` refuses, so the mapping is a human step
   (Romance Standard Time is `Europe/Paris`).
   Merges: 2026-08-30, 2026-08-30.
@@ -335,7 +335,7 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 ## 2026-09-29
 
 - [gotcha] Outlook keeps only the last few generations of a mail folder's sync state, and every
-  delta read of the folder most likely moves it on, whether or not decant saves the new cursor.
+  delta read of the folder most likely moves it on, whether or not ask-marcel-office-sync saves the new cursor.
   After two dry-run `update`s and a few read-only page-size probes on 2026-09-28, the next real run
   got a 410 `SyncStateNotFound` (`generation=74; [highest=77]`) and the whole mailbox failed. A dry
   run or a probe against the real mailbox is therefore not free: it ages the cursor the next real
@@ -415,11 +415,11 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   the lockfile's root entry or `bunx tsc --version`. typescript is now a dev dependency at `^6.0.3`.
 
 - [gotcha] npm's answers to a publish mislead. A new unscoped name too close to an existing package
-  is refused only at publish time: `bun publish` of `decant` got 403 Forbidden, "too similar to
+  is refused only at publish time: `bun publish` of the first short name got 403 Forbidden, "too similar to
   existing packages dedent, recast", though the registry answered 404 for the name and each of its
   punctuation variants. Try the publish itself, or take a scope; the package became
   `ask-marcel-decant`, and its bin keeps the command `decant`. A publish without a valid sign-in
-  answers 404 Not Found ("'decant@0.1.0' does not exist in this registry"), never 401, so an expired
+  answers 404 Not Found ("'<name>@<version>' does not exist in this registry"), never 401, so an expired
   token in `~/.npmrc` reads as a missing package: `bun pm whoami` tells the two apart, and a 401
   there means `bunx npm login` again.
   Merges: 2026-10-10, 2026-10-10.
@@ -493,7 +493,7 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 
 - [decision] Graph answers 403 (`accessDenied`) for a linked file that the signed-in person cannot
   open, and the browser shows "You need access" too. The library maintainers confirmed on
-  2026-12-05 that this is correct Graph behavior. decant names such a file as left in place, with
+  2026-12-05 that this is correct Graph behavior. ask-marcel-office-sync names such a file as left in place, with
   `NO_ACCESS_REASON`. It is not a failure, so it does not go into a retry ledger. `refusedAccess` in
   `thread-links.ts` is the one check, and every route that resolves or reads a linked file uses it.
 
