@@ -40,6 +40,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   for a file that did not convert gives the kind of the failure and not its message. The report and
   the problem file keep the whole reason.
 
+- **The due day of a To Do task can change by one day.** In a knowledge base whose zone is not yours, for
+  example on a server in UTC, `due` was one day early. The first update writes the right day and moves
+  the note to its folder: a `moved` row in the change file, with the same `key`.
+
 ### Added
 
 - `ask-marcel-office-sync get <address, id or path>`: one file, one mail conversation, or one file of the disk.

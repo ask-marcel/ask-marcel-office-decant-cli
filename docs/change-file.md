@@ -313,7 +313,9 @@ a run adds, changes or removes.
   `previous_path` gives the note before the run.
 - `moved`: a Planner task is in a different bucket, with `what: ["bucket"]`, and nothing else
   changed. A task with the same bucket and a new path also gives `moved`, with `what` empty. This
-  occurs, for example, after you rename its bucket or its plan.
+  occurs, for example, after you rename its bucket or its plan. A To Do task gives `moved`, with
+  `what` empty, when a run corrects a due day that an earlier run read wrong: the task did not
+  change in To Do, and `previous_path` gives the note before the run.
 - `removed`: the item is gone at the source. `when` is `null`.
 - `archive_path`: where the earlier note went under `kb/_archive/`. To Do moves the earlier note of
   a task there before each write. The calendar and Planner move a note there only when its path

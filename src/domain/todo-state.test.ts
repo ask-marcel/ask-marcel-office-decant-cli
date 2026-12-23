@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { emptyTodoState, parseTodoState, planTaskFiles, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from './todo-state.ts';
+import type { TodoState } from './todo-state.ts';
 import type { TodoTask } from './todo-task.ts';
 
 const task = (id: string, lastModified: string): TodoTask => ({
@@ -187,5 +188,21 @@ describe('deciding where each task about to be written goes', () => {
     const held = withTask(emptyTodoState('list-1', 'Tasks'), 'a', { file: 'kb/To Do/Tasks/2026-09-08/a.md', lastModified: '2026-09-01T09:00:00Z', title: 'a' });
 
     expect(planTaskFiles('kb/To Do/Tasks', [{ ...task('a', '2026-09-08T16:20:11Z'), due: '2026-09-08' }], held)[0]?.file).toBe('kb/To Do/Tasks/2026-09-08/a.md');
+  });
+});
+
+describe('a task whose completion day was read wrong before', () => {
+  const done = { ...task('a', '2026-09-01T09:00:00Z'), status: 'completed', completed: '2026-12-24' };
+
+  const heldWith = (completed: string | undefined): TodoState => {
+    const file = planTaskFiles(ROOT, [done], emptyTodoState('list-1', 'Tasks'))[0]?.file ?? '';
+    const state = withTask(emptyTodoState('list-1', 'Tasks'), 'a', { file, lastModified: done.lastModified, title: done.title, marks: taskMarks(done) });
+    return completed === undefined ? state : { ...state, ages: { a: { completed } } };
+  };
+
+  it('is written again when the day kept for it is another one, and left alone when it is the same or when none is kept', () => {
+    const written = (state: TodoState): number => todoWorklist(ROOT, state, [done]).write.length;
+
+    expect([written(heldWith('2026-12-23')), written(heldWith('2026-12-24')), written(heldWith(undefined))]).toEqual([1, 0, 0]);
   });
 });

@@ -191,3 +191,60 @@ describe('the change rows of a Microsoft To Do list', () => {
     expect(seen.stateAtRecord).toStrictEqual([]);
   });
 });
+
+// A version before this one could read a due day one day early. The task did not change at the source,
+// so its time of change is the same, and the note is only put right.
+describe('a due day that an earlier run read wrong', () => {
+  const WRONG = 'To Do/Tasks/2026-12-23/Book the venue.md';
+  const RIGHT = 'To Do/Tasks/2026-12-24/Book the venue.md';
+
+  it('is put right by the next run: the note moves to its day, and its row is a move, not a new due day', async () => {
+    const files = createFilesFake();
+    await sync(files, [task({ due: '2026-12-23' })], { at: '2026-09-08T14:00:00Z' });
+    const seen = recorder(files);
+
+    await sync(files, [task({ due: '2026-12-24' })], { record: seen.record });
+    await sync(files, [task({ due: '2026-12-24' })], { record: seen.record, at: '2026-09-10T14:00:00Z' });
+
+    expect(files.written.get(`kb/${RIGHT}`)).toContain('due: "2026-12-24"\n');
+    expect(seen.rows).toEqual([
+      {
+        sourceKind: 'todo',
+        source: 'Tasks',
+        key: 'AAMkAGI-task',
+        kind: 'moved',
+        what: [],
+        who: 'unknown',
+        when: '2026-09-08T16:20:11Z',
+        path: RIGHT,
+        previousPath: WRONG,
+        archivePath: `_archive/2026-09-09/${WRONG}`,
+      },
+    ]);
+  });
+
+  it('of a completion is put right in the note, with no row', async () => {
+    const files = createFilesFake();
+    await sync(files, [task({ status: 'completed', completed: '2026-12-23' })], { at: '2026-09-08T14:00:00Z' });
+    const seen = recorder(files);
+
+    await sync(files, [task({ status: 'completed', completed: '2026-12-24' })], { record: seen.record });
+
+    expect(files.written.get(`kb/${NOTE}`)).toContain('completed: "2026-12-24"\n');
+    expect(seen.rows).toStrictEqual([]);
+  });
+
+  it('of a completion stays owed when the note cannot be written, and the run after puts it right', async () => {
+    const done = { status: 'completed', completed: '2026-12-23' };
+    const first = createFilesFake();
+    await sync(first, [task(done)], { at: '2026-09-08T14:00:00Z' });
+    const held = { [STATE_PATH]: first.written.get(STATE_PATH) ?? '', [`kb/${NOTE}`]: first.written.get(`kb/${NOTE}`) ?? '' };
+    const stuck = createFilesFake({ texts: held, failWritesMatching: 'Book the venue' });
+    await sync(stuck, [task({ ...done, completed: '2026-12-24' })]);
+    const free = createFilesFake({ texts: { ...held, [STATE_PATH]: stuck.written.get(STATE_PATH) ?? '' } });
+
+    await sync(free, [task({ ...done, completed: '2026-12-24' })], { at: '2026-09-10T14:00:00Z' });
+
+    expect(free.written.get(`kb/${NOTE}`)).toContain('completed: "2026-12-24"\n');
+  });
+});
