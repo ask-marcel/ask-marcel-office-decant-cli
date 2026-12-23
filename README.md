@@ -2198,9 +2198,11 @@ in the same order.
 
 Stryker breaks on the total of the files it mutates, so one weak file passes while the others carry
 it. `mutate:changed` and `mutate:staged` follow the run with `scripts/check-mutation-files.ts`,
-which reads the report the run just wrote and fails on any single file under the break. CI runs
-`mutate:changed` on every pull request and push, over the files of the pull request or of the pushed
-range. The full sweep is never a commit gate: `.github/workflows/mutation.yml` runs it every day in
+which reads the report the run just wrote and fails on any single file under the break. CI mutates the
+same files on every pull request and push, those of the pull request or of the pushed range, in one to
+eight pieces that run side by side: `scripts/mutation-plan.ts` spreads the large files over them, and
+`scripts/mutate-piece.sh` holds each piece and each of its files to the break. The check `gates` waits for
+all pieces and is red when one fails, is cancelled or does not run. The full sweep is never a commit gate: `.github/workflows/mutation.yml` runs it every day in
 eight shards (`scripts/mutation-shard.ts` takes every eighth file of the scope), each held to the
 break per file as well.
 
