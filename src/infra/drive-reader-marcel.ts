@@ -2,13 +2,14 @@ import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { Result } from '../domain/result.ts';
 import { unlistedSiteUrls } from '../domain/shared-site.ts';
-import { parseSiteMembers } from '../domain/site-members.ts';
+import { parseSiteMembers, siteAccessOf } from '../domain/site-members.ts';
 import { err, ok } from '../domain/result.ts';
 import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import { withWholeAnswers } from './whole-answers.ts';
+import { everyEntry } from './every-page.ts';
 import { isWithoutWaits } from './without-waits.ts';
 
 // The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
@@ -310,13 +311,11 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
     siteById: siteOf,
     members: async (siteId) => {
       const raw = await call('list-sharepoint-site-members', { siteId });
-      return raw.ok ? ok(parseSiteMembers(raw.value)) : raw;
+      if (!raw.ok || !isRecord(raw.value)) return raw.ok ? ok(parseSiteMembers(raw.value)) : raw;
+      const whole = await wholeMembers(call, siteId, raw.value);
+      return whole.ok ? ok(parseSiteMembers(whole.value)) : whole;
     },
-    listDrives: async (siteId) => {
-      const raw = await call('list-sharepoint-site-drives', { siteId });
-      if (!raw.ok) return raw;
-      return ok(listOf(raw.value).flatMap(toDrive));
-    },
+    listDrives: (siteId) => everyEntry(call, { name: 'list-sharepoint-site-drives', params: { siteId } }, toDrive),
     rootItemId: async (driveId) => {
       const raw = await call('get-drive-root-item', { driveId, select: 'id' });
       if (!raw.ok) return raw;
@@ -375,6 +374,30 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   };
 };
 
+// The library reads the first page of the owners, of the members and of the grants of a site, and says so
+// for the members only. So the three are read here, each to its last page, and what the library said of
+// a cut goes. The group and the rest of its note stay as it gave them.
+const PEOPLE_FIELDS = { select: 'id,displayName,mail,userType', top: '999' };
+const CUT_SENTENCE = / The group has more than \d+ members; the first \d+ are listed\./;
+
+const wholeMembers = async (call: MarcelCall, siteId: string, found: Record<string, unknown>): Promise<Result<unknown, DriveReaderError>> => {
+  const group = found['group'];
+  const groupId = readString(group, 'id');
+  if (isRecord(group) && groupId === undefined) return ok(found);
+  const grants = await everyEntry(call, { name: 'next-page', params: { url: `${GRAPH_ROOT}/sites/${siteId}/drive/root/permissions` } }, (grant) => grant);
+  if (!grants.ok) return grants;
+  const access = siteAccessOf(grants.value);
+  if (groupId === undefined) return ok({ ...found, ...access });
+  const owners = await everyEntry(call, { name: 'list-group-owners', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);
+  if (!owners.ok) return owners;
+  const members = await everyEntry(call, { name: 'list-group-members', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);
+  if (!members.ok) return members;
+  return ok({ ...found, ...access, owners: owners.value, members: members.value, note: (readString(found, 'note') ?? '').replace(CUT_SENTENCE, '') });
+};
+
+// The library has no command for the grants of a site by its id: `next-page` reads any address of Graph.
+const GRAPH_ROOT = 'https://graph.microsoft.com/v1.0';
+
 // A Loop workspace holds its pages in a SharePoint Embedded container, which no site listing
 // returns: neither the search over sites nor the drives a site declares knows the container exists.
 // What every workspace does keep is one `.pod` manifest beside its pages, and the file index has
@@ -410,10 +433,10 @@ const containerId = (value: unknown): ReadonlyArray<string> => {
   return siteId === undefined ? [] : [siteId];
 };
 
-const toDrive = (value: unknown): ReadonlyArray<DriveSummary> => {
+const toDrive = (value: unknown): DriveSummary | undefined => {
   const id = readString(value, 'id');
   const name = readString(value, 'name');
-  return id === undefined || name === undefined ? [] : [{ id, name }];
+  return id === undefined || name === undefined ? undefined : { id, name };
 };
 
 // The library answers a cut archive with `truncated: true` and the count it held, `totalEntries`.
