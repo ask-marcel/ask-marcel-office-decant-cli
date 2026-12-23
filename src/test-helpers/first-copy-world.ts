@@ -46,6 +46,7 @@ const NORTH = { id: 'group-1', name: 'North', mail: 'north@example.com' };
 const SOUTH = { id: 'group-2', name: 'South', mail: 'south@example.com' };
 const OFFSITE: Plan = { id: 'plan-1', title: 'Offsite', groupId: NORTH.id };
 const BUDGET: Plan = { id: 'plan-2', title: 'Budget', groupId: SOUTH.id };
+const NOTES = { id: 'notebook-1', name: 'Notes', webUrl: 'https://tenant.example/notes', site: SITE };
 const TASKS = { id: 'list-1', name: 'Tasks' };
 
 const SHARED_PART = refusedSource('/me/drive/sharedWithMe') ?? { id: '', name: '' };
@@ -164,8 +165,8 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
     people: createPeopleReaderFake(),
     calendar: { ...createCalendarReaderFake(), eventsDelta: async () => answer('calendar', { changes: [], deltaLink: 'calendar-1' }) },
     chat: { ...createChatReaderFake(), listChats: async () => answer('chats', []) },
-    notebook: createNotebookReaderFake(),
-    list: createListReaderFake(),
+    notebook: { ...createNotebookReaderFake({ notebooks: [NOTES] }), sections: async () => answer('sections', []) },
+    list: { ...createListReaderFake(), lists: async () => answer('lists', []) },
     plan: {
       ...plan,
       listPlans: async (groups, refusedOne) => {
