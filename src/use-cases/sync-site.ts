@@ -33,7 +33,9 @@ import {
 } from '../domain/site-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
-import { forgetSwept, givenUp, nextFailure } from '../domain/retry-policy.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
+import { dayOfRun, forgetSwept, givenUp, isBusy, nextFailure } from '../domain/retry-policy.ts';
 import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
@@ -63,6 +65,8 @@ import type { SetAside, WriteDown } from './put-aside.ts';
 export const STATE_FILE_NAME = '.sync-state.json';
 
 export type SyncSiteDeps = {
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
   readonly reader: DriveReader;
   readonly files: Files;
   readonly convertFile: ConvertFile;
@@ -345,9 +349,9 @@ const noteOf = ([, entry]: readonly [string, RetryEntry]): ReportEntry => ({ pat
 const givenUpNotes = (drive: DriveState | undefined): ReadonlyArray<ReportEntry> => givenUpEntries(drive).map(noteOf);
 
 const gaveUpNotes = (before: DriveState | undefined, after: DriveState | undefined): ReadonlyArray<ReportEntry> => {
-  const already = new Set(givenUpEntries(before).map(([id]) => id));
+  const already = new Map(givenUpEntries(before));
   return givenUpEntries(after)
-    .filter(([id]) => !already.has(id))
+    .filter(([id, entry]) => !already.has(id) || already.get(id)?.asked !== entry.asked)
     .map(noteOf);
 };
 
@@ -390,7 +394,7 @@ const queueWork = async (deps: SyncSiteDeps, input: SyncSiteInput, drive: DriveS
     name: drive.name,
     deltaLink: swept.value.deltaLink,
     since: input.since,
-    pending: buildWorklist(items, known.items, known.retry, input.since, state.prunedBefore),
+    pending: buildWorklist(items, known.items, known.retry, input.since, state.prunedBefore, dayOfRun(deps.clock.nowIso())),
     retry: forgetSwept(known.retry, items),
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
@@ -515,7 +519,7 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
         return false;
       }
       const advanced = withDrive(current, drive.id, { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) });
-      const saved = await save(deps.files, statePath, advanced, input.dryRun);
+      const saved = done.left === true ? ok(undefined) : await save(deps.files, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;
         return false;
@@ -553,7 +557,13 @@ type WorkOutcome = {
   readonly counted: Partial<RunSummary>;
   readonly notes?: Partial<RunNotes>;
   readonly rows?: ReadonlyArray<Change>;
+  // Microsoft was busy or did not answer.
+  readonly busy?: boolean;
+  // Not asked for in this run: nothing changed, so nothing is saved for it.
+  readonly left?: true;
 };
+
+const NOT_ASKED: WorkOutcome = { update: (manifest) => manifest, counted: {}, left: true };
 
 const itemOf = (deps: SyncSiteDeps, input: ResolvedInput, itemId: string): ItemOf => ({ sourceKind: 'site', source: input.site.name, key: itemId, kbRoot: deps.kbRoot });
 
@@ -564,7 +574,15 @@ const movedTo = (aside: SetAside, path: string): string | undefined => aside.mov
 // like any other renamed document.
 const applyWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, driveState: DriveState, work: WorkItem): Promise<WorkOutcome> => {
   if (work.kind === 'archive') return archiveOutputs(deps, input, drive, driveState, work.itemId, work.outputs);
-  return convertOne(deps, input, drive, driveState, work.item);
+  const known = driveState.retry[work.item.id];
+  const isLast = known !== undefined && givenUp(known) && sameVersion(known.item, work.item);
+  const done = await tried(
+    deps.lastTries,
+    isLast,
+    async () => convertOne(deps, input, drive, driveState, work.item),
+    (outcome) => outcome.busy === true
+  );
+  return done ?? NOT_ASKED;
 };
 
 // A document converted again, after an edit or a move, has the version before it set aside first,
@@ -609,7 +627,7 @@ const leftBehind = (driveState: DriveState, itemId: string, outputs: ReadonlyArr
 // all, and the files on disk stay the current ones.
 const waiting = async (deps: SyncSiteDeps, driveState: DriveState, item: DriveItem, aside: SetAside, reason: string): Promise<WorkOutcome> => {
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
-  const entry = nextFailure(driveState.retry[item.id], item, reason);
+  const entry = nextFailure(driveState.retry[item.id], item, reason, dayOfRun(deps.clock.nowIso()));
   return { update: (manifest) => rememberFailure(manifest, entry), counted: { failed: 1 }, notes: givenUp(entry) ? {} : { failed: [{ path: item.path, reason }] } };
 };
 
@@ -640,11 +658,11 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
   if (outcome.kind === 'failed') {
     deps.logger.warn('convert.failed', { itemId: item.id, reason: causeKind(outcome.reason) });
     for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
-    const entry = nextFailure(driveState.retry[item.id], item, outcome.reason);
+    const entry = nextFailure(driveState.retry[item.id], item, outcome.reason, dayOfRun(deps.clock.nowIso()));
     // The ledger's own list names an item that has run out of tries, so reporting it here as well
     // would print it twice under headings promising opposite things.
     const notes = givenUp(entry) ? {} : { failed: [{ path: item.path, reason: outcome.reason }] };
-    return { update: (manifest) => rememberFailure(manifest, entry), counted: { failed: 1 }, notes };
+    return { update: (manifest) => rememberFailure(manifest, entry), counted: { failed: 1 }, notes, busy: isBusy(outcome.reason) };
   }
   const outputs = outcome.kind === 'converted' ? outcome.outputs : [];
   const moved = again ? await setAsideBefore(deps, leftBehind(driveState, item.id, outputs)) : aside;
@@ -656,7 +674,8 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
   const row = fileChange({ item: itemOf(deps, input, item.id), file: item, before: driveState.items[item.id], outputs, archived: (path) => movedTo(moved, path), own: input.own });
   const rows = row === undefined ? [] : [row];
   const update = (manifest: DriveState): DriveState => forgetFailure(recordItem(manifest, item.id, recorded), item.id);
-  if (outcome.kind === 'converted') return { ...(outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(driveState, item, recorded, outcome.lost)), rows };
+  if (outcome.kind === 'converted')
+    return { ...(outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(deps, driveState, item, recorded, outcome.lost)), rows };
   return {
     update,
     counted: { skipped: 1 },
@@ -672,12 +691,13 @@ const landed = (update: (manifest: DriveState) => DriveState, item: DriveItem, l
 // A document that landed without a part of it, its pictures or its slides: recorded at what it wrote,
 // counted as failed as well, and tried again on the next run for the rest, three times in all, as one
 // that failed is.
-const partly = (driveState: DriveState, item: DriveItem, recorded: ManifestEntry, lost: string): WorkOutcome => {
-  const entry = nextFailure(driveState.retry[item.id], item, lost);
+const partly = (deps: SyncSiteDeps, driveState: DriveState, item: DriveItem, recorded: ManifestEntry, lost: string): WorkOutcome => {
+  const entry = nextFailure(driveState.retry[item.id], item, lost, dayOfRun(deps.clock.nowIso()));
   return {
     update: (manifest) => rememberFailure(recordItem(manifest, item.id, recorded), entry),
     counted: { converted: 1, failed: 1 },
     notes: givenUp(entry) ? {} : { failed: [{ path: item.path, reason: lost }] },
+    busy: isBusy(lost),
   };
 };
 

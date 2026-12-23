@@ -50,10 +50,12 @@ import { createRunPrune } from '../use-cases/run-prune.ts';
 import type { RunPrune } from '../use-cases/run-prune.ts';
 import type { PruneView } from '../use-cases/ports/prune-view.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
+import { withoutWaits } from '../infra/without-waits.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
 import { createConvertFile } from '../use-cases/convert-file.ts';
+import { createLastTries } from '../use-cases/last-tries.ts';
 import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
 import type { Clock } from '../use-cases/ports/clock.ts';
 import type { DriveReader, DriveSummary, SiteSummary } from '../use-cases/ports/drive-reader.ts';
@@ -91,6 +93,7 @@ import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps } from '../use-cases/run-sync.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
+import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -274,7 +277,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // base is read, written or moved.
   const onDisk = given(overrides.files, () => createBunFiles());
   const disk = withinKb(onDisk, config.kbRoot);
-  const kept = withKbRoot(withCursorFiles(withSteadyWrites(disk), logger), config.kbRoot);
+  const kept = withKbRoot(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger)), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
   const ledger = createAsideLedger(kept, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
@@ -284,12 +287,14 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
   const api = given(overrides.api, () => realApi(child, logger, config.interactive));
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
+  // One count of refusals for the run, whatever the source: they all ask the same service.
+  const lastTries = createLastTries(withoutWaits);
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = given(overrides.progress, () => createStderrProgress());
   const pathBudget = config.pathBudget;
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
-  const syncSite = createSyncSite({ reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
+  const syncSite = createSyncSite({ lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
   // Hoisted only to keep the call below on one line: Bun reports the inner lines of a multi-line
