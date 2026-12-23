@@ -17,8 +17,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The files of a knowledge base follow.** `.decant.json` is renamed to `.sync-settings.json` by the
   first run that writes, with its values. The lock is `.sync.lock`.
 - **Stop the old program before the first run.** Stop each job that starts `decant`, and remove the package
-  `ask-marcel-decant`. Never use both programs on one knowledge base: the old one finds no settings after the
-  first run, reads everything from the start, and does not look at the new lock.
+  `ask-marcel-decant`. Never use both programs on one knowledge base: the old one does not look at the new lock.
+  The first run leaves a notice in `.decant.json`, so a forgotten `decant update` stops with exit code 1.
 - **The sign-in is a program of its own.** Run `ask-marcel-office-auth login` one time before the
   first run. `ask-marcel-office-sync update`, `ask-marcel-office-sync get` and a run with `--yes` never open a browser: with a lapsed
   sign-in they stop with exit code 1.
