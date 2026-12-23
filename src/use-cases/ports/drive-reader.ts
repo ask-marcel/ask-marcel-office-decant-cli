@@ -1,3 +1,4 @@
+import type { SiteListPart } from '../../domain/site-list-part.ts';
 import type { Result } from '../../domain/result.ts';
 import type { DriveDeltaPage, DriveItem } from '../../domain/drive-item.ts';
 import type { SiteMembers } from '../../domain/site-members.ts';
@@ -39,7 +40,9 @@ export type EmbeddedImage = { readonly path: string; readonly bytes: Uint8Array 
 export type MarkdownOptions = { readonly pictures?: boolean };
 
 export type DriveReader = {
-  readonly listSites: () => Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>>;
+  // The list is put together from several answers. One that is refused costs its own sites and not the
+  // list, and `refused` is told which part is missing.
+  readonly listSites: (refused?: (part: SiteListPart, error: DriveReaderError) => void) => Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>>;
   readonly siteByUrl: (url: string) => Promise<Result<SiteSummary, DriveReaderError>>;
   // Named sites are looked up before syncing: the site's own name is the folder the knowledge base
   // uses, so taking the id for a name would file the same site twice.
