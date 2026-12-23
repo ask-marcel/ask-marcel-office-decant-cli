@@ -7,6 +7,7 @@ import type { LockFileFake } from '../test-helpers/lock-file-fake.ts';
 import type { OldFilesRefused } from './old-names.ts';
 import { readSettings, takeOverOldFiles } from './old-names.ts';
 import type { Result } from '../domain/result.ts';
+import { parseSettings } from '../domain/sync-window.ts';
 
 const OLD = 'kb/.decant.json';
 const NEW = 'kb/.sync-settings.json';
@@ -22,11 +23,17 @@ const take = async (seed: FilesFakeSeed, lock?: string, running = false): Promis
 };
 
 describe('a knowledge base from before the program had its name of today', () => {
-  it('its settings go to the new name with every value, and the old file is gone', async () => {
+  it('its settings go to the new name with every value, and a notice for the old program is at the old name', async () => {
     const { files, outcome } = await take({ texts: { [OLD]: SETTINGS } });
 
     expect(outcome).toEqual(ok(undefined));
-    expect([...files.written]).toEqual([[NEW, SETTINGS]]);
+    expect([...files.written.keys()]).toEqual([NEW, OLD]);
+    expect(files.written.get(NEW)).toBe(SETTINGS);
+    expect(JSON.parse(files.written.get(OLD) ?? '')).toEqual({
+      movedTo: '.sync-settings.json',
+      message: 'ask-marcel-office-sync uses this folder now. Do not run decant here again, whatever its message says. Remove its package: ask-marcel-decant.',
+      timezone: 'Europe/Paris',
+    });
   });
 
   it('settings at the new name win, and the old file stays', async () => {
@@ -65,6 +72,51 @@ describe('a knowledge base from before the program had its name of today', () =>
     expect(outcome).toEqual(ok(undefined));
     expect(oldLock.text).toBeUndefined();
     expect(files.written.get(NEW)).toBe(SETTINGS);
+  });
+});
+
+// Version 0.1.1 reads its settings strictly: with no file it reaches everything, and with a file that
+// names no day it stops before it looks at a source.
+describe('the notice for the old program', () => {
+  const noticeOf = async (settings: string): Promise<string> => (await take({ texts: { [OLD]: settings } })).files.written.get(OLD) ?? '';
+
+  it('says no reach, so the old program stops, whatever the settings were', async () => {
+    for (const settings of [SETTINGS, '{ "since": "all" }', 'not JSON']) {
+      const notice = await noticeOf(settings);
+
+      expect([settings, notice.includes('movedTo'), parseSettings(notice).ok]).toEqual([settings, true, false]);
+    }
+  });
+
+  it('names no zone when the settings had none', async () => {
+    expect(JSON.parse(await noticeOf('{ "since": "all" }'))).not.toHaveProperty('timezone');
+  });
+
+  it('stays as it is in the runs after, and is never taken for settings', async () => {
+    const notice = await noticeOf(SETTINGS);
+    const moved = await take({ texts: { [NEW]: SETTINGS, [OLD]: notice } });
+    const cleared = await take({ texts: { [OLD]: notice } });
+
+    expect([...moved.files.written]).toEqual([
+      [NEW, SETTINGS],
+      [OLD, notice],
+    ]);
+    expect(cleared.outcome).toEqual(ok(undefined));
+    expect([...cleared.files.written]).toEqual([[OLD, notice]]);
+    expect(await readSettings(cleared.files, 'kb')).toMatchObject({ ok: false, error: { kind: 'not-found', path: NEW } });
+  });
+
+  it('is not written over the settings of an old program that ran again', async () => {
+    const { files } = await take({ texts: { [NEW]: SETTINGS, [OLD]: '{ "since": "all" }' } });
+
+    expect(files.written.get(OLD)).toBe('{ "since": "all" }');
+  });
+
+  it('that cannot be written stops no run, because the settings have their new name already', async () => {
+    const { files, outcome } = await take({ texts: { [OLD]: SETTINGS }, failWritesMatching: '.decant.json' });
+
+    expect(outcome).toEqual(ok(undefined));
+    expect([...files.written]).toEqual([[NEW, SETTINGS]]);
   });
 });
 
