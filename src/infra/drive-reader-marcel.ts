@@ -1,3 +1,4 @@
+import { refusedSource, siteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { Result } from '../domain/result.ts';
@@ -203,6 +204,41 @@ const toItemRef = (hit: unknown): ReadonlyArray<ItemRef> => {
 // would drop the Loop workspaces and the namesakes after the first 100.
 const SEARCH_TOP = '5000';
 
+type Refused = NonNullable<Parameters<DriveReader['listSites']>[0]>;
+
+const isCut = (answer: unknown): boolean => isRecord(answer) && answer['truncated'] === true;
+
+// The library stopped at its own limit, which it does again on each try: as final as a refusal, so it has
+// the status of an answer that is too large.
+const CUT: DriveReaderError = { kind: 'permanent', status: 413, message: 'the list is longer than the library reads' };
+
+const GRAPH_ERRORS: ReadonlyArray<GraphErrorShape['type']> = ['api_error', 'auth_failed', 'network_error', 'validation_error'];
+
+const asGraphError = (value: unknown): GraphErrorShape => {
+  const [message, code] = [readString(value, 'message'), readString(value, 'code')];
+  const type = GRAPH_ERRORS.find((one) => one === readString(value, 'type')) ?? 'validation_error';
+  const status = isRecord(value) && typeof value['status'] === 'number' ? value['status'] : undefined;
+  return { type, message: message ?? 'refused', status, code };
+};
+
+// The parts of the lists that the library could not read or that it cut. It gives such a list as a good
+// one, with what it lacks beside it. A sign-in that ended is no missing part: it is handed back.
+const tellMissing = (answers: ReadonlyArray<unknown>, refused: Refused): DriveReaderError | undefined => {
+  answers.forEach((answer, index) => {
+    if (isCut(answer)) refused(siteListPart(`cut:${index}`, 'the end of a long list of sites'), CUT);
+  });
+  const errors = answers.flatMap((answer) => (isRecord(answer) && Array.isArray(answer['partialErrors']) ? answer['partialErrors'] : []));
+  for (const one of errors) {
+    const error = translate(asGraphError(isRecord(one) ? one['error'] : undefined));
+    if (error.kind === 'auth') return error;
+    const missed = refusedSource(readString(one, 'source') ?? '');
+    if (missed !== undefined) refused(missed, error);
+  }
+  return undefined;
+};
+
+const addressName = (url: string): string => url.split('/').findLast((segment) => segment.length > 0) ?? url;
+
 export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   const call = createMarcelCall(api);
   const say = api.notify ?? ((): void => undefined);
@@ -212,7 +248,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   // files found are still used, and the log tells how many came back.
   const hitsOf = (event: string, answer: unknown): ReadonlyArray<unknown> => {
     const hits = listOf(answer);
-    if (isRecord(answer) && answer['truncated'] === true) warn(event, { found: hits.length });
+    if (isCut(answer)) warn(event, { found: hits.length });
     return hits;
   };
 
@@ -252,7 +288,11 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
 
   // A library shared with you reaches the drive sweep even when its site never reaches the index.
   // Each such site costs one lookup, so the ones already listed are dropped before any call is made.
-  const sharedSitesOf = async (drives: ReadonlyArray<unknown>, known: ReadonlyArray<SiteSummary>): Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>> => {
+  const sharedSitesOf = async (
+    drives: ReadonlyArray<unknown>,
+    known: ReadonlyArray<SiteSummary>,
+    refused: Refused
+  ): Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>> => {
     const libraries = drives
       .filter((drive) => readString(drive, 'driveType') === 'documentLibrary')
       .flatMap((drive) => {
@@ -267,18 +307,20 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
     const found: SiteSummary[] = [];
     for (const url of unlisted) {
       const site = await siteAt(url);
-      if (!site.ok) return site;
-      found.push(site.value);
+      if (!site.ok && site.error.kind === 'auth') return site;
+      if (site.ok) found.push(site.value);
+      else refused(siteListPart(url, addressName(url)), site.error);
     }
     return ok(found);
   };
 
-  const workspacesOf = async (pods: ReadonlyArray<unknown>): Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>> => {
+  const workspacesOf = async (pods: ReadonlyArray<unknown>, refused: Refused): Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>> => {
     const found: SiteSummary[] = [];
     for (const id of pods.flatMap(containerId)) {
       const workspace = await siteOf(id);
-      if (!workspace.ok) return workspace;
-      found.push(workspace.value);
+      if (!workspace.ok && workspace.error.kind === 'auth') return workspace;
+      if (workspace.ok) found.push(workspace.value);
+      else refused(siteListPart(id, 'a Loop workspace'), workspace.error);
     }
     return ok(found);
   };
@@ -289,7 +331,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
     // is around forty seconds. Only the lookups that follow depend on what came back. `call` never
     // rejects (it turns a throw into an error), so `Promise.all` cannot either, and reading the
     // three results in a fixed order keeps the reported failure the same one on every run.
-    listSites: async () => {
+    listSites: async (refused = () => undefined) => {
       say('Looking for every site you can read…');
       const [raw, pods, drives] = await Promise.all([
         call('search-all-accessible-sites', { query: '*' }),
@@ -299,10 +341,12 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       if (!raw.ok) return raw;
       if (!pods.ok) return pods;
       if (!drives.ok) return drives;
-      const workspaces = await workspacesOf(hitsOf('workspaces.truncated', pods.value));
+      const signedOut = tellMissing([raw.value, pods.value, drives.value], refused);
+      if (signedOut !== undefined) return err(signedOut);
+      const workspaces = await workspacesOf(hitsOf('workspaces.truncated', pods.value), refused);
       if (!workspaces.ok) return workspaces;
       const listed = [...listOf(raw.value).flatMap(toSite), ...workspaces.value];
-      const shared = await sharedSitesOf(listOf(drives.value), listed);
+      const shared = await sharedSitesOf(listOf(drives.value), listed, refused);
       if (!shared.ok) return shared;
       say('');
       return ok([...listed, ...shared.value]);
