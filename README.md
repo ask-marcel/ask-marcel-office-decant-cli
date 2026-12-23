@@ -514,7 +514,7 @@ ask-marcel-office-sync uses one time zone for each knowledge base. The zone sets
 - the day folder of a mail thread
 - the time of each message in a thread note
 - the start and the end of a calendar event
-- the due day and the completed day of a task
+- the completed day of a task, when Microsoft 365 gives it with a time
 - the day folder of a Teams post
 - the days on each `_index.md` page.
 
@@ -1178,8 +1178,13 @@ Ask for the September rate.
 - [Contract draft](https://tenant.sharepoint.com/sites/X/Contract.docx)
 ```
 
-The `due` and `completed` days are days in the zone of the knowledge base (see Time zone), the
-same days that To Do shows.
+The `due` and `completed` days are the same days that To Do shows, also when the knowledge base keeps
+another zone than yours, for example the UTC of a server. Microsoft 365 gives such a day as the
+midnight that starts it, and ask-marcel-office-sync finds the day from that midnight. The next update of a
+knowledge base that holds a wrong day corrects the note and moves it to the folder of its day.
+
+There is one limit. In a zone 13 or 14 hours before UTC, for example `Pacific/Auckland` in summer,
+the knowledge base must keep that zone.
 
 `task_id` is the Graph id of the task, and `list_id` is the Graph id of its list.
 

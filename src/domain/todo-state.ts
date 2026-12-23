@@ -104,13 +104,18 @@ export const withoutTask = (state: TodoState, taskId: string): TodoState => ({
 // leaves out), so the list is read whole every run and the ledger says what is new. Reading it whole
 // is also what makes a deleted task visible, which a delta's removals report only once.
 // A task is written when it changed at the source, and when the file it belongs in is not the one it
-// is in, which a new due day does, and when its note has no ids yet; one out of tries on this version
-// is left alone.
+// is in, which a new due day does, when its note has no ids yet, and when the completion day kept for it
+// is not the one read now, and when its last write failed; one out of tries on this version is left alone.
 export type TodoWork = { readonly write: ReadonlyArray<PlannedTask>; readonly archive: ReadonlyArray<{ readonly id: string; readonly record: TaskRecord }> };
 
 // Oldest first, so a run that stops leaves a prefix of the list rather than a scattering of it, and so
 // every run plans the same names in the same order.
 const oldestFirst = (left: TodoTask, right: TodoTask): number => compareText(left.lastModified, right.lastModified);
+
+const completedElsewhen = (state: TodoState, task: TodoTask): boolean => {
+  const kept = state.ages?.[task.id]?.completed;
+  return kept !== undefined && kept !== task.completed;
+};
 
 export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArray<TodoTask>, budget?: number): TodoWork => {
   const listed = new Set(tasks.map((task) => task.id));
@@ -118,7 +123,9 @@ export const todoWorklist = (root: string, state: TodoState, tasks: ReadonlyArra
   return {
     write: planTaskFiles(root, tried, state, budget).filter(({ task, file }) => {
       const record = state.tasks[task.id];
-      return record?.lastModified !== task.lastModified || record.file !== file || record.marks === undefined;
+      return (
+        record?.lastModified !== task.lastModified || record.file !== file || record.marks === undefined || completedElsewhen(state, task) || state.retry?.[task.id] !== undefined
+      );
     }),
     archive: Object.entries(state.tasks).flatMap(([id, record]) => (listed.has(id) ? [] : [{ id, record }])),
   };

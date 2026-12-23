@@ -1,7 +1,7 @@
 import type { Change } from '../domain/change-row.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
-import type { ItemOf } from '../domain/item-change.ts';
+import type { ItemOf, Marks } from '../domain/item-change.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
@@ -111,6 +111,12 @@ const notWritten = async (deps: SyncTodoDeps, state: TodoState, task: TodoTask, 
   return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, task.id, attempt) }), counted: { failed: 1 }, notes };
 };
 
+// The marks of the note before, as its row compares them. To Do moves the time of a task with each change,
+// so another due day at the same time is not a new due day: an earlier run read it wrong, and the note
+// only goes to its right place.
+const marksBefore = (before: TaskRecord, task: TodoTask): Marks | undefined =>
+  before.marks === undefined || before.lastModified !== task.lastModified ? before.marks : { ...before.marks, due: task.due };
+
 // A version before that would not move aside, held open most often, would be lost to a write at its
 // own path, so the task waits for a run that can move it.
 const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoState, planned: PlannedTask): Promise<Done> => {
@@ -129,7 +135,7 @@ const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoSta
   const record: TaskRecord = { file, lastModified: task.lastModified, title: task.title, marks: taskMarks(task) };
   const row = writtenChange({
     item: itemOf(deps, input, task.id),
-    before: before === undefined ? undefined : { file: before.file, version: before.lastModified, marks: before.marks },
+    before: before === undefined ? undefined : { file: before.file, version: before.lastModified, marks: marksBefore(before, task) },
     after: { file, version: task.lastModified, marks: record.marks },
     when: task.lastModified,
     archived: archivedFrom(aside, before?.file),
