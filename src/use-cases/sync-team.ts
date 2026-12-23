@@ -31,9 +31,10 @@ import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { ChannelSummary, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
-import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
+import type { RefusedPart, RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import {
   clearAttempt,
@@ -275,7 +276,12 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: TeamState };
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: TeamState;
+  readonly refusedParts?: ReadonlyArray<RefusedPart>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   ...carried,
@@ -467,11 +473,16 @@ const unread = (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, 
   return ok({ ...carried, summary: { ...carried.summary, failed: carried.summary.failed + 1 }, notes: { ...carried.notes, failed: [...carried.notes.failed, note] } });
 };
 
+const withRefusedPart = (carried: Progressing, channel: ChannelSummary, error: TeamReaderError): Progressing => {
+  const { status } = { status: undefined, ...error };
+  return { ...carried, refusedParts: [...(carried.refusedParts ?? []), { id: channel.id, status, message: error.message }] };
+};
+
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
   const { own, lost } = duePosts(deps, carried.state, channel);
   const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
-  if (!read.ok) return read.error.kind === 'auth' ? failed('postsDelta', read.error.kind, read.error.message) : unread(deps, input, carried, channel, read.error);
+  if (!read.ok) return read.error.kind === 'auth' ? refusedStep('postsDelta', read.error) : unread(deps, input, withRefusedPart(carried, channel, read.error), channel, read.error);
   const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, channel, { own, lost }) } : carried;
   return filePosts(context, known, read.value, { own, lost });
 };
@@ -550,5 +561,6 @@ export const createSyncTeam =
     const after = done.value.state.retry;
     const notes = withGaveUp({ ...done.value.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
     await writeReport(deps, input, teamRoot(deps.kbRoot, input.team.name), input.team.name, done.value.summary, notes);
-    return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes });
+    const { refusedParts } = done.value;
+    return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes, ...(refusedParts === undefined ? {} : { refusedParts }) });
   };

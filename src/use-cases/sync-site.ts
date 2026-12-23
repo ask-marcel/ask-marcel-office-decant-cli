@@ -67,6 +67,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside, withEarlier } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
@@ -113,6 +114,8 @@ export type SyncSiteInput = {
 // source already takes it from.
 export type { RunSummary };
 
+export type RefusedPart = { readonly id: string; readonly status?: number; readonly message: string };
+
 // What one source's run hands back. The notes used to stop at this source's own report; the global
 // report needs them a level up, where every source of a run can be written to one file.
 export type SourceRun = {
@@ -128,6 +131,8 @@ export type SourceRun = {
   readonly notes: RunNotes;
   // A line for the reader that no count says, shown under the counts of the source.
   readonly remark?: string;
+  // The libraries or channels Microsoft refused to list, with the status it gave. Absent when none.
+  readonly refusedParts?: ReadonlyArray<RefusedPart>;
 };
 
 export type SyncSite = (input: SyncSiteInput) => Promise<Result<SourceRun, StepError>>;
@@ -229,6 +234,7 @@ export const createSyncSite =
     let state = reachedBack(resolved.state, input);
     let summary = EMPTY;
     let notes = NO_NOTES;
+    const refusedParts: RefusedPart[] = [];
     for (const drive of input.drives) {
       // The libraries come in the same order in each run: one whose documents never answer would else keep
       // the later ones from their turn.
@@ -236,6 +242,7 @@ export const createSyncSite =
       const tried = await syncDrive(deps, input, drive, state, statePath);
       const outcome = unlisted(tried) ? unread(deps, drive, tried.error) : tried;
       if (!outcome.ok) return outcome;
+      if (!tried.ok) refusedParts.push({ id: drive.id, status: tried.error.status, message: tried.error.message });
       state = outcome.value.state ?? state;
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
@@ -246,7 +253,7 @@ export const createSyncSite =
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
-    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes });
+    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...(refusedParts.length === 0 ? {} : { refusedParts }) });
   };
 
 export const REPORT_FILE_NAME = '_sync-report.md';
@@ -446,12 +453,12 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const known = queueUnder(held, input.since);
   if (known.pending.length > 0) return resumeQueue(deps, input, state, statePath, { driveId: drive.id, held, known });
   const swept = await sweepFor(deps, drive.id, known, input.since);
-  if (!swept.ok) return { ok: false, error: { step: 'enumerate', cause: swept.error.kind, message: swept.error.message } };
+  if (!swept.ok) return refusedStep('enumerate', swept.error);
   deps.logger.info('sync.enumerated', { driveId: drive.id, items: swept.value.items.length, skipped: swept.value.skipped });
   const folders = sweptFolders(known.folders ?? {}, swept.value.items);
   const today = dayOfRun(deps.clock.nowIso());
   const followed = await followMoves(deps, { driveId: drive.id, concurrency: input.concurrency, today }, known, swept.value.items, folders.moves);
-  if (!followed.ok) return { ok: false, error: { step: 'enumerate', cause: followed.error.kind, message: followed.error.message } };
+  if (!followed.ok) return refusedStep('enumerate', followed.error);
   if (folders.moves.length > 0) deps.logger.info('sync.folders-moved', { driveId: drive.id, folders: folders.moves.length, documents: followed.value.found.length });
   const items = listedItems(known, swept.value, followed.value.found);
   const locked = await lockedPdfs(deps, input, drive, known);
