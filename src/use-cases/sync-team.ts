@@ -55,7 +55,7 @@ export type SyncTeamDeps = {
   readonly logger: Logger;
   readonly progress: Progress;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: Windows' limit less what stands in front of the
+  // How long a path may be as ask-marcel-office-sync writes it: Windows' limit less what stands in front of the
   // knowledge base on disk. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // The zone the knowledge base counts its days in, which the channel page lists each post under.

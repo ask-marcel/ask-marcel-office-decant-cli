@@ -166,7 +166,7 @@ export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise
 export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string> };
 
 // The addresses the mailbox sync kept for the signed-in user, with no call to Graph. Without a mailbox
-// state, or with one that cannot be read, decant knows none, and a row cannot say who made a change.
+// state, or with one that cannot be read, ask-marcel-office-sync knows none, and a row cannot say who made a change.
 const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
   const text = await files.readText(`${kbRoot}/${MAILBOX_NAME}/${STATE_FILE_NAME}`);
   const parsed = text.ok ? parseJson(text.value) : undefined;
@@ -317,7 +317,7 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   return ok({ ...stamped, notes: mergeNotes(stamped.notes, { givenUp: givenUpNotes(after), gaveUp: gaveUpNotes(state.drives[drive.id], after) }) });
 };
 
-// The notes a library holds from before decant kept the ids get them one time, after its queue, from
+// The notes a library holds from before ask-marcel-office-sync kept the ids get them one time, after its queue, from
 // the records, with no download. A note that will not write keeps the library owed for the next run.
 const stampDrive = async (deps: SyncSiteDeps, driveId: string, done: DriveOutcome): Promise<DriveOutcome> => {
   const held = done.state.drives[driveId];

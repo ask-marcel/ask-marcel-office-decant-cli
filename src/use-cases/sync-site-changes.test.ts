@@ -232,7 +232,7 @@ describe('the first run after the ids', () => {
     expect(files.written.get(`kb/${NOTE}`)).toBe(OLD_NOTE);
   });
 
-  it('a note with no stamp that decant can read stays as it is', async () => {
+  it('a note with no stamp that ask-marcel-office-sync can read stays as it is', async () => {
     const { files, result } = await sync(known(RECORDED, { note: 'the contract' }), swept([]));
 
     expect(files.written.get(`kb/${NOTE}`)).toBe('the contract');

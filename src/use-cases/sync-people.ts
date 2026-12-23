@@ -55,7 +55,7 @@ export type SyncPeopleDeps = {
   readonly logger: Logger;
   readonly progress: Progress;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: Windows' limit less what stands in front of the
+  // How long a path may be as ask-marcel-office-sync writes it: Windows' limit less what stands in front of the
   // knowledge base on disk. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // Where the files this sync lets go that would not move under the archive are written down, so a
@@ -255,7 +255,7 @@ const save = async (deps: SyncPeopleDeps, input: SyncPeopleInput, progressing: P
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
 };
 
-// The pages written before decant kept the id of their person get it one time, from the record of
+// The pages written before ask-marcel-office-sync kept the id of their person get it one time, from the record of
 // each person, with no new write of the page: one written in this run has it already and stays as it
 // is. A page that will not take its id is named as failed, and the next run tries again.
 const stampPages = async (deps: SyncPeopleDeps, done: Progressing): Promise<Progressing> => {

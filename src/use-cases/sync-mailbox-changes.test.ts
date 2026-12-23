@@ -335,7 +335,7 @@ describe('the rows the mailbox gives for the change file', () => {
     expect(changes).toEqual([expect.objectContaining({ key: 'thread-1', kind: 'updated', what: ['draft_body'], who: 'me', when: '2026-05-12T10:05:00Z' })]);
   });
 
-  // Graph changes the time of a mail for reasons decant does not show, so only a draft is written
+  // Graph changes the time of a mail for reasons ask-marcel-office-sync does not show, so only a draft is written
   // again for it.
   it('a mail that is not a draft, with only a new change time, is not written again', async () => {
     const { changes, inputs } = await changesOf({
@@ -364,7 +364,7 @@ describe('the rows the mailbox gives for the change file', () => {
     expect(changes).toEqual([expect.objectContaining({ kind: 'updated', what: ['new_message'], newMessageIds: ['m3'] })]);
   });
 
-  // The notes keep the quoted part of each mail now, so a thread written by an older decant is written
+  // The notes keep the quoted part of each mail now, so a thread written by an older ask-marcel-office-sync is written
   // again one time, with no new mail. Its mails and their marks are the same, so it is no news.
   it('a thread written in an older form is written again one time with no row, and the run after writes nothing', async () => {
     const older: MailboxState = { ...filed([recorded()]), threads: { 'thread-1': record([recorded()]) } };
