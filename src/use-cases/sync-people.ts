@@ -26,6 +26,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { PeopleReader } from './ports/people-reader.ts';
 import type { Progress } from './ports/progress.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { TeamReader } from './ports/team-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -99,11 +100,11 @@ type Rosters = Readonly<Record<string, Listed>>;
 
 const rosters = async (deps: SyncPeopleDeps): Promise<Result<Rosters, StepError>> => {
   const teams = await deps.teams.listTeams();
-  if (!teams.ok) return failed('listTeams', teams.error.kind, teams.error.message);
+  if (!teams.ok) return refusedStep('listTeams', teams.error);
   const listed: Record<string, Listed> = {};
   for (const team of teams.value) {
     const members = await deps.reader.teamMembers(team.id);
-    if (!members.ok) return failed('listMembers', members.error.kind, members.error.message);
+    if (!members.ok) return refusedStep('listMembers', members.error);
     for (const member of members.value) listed[member.userId] = { name: member.name, teams: [...(listed[member.userId]?.teams ?? []), team.name] };
   }
   deps.logger.info('people.listed', { teams: teams.value.length, people: Object.keys(listed).length });

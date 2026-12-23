@@ -30,6 +30,7 @@ import type { Logger } from './ports/logger.ts';
 import type { PlanReader } from './ports/plan-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { REPORT_FILE_NAME, writeReport } from './sync-site.ts';
@@ -385,9 +386,9 @@ type Listed = { readonly buckets: ReadonlyArray<Bucket>; readonly tasks: Readonl
 
 const listed = async (deps: SyncPlanDeps, plan: Plan): Promise<Result<Listed, StepError>> => {
   const buckets = await deps.reader.buckets(plan.id);
-  if (!buckets.ok) return failed('listBuckets', buckets.error.kind, buckets.error.message);
+  if (!buckets.ok) return refusedStep('listBuckets', buckets.error);
   const tasks = await deps.reader.tasks(plan.id);
-  if (!tasks.ok) return failed('listTasks', tasks.error.kind, tasks.error.message);
+  if (!tasks.ok) return refusedStep('listTasks', tasks.error);
   deps.logger.info('plan.listed', { plan: plan.id, buckets: buckets.value.length, tasks: tasks.value.length });
   return ok({ buckets: buckets.value, tasks: tasks.value });
 };

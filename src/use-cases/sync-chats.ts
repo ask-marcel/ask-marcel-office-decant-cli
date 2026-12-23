@@ -51,6 +51,7 @@ import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { letGo, setAside } from './put-aside.ts';
 import { refusedAccess } from './thread-links.ts';
@@ -366,7 +367,7 @@ export const createSyncChats =
     const unknown = unknownChatZones(loaded);
     if (unknown.length > 0) return unknownZone(unknown);
     const chats = await deps.reader.listChats();
-    if (!chats.ok) return failed('listChats', chats.error.kind, chats.error.message);
+    if (!chats.ok) return refusedStep('listChats', chats.error);
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
     const state = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
