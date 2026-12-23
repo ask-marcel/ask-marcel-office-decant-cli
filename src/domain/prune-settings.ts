@@ -72,10 +72,14 @@ export const withKeptPrune = (text: string | undefined, prune: KeptPrune | 'off'
   });
 };
 
-// A settings file written again for its reach or its zone, with the prune keys of the file before it.
+// The keys that a new reach or a new zone leaves as they were.
+const CARRIED_KEYS = [...PRUNE_KEYS, 'todoLists'] as const;
+
+// A settings file written again for its reach or its zone, with the prune keys of the file before it, and
+// its choice of every To Do list.
 export const withPruneKeysOf = (before: string | undefined, next: string): string => {
   const earlier = objectOf(before);
-  const carried = Object.fromEntries(PRUNE_KEYS.flatMap((key) => (earlier[key] === undefined ? [] : [[key, earlier[key]] as const])));
+  const carried = Object.fromEntries(CARRIED_KEYS.flatMap((key) => (earlier[key] === undefined ? [] : [[key, earlier[key]] as const])));
   return Object.keys(carried).length === 0 ? next : asText({ ...objectOf(next), ...carried });
 };
 

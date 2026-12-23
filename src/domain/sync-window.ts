@@ -112,6 +112,21 @@ export const parseSettings = (text: string): Result<Reach, SinceError> => {
   return isDayCount(days) ? ok({ days }) : err({ kind: 'bad-since' });
 };
 
+// The choice of every To Do list, kept beside the reach so each update takes the lists made since too.
+const TODO_LISTS = 'todoLists';
+
+export const keepsAllTodoLists = (text: string): boolean => keptField(text, TODO_LISTS) === ALL;
+
+// Whether a settings file names a reach at all, right or wrong. One that keeps only another choice names
+// none, and reads as no reach kept.
+export const namesReach = (text: string): boolean => keptField(text, 'since') !== undefined || keptField(text, 'sinceDays') !== undefined;
+
+// The settings with that choice, and every other key as it was.
+export const withAllTodoLists = (text: string | undefined): string => {
+  const raw = parseJson(text ?? '{}');
+  return `${JSON.stringify({ ...(raw.ok && typeof raw.value === 'object' ? raw.value : {}), [TODO_LISTS]: ALL }, undefined, 2)}\n`;
+};
+
 // Read leniently, unlike the reach: a zone that is missing, mistyped or unknown to this machine is
 // none, and the run counts in the zone it would have used anyway.
 export const parseKeptZone = (text: string): string | undefined => {
