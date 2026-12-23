@@ -8,7 +8,8 @@
 # and the repository variable LAND_ON_GREEN=off skip it. So does a Dependabot branch (dependabot/):
 # the owner reads and merges each Dependabot pull request by hand (.github/dependabot.yml).
 #
-# Copied from the atelier asset as it is; the ci workflow it follows has one job, gates.
+# Copied from the atelier asset as it is. The ci workflow it follows passes only when each of its jobs
+# does, the parallel mutation pieces too.
 # scripts/land-workflow.test.ts holds the trigger, the condition and the checkout of this file.
 #
 # Each action is pinned at a full commit SHA, its release in a comment, because this job can write

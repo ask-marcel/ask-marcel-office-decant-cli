@@ -27,7 +27,7 @@ bun run coverage  # 100% on domain and use-cases, 80% on infra and composition
 bun run mutate:changed   # Stryker, 90% per changed file
 ```
 
-CI runs all of them on every push and pull request. The pre-commit hook runs the fast ones. Neither
+CI runs all of them on every push and pull request, the mutation in parallel pieces. The pre-commit hook runs the fast ones. Neither
 is optional: `--no-verify` exists for mass-moves and generated files, and the commit body has to say
 why it was used.
 
