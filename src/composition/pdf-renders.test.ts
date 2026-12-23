@@ -21,7 +21,7 @@ describe('the PDF renders that version 3.0 moved to the write package', () => {
     expect(seen).toEqual(['write graph', 'write graph']);
   });
 
-  it('no other write command reaches decant, and a render the write package lacks stays unknown', () => {
+  it('no other write command reaches ask-marcel-office-sync, and a render the write package lacks stays unknown', () => {
     const read = { 'list-drives': recording([]) };
 
     const registry = withPdfRenders(read, { 'convert-mail-attachment-to-pdf': recording([]), 'create-mail-draft': recording([]) }, 'write graph');

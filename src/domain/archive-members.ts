@@ -22,7 +22,7 @@ const sameName = (one: string, other: string): boolean => one.normalize('NFC').t
 // folder that way, `Livraison.zip` holding `Livraison/…`, and unpacked into `Livraison.zip/` the folder
 // only repeats the name. Only one and the same folder for each member, so two folders that differ in
 // letter case stay two; the resource forks a Mac adds beside it do not count. `archiveName` is the
-// name the source gave the archive, before decant made it safe, cut it or numbered it.
+// name the source gave the archive, before ask-marcel-office-sync made it safe, cut it or numbered it.
 const sharedFolderOf = (archiveName: string, paths: ReadonlyArray<string>): string | undefined => {
   const members = paths.filter((path) => !path.startsWith(MAC_FORKS));
   const top = topOf(members[0] ?? '');

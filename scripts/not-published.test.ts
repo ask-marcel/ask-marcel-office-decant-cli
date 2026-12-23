@@ -8,7 +8,7 @@ import manifest from '../package.json';
 const root = join(import.meta.dir, '..');
 const tarballs = Object.values(manifest.dependencies).filter((range) => range.startsWith('file:'));
 
-describe('the package of decant', () => {
+describe('the package of ask-marcel-office-sync', () => {
   it('cannot be published while it depends on a tarball of the repository', () => {
     expect(tarballs.length === 0 || (manifest as { readonly private?: boolean }).private === true).toBe(true);
   });

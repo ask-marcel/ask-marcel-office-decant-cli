@@ -31,7 +31,7 @@ export type FileWritten = {
   readonly outputs: ReadonlyArray<string>;
   // Where a file of the version before went under the archive, when it went there.
   readonly archived: (path: string) => string | undefined;
-  // The addresses of the signed-in user, in lower case. Empty when decant knows none.
+  // The addresses of the signed-in user, in lower case. Empty when ask-marcel-office-sync knows none.
   readonly own: ReadonlySet<string>;
 };
 

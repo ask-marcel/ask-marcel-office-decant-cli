@@ -14,7 +14,7 @@ describe('the end of the rule of a series', () => {
     expect(parseCalendarEvent(master({ type: 'numbered', startDate: '2026-01-05', numberOfOccurrences: 10 }))?.seriesEnd).toBe('numbered');
   });
 
-  it('an event with no rule, a rule of a kind decant does not know, and a last day that is not there say nothing', () => {
+  it('an event with no rule, a rule of a kind ask-marcel-office-sync does not know, and a last day that is not there say nothing', () => {
     expect(parseCalendarEvent({ id: 'single' })).not.toHaveProperty('seriesEnd');
     expect(parseCalendarEvent(master({ type: 'someday' }))).not.toHaveProperty('seriesEnd');
     expect(parseCalendarEvent(master({ type: 'endDate' }))).not.toHaveProperty('seriesEnd');
