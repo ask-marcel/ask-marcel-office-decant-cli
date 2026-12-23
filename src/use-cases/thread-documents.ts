@@ -1,10 +1,9 @@
 import { join as pathUnder, relative as pathBetween } from 'node:path/posix';
-import { withoutFrontMatter } from '../domain/front-matter.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import { saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
-import { isCard, renderThreadCard } from '../domain/thread-card.ts';
+import { isCard, renderThreadCard, textOfStored } from '../domain/thread-card.ts';
 import type { ThreadPart } from '../domain/thread.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -104,7 +103,7 @@ export const rewriteBodies = (here: string, cards: string, parts: ReadonlyArray<
 // the source refused its text one time. The PDF kept beside a card of an earlier write is read where it
 // lies, and its text, or the true sentence, takes the place of the wrong one.
 const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undefined): Promise<string> => {
-  const body = unwrapSafelinks(withoutFrontMatter(stored));
+  const body = unwrapSafelinks(textOfStored(stored));
   if (raw === undefined || !isCard(stored) || !saysNoTextLayer(body)) return body;
   const read = await deps.drive.localMarkdown(raw);
   if (read.ok && read.value.trim().length > 0) return unwrapSafelinks(read.value);
@@ -125,7 +124,8 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
   // reader opening the folder should find ONE document per file, not a card and an extract
   // saying the same thing. Reading first is what makes the overwrite safe: the body comes
   // forward, and the arrival facts, who sent it and under which message, replace a stamp that
-  // said which library it came from, which is the wrong question for mail.
+  // said which library it came from, which is the wrong question for mail. What is stored is the
+  // card itself once a write before this one made it, so its own heading is left behind.
   const stored = file.primary === undefined ? undefined : await deps.files.readText(file.primary);
   const card = renderThreadCard({
     threadId: cards.threadId,

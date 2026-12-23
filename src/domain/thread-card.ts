@@ -77,6 +77,31 @@ const WHOLE_HEAD = /^\s*# .*\n\nCarried(?: by .+)? on [\w-]+\.(?: The file is \[
 // count: version 0.3.0 also wrote it when the source refused the text.
 export const holdsWholeText = (document: string): boolean => isCard(document) && WHOLE_HEAD.test(withoutFrontMatter(document)) && !saysNoTextLayer(document);
 
+// The line under the heading of a card, as `bodyOf` writes it with a text below it.
+const CARRIED_LINE = /^Carried(?: by .+)? on [\w-]+\.(?: The file is \[.*\]\(.*\)\.)?$/;
+
+// The text under one heading of a card, or nothing when the text does not open with one.
+const underHeading = (text: string, heading: string): string | undefined => {
+  const [first, gap, carried, ...rest] = text.split('\n');
+  return first === heading && gap === '' && CARRIED_LINE.test(carried ?? '') ? rest.join('\n').trimStart() : undefined;
+};
+
+// The text read out of a file, from the document it is stored in. That is the converter's document on
+// the write that converted the file, and from then on the card written over it, whose heading and
+// first line are made again and come off. Version 0.3.0 left them on, so a card can hold one more pair
+// for each time its thread was written. A heading that the text has of its own stays: only the pair
+// a card writes, under the name in the card's own heading, is taken for one.
+export const textOfStored = (document: string): string => {
+  const text = withoutFrontMatter(document).trimEnd();
+  if (!isCard(document)) return text;
+  const heading = text.split('\n', 1).join('');
+  const strip = (from: string): string => {
+    const under = underHeading(from, heading);
+    return under === undefined ? from : strip(under);
+  };
+  return strip(text);
+};
+
 // A leading dot names a hidden file rather than opening an extension, so `.gitignore` is numbered
 // whole. Matches how the shared store splits a name for the same reason.
 const extensionStart = (name: string): number => {

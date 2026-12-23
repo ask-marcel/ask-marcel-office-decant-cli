@@ -417,6 +417,10 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
 // A file as one message carried it, and the arrival it is known by.
 type Carrying = { readonly messageId: string; readonly attachment: MailAttachment; readonly arrival: string };
 
+// A file is as old as the message that brought it, and from its sender. The stamp of the thread says
+// that of its last message, which a file inside a zip got when the whole thread was written at once.
+const stampOf = (stamp: DocumentStamp, message: MailMessage): DocumentStamp => ({ ...stamp, lastModified: message.received, modifiedBy: message.from?.name });
+
 const placeMessage = async (deps: FileDeps, place: FilePlace, placing: Placing, part: ThreadPart, stamp: DocumentStamp, tally: Tally): Promise<void> => {
   const listed = await deps.reader.attachments(part.message.id);
   // Every file the message carried before keeps its name and its files: none is taken for gone.
@@ -465,7 +469,7 @@ export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: Rea
   // a signature or a pasted screenshot would never be listed at all. A body showing a picture it does
   // not carry is the other half of the question, and asking it costs nothing on a message with neither.
   for (const part of parts.filter((candidate) => candidate.message.hasAttachments || carriesInlineImage(candidate.body))) {
-    await placeMessage(deps, place, placing, part, stamp, tally);
+    await placeMessage(deps, place, placing, part, stampOf(stamp, part.message), tally);
   }
   // A thread written before the names were kept cannot tell what a failure was: none of its files is
   // taken for gone until a write that reads everything.

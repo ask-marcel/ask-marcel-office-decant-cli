@@ -55,6 +55,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - The card of a PDF attachment that a password closes says "This PDF is protected by a password". Before, it said that the
   PDF carries no text layer. The PDF stays beside its card, and a card of an older version is put right when its
   conversation is written again.
+- **The card of an attachment gets no more second heading.** Before, each time a conversation was written again, for
+  an answer for example, the card of each file got one more heading above its text. A card that has more than one is
+  right again when its conversation is written the next time.
+- The note of a file inside an attached zip or saved mail has the day and the sender of the mail that brought it. Before,
+  it could have those of the last mail of the conversation. A note that exists keeps its old values: it is not
+  written again for this.
+- A picture in the text of a mail or a post is shown by its whole name, also when Microsoft 365 did not give the names
+  to the converter. Before, `pic.png` could be shown as `pic`.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

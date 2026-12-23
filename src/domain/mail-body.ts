@@ -65,13 +65,13 @@ export type CarriedFile = {
 const picturesOf = (files: ReadonlyArray<CarriedFile>): Map<InlineImage, CarriedFile> =>
   new Map(files.filter((file) => file.isInline && file.picture !== undefined).map((file) => [{ name: file.name, contentId: file.contentId }, file]));
 
-type ShownPicture = { readonly label: string; readonly path: string; readonly file: CarriedFile };
+type ShownPicture = { readonly label: string; readonly path: string; readonly name: string; readonly file: CarriedFile };
 
 const shownPictures = (text: string, files: ReadonlyArray<CarriedFile>): ReadonlyArray<ShownPicture> => {
   const candidates = picturesOf(files);
   return pairInlineImages(inlineImageLabels(text), [...candidates.keys()]).flatMap((pair) => {
     const file = candidates.get(pair.image);
-    return file?.picture === undefined ? [] : [{ label: pair.label, path: file.picture, file }];
+    return file?.picture === undefined ? [] : [{ label: pair.label, path: file.picture, name: file.name, file }];
   });
 };
 
