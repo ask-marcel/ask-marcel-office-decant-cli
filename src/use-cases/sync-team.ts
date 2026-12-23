@@ -321,8 +321,8 @@ const writeIndex = async (context: ChannelContext, state: TeamState): Promise<vo
   if (!written.ok) deps.logger.warn('index.failed', { path, cause: written.error.kind });
 };
 
-const noAccess = (carried: Progressing, channel: ChannelSummary): Progressing => {
-  const note = { path: channel.name, reason: NO_ACCESS_REASON, place: channel.name };
+const noAccess = (input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Progressing => {
+  const note = { path: channel.name, reason: NO_ACCESS_REASON, place: channel.name, teamId: input.team.id, channelId: channel.id };
   return { ...carried, summary: { ...carried.summary, skipped: carried.summary.skipped + 1 }, notes: { ...carried.notes, skipped: [...carried.notes.skipped, note] } };
 };
 
@@ -332,17 +332,17 @@ const noAccess = (carried: Progressing, channel: ChannelSummary): Progressing =>
 // lapsed sign-in is not such a refusal: it would fail every channel, so it ends the run.
 // A 403 is a channel the person has no access to, as a private channel they are not in: left in place,
 // not failed, and asked once more by the next run.
-const unread = (deps: SyncTeamDeps, carried: Progressing, channel: ChannelSummary, error: TeamReaderError): Result<Progressing, StepError> => {
-  if (refusedAccess(error)) return ok(noAccess(carried, channel));
+const unread = (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary, error: TeamReaderError): Result<Progressing, StepError> => {
+  if (refusedAccess(error)) return ok(noAccess(input, carried, channel));
   deps.logger.warn('team.channel-unread', { channel: channel.id, cause: error.kind });
-  const note = { path: channel.name, reason: `its posts could not be listed: ${error.message}` };
+  const note = { path: channel.name, reason: `its posts could not be listed: ${error.message}`, teamId: input.team.id, channelId: channel.id };
   return ok({ ...carried, summary: { ...carried.summary, failed: carried.summary.failed + 1 }, notes: { ...carried.notes, failed: [...carried.notes.failed, note] } });
 };
 
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
   const delta = await postsFor(deps, input, channel, carried.state.channels[channel.id]);
-  if (!delta.ok) return delta.error.kind === 'auth' ? failed('postsDelta', delta.error.kind, delta.error.message) : unread(deps, carried, channel, delta.error);
+  if (!delta.ok) return delta.error.kind === 'auth' ? failed('postsDelta', delta.error.kind, delta.error.message) : unread(deps, input, carried, channel, delta.error);
   const work = channelWork(carried.state, channel.id, delta.value.posts, input.since);
   if (input.dryRun) return ok({ ...carried, summary: { ...carried.summary, queued: carried.summary.queued + work.write.length } });
   deps.progress.start(work.write.length, `${input.team.name} / ${channel.name}`);

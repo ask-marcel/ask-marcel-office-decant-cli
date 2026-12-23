@@ -339,7 +339,7 @@ describe('when something goes wrong with a chat', () => {
 
     expect(ok).toBe(true);
     expect(summary).toEqual({ ...NOTHING.summary, converted: 1, failed: 1 });
-    expect(notes.failed).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout' }]);
+    expect(notes.failed).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout', chatId: BUDGET_ID }]);
     expect(notesWritten(files)).toEqual([`${ROOT}/Jane Doe/2026-11-12.md`]);
     expect(stateOf(files).chats[BUDGET_ID]).toBeUndefined();
     expect(stateOf(files).retry?.[BUDGET_ID]).toEqual({ attempts: 1, version: BUDGET.lastMessageAt, name: 'Budget review', reason: 'its messages could not be read: timeout' });
@@ -354,7 +354,7 @@ describe('when something goes wrong with a chat', () => {
 
     const third = await run({ onto: first.files, reader: failing });
 
-    expect(third.notes.failed).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout' }]);
+    expect(third.notes.failed).toEqual([{ path: 'Budget review', reason: 'its messages could not be read: timeout', chatId: BUDGET_ID }]);
     expect(third.notes.gaveUp).toBeUndefined();
 
     const fourth = await run({ onto: first.files, reader: failing });
@@ -374,7 +374,7 @@ describe('when something goes wrong with a chat', () => {
 
     expect(first.summary).toEqual({ ...NOTHING.summary, converted: 1, skipped: 1 });
     expect(first.notes.failed).toStrictEqual([]);
-    expect(first.notes.skipped).toEqual([{ path: 'Budget review', reason: NO_ACCESS_REASON, place: 'Budget review' }]);
+    expect(first.notes.skipped).toEqual([{ path: 'Budget review', reason: NO_ACCESS_REASON, place: 'Budget review', chatId: BUDGET_ID }]);
     expect(stateOf(first.files).chats[BUDGET_ID]).toBeUndefined();
     expect(stateOf(first.files).retry).toBeUndefined();
 

@@ -82,7 +82,7 @@ const stateOf = (files: FilesFake): ChatsState => JSON.parse(files.written.get(S
 
 const noteOf = (files: FilesFake, path: string): string => files.written.get(path) ?? '';
 
-const UNREAD = [{ path: 'Budget review', reason: 'its messages could not be read: TooManyRequests' }];
+const UNREAD = [{ path: 'Budget review', reason: 'its messages could not be read: TooManyRequests', chatId: BUDGET }];
 
 describe('a chat whose messages Teams refuses for the moment', () => {
   it('a chat that Teams throttled in three runs is read when Teams answers again, also with no newer message', async () => {
