@@ -186,3 +186,24 @@ describe('saying where a task stands', () => {
     expect([...hints].sort(byOrderHint).map((entry) => entry.orderHint)).toEqual(['', '8585!', '8585A', '8585B']);
   });
 });
+
+describe('the days of a Planner task', () => {
+  const daysIn = (zone: string, raw: Record<string, unknown>): ReadonlyArray<string | undefined> => {
+    const task = parsePlanTask({ id: 't', ...raw }, zone);
+    return [task?.start, task?.due, task?.completed];
+  };
+
+  it('a start and a due day are the day that Planner shows, whether they come as its own 10:00 in UTC or as a midnight', () => {
+    const own = { startDateTime: '2026-12-24T10:00:00Z', dueDateTime: '2026-12-24T10:00:00Z' };
+    const midnight = { startDateTime: '2026-12-23T16:00:00Z', dueDateTime: '2026-12-23T16:00:00Z' };
+
+    expect(['UTC', 'Asia/Shanghai', 'America/New_York'].flatMap((zone) => [daysIn(zone, own), daysIn(zone, midnight)])).toEqual(
+      Array.from({ length: 6 }, () => ['2026-12-24', '2026-12-24', ''])
+    );
+  });
+
+  it('a completion is a moment, and belongs to the day of the zone, also on a full hour', () => {
+    expect(daysIn('Asia/Shanghai', { completedDateTime: '2026-12-23T23:10:42Z' })).toEqual(['', '', '2026-12-24']);
+    expect(daysIn('America/New_York', { completedDateTime: '2026-12-24T02:00:00Z' })).toEqual(['', '', '2026-12-23']);
+  });
+});

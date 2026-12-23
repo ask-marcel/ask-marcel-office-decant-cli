@@ -393,7 +393,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const syncNotebook = createSyncNotebook({ reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
   const syncLists = createSyncLists({ reader: list, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
-  const plan = given(overrides.plan, () => createPlanReaderFromCall(createMarcelCall(api)));
+  const plan = given(overrides.plan, () => createPlanReaderFromCall(createMarcelCall(api), config.timezone));
   const syncPlan = createSyncPlan({ reader: plan, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const savedDrives = createSavedDrives(files, logger, config.kbRoot);
   const { cached: cachedSites, remember: rememberSites } = siteCacheAt(files, config.kbRoot, clock);

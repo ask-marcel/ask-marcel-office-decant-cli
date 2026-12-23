@@ -36,7 +36,8 @@ const distinct = (plans: ReadonlyArray<Plan>): ReadonlyArray<Plan> => {
   return kept;
 };
 
-export const createPlanReaderFromCall = (call: MarcelCall): PlanReader => {
+// `zone` is the one the run counts its days in.
+export const createPlanReaderFromCall = (call: MarcelCall, zone?: string): PlanReader => {
   const tasksOf = async (planId: string): Promise<Result<ReadonlyArray<PlanTask>, PlanReaderError>> => {
     const found: PlanTask[] = [];
     const seen = new Set<string>();
@@ -46,7 +47,7 @@ export const createPlanReaderFromCall = (call: MarcelCall): PlanReader => {
       if (!raw.ok) return raw;
       found.push(
         ...listOf(raw.value).flatMap((entry: unknown) => {
-          const task = parsePlanTask(entry);
+          const task = parsePlanTask(entry, zone);
           return task === undefined ? [] : [task];
         })
       );
