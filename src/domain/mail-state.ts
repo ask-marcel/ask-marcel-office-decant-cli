@@ -8,6 +8,8 @@ import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { parseFolderRoles } from './folder-role.ts';
+import type { FolderRoles } from './folder-role.ts';
 import { wellKnownOf } from './well-known-folders.ts';
 import type { WellKnownFolders } from './well-known-folders.ts';
 
@@ -141,6 +143,9 @@ export type MailboxState = {
   // The ids of the trash and the junk folder, which a prune compares with the folder of a draft.
   // Additive: a file from before holds none, and the next sweep asks for them.
   readonly wellKnown?: WellKnownFolders;
+  // The folders that are the trash or the junk, or sit inside one, as the last sweep found them: what the
+  // message index gives. Additive: a file from before holds none, and the next sweep finds them.
+  readonly folderRoles?: FolderRoles;
 } & PruneMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -251,6 +256,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     unsweptFolders: textsOf(raw['unsweptFolders']),
     ownAddresses: stringList(raw['ownAddresses']),
     ...wellKnownOf(raw['wellKnown']),
+    ...parseFolderRoles(raw['folderRoles']),
     ...pruneMarkOf(raw),
   });
 };
