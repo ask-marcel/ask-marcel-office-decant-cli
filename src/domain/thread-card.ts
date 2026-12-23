@@ -42,7 +42,10 @@ const fileLine = (card: ThreadCard): string => (card.original === undefined ? ''
 // all, and the reason the knowledge base does not hold it.
 const bodyOf = (card: ThreadCard): string => {
   if (card.body === undefined) return `${carriedLine(card)}${fileLine(card)} ${card.note ?? 'Nothing was read out of it.'}`;
-  return `${carriedLine(card)}${fileLine(card)}\n\n${card.body}`;
+  // A note beside a body says what the source refused of the file, and stands above the text, which
+  // would otherwise pass for the whole of it.
+  const missing = card.note === undefined ? '' : `Not all of it was read: ${card.note}\n\n`;
+  return `${carriedLine(card)}${fileLine(card)}\n\n${missing}${card.body}`;
 };
 
 export const renderThreadCard = (card: ThreadCard): string =>
