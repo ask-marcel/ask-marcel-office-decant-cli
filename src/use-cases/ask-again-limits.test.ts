@@ -25,6 +25,12 @@ describe('a mail thread given up', () => {
     expect(retriedThreads(retry, [])).toStrictEqual([]);
   });
 
+  it('comes after the threads that still have tries, and the one that waits longest is first', () => {
+    const later = { ...retry, longest: { ...retry.conv, asked: '2026-09-08' }, tried: { attempts: 1, reason: 'transient: Graph is busy' } };
+
+    expect(retriedThreads(later, [], '2026-09-11')).toEqual(['tried', 'longest', 'conv']);
+  });
+
   it('is read back without a day that is no text', () => {
     expect(retryOf({ attempts: 3, reason: 'x', asked: 5 })).toStrictEqual({ attempts: 3, reason: 'x' });
   });
