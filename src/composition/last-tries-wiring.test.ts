@@ -22,6 +22,7 @@ import { readConfig } from './config.ts';
 
 const LONG_BEFORE = '2026-01-01';
 const CHANGED = '2025-12-30T09:00:00Z';
+const TEAM_ROOT = 'kb/Teams/Leads';
 
 const documentOf = (id: string): object => ({
   attempts: 3,
@@ -35,6 +36,13 @@ const SITE = {
   source: { kind: 'site', id: 's1', name: 'Contoso', webUrl: 'https://x' },
   lastRun: '',
   drives: { d1: { name: 'Documents', deltaLink: 'cursor', items: {}, retry: { a: documentOf('a'), b: documentOf('b'), c: documentOf('c'), d: documentOf('d') } } },
+};
+const TEAM = {
+  version: 1,
+  source: { kind: 'team', id: 'team', name: 'Leads' },
+  lastRun: '',
+  channels: { c1: { name: 'General', posts: {} } },
+  retry: { p1: { attempts: 3, version: CHANGED, name: 'General/Launch', reason: 'busy', asked: LONG_BEFORE, place: 'c1' } },
 };
 const CALENDAR = {
   version: 1,
@@ -97,7 +105,8 @@ describe('the wired run, when Microsoft is busy', () => {
     expect(waits).toStrictEqual([]);
   });
 
-  it('asks for three documents out of tries, and leaves the rest', async () => {
+  it('counts the refusals of all sources together', async () => {
+    const team = createTeamReaderFake({ postsFrom: { cursor: [] } });
     const converted: string[] = [];
     const fake = createDriveReaderFake({ pages: [{ items: [], skipped: 0, deltaLink: 'cursor' }] });
     const reader: typeof fake = {
@@ -108,14 +117,21 @@ describe('the wired run, when Microsoft is busy', () => {
       },
     };
     const deps = buildDeps(CONFIG, {
-      ...parts({ 'kb/SharePoint sites/Contoso/.sync-state.json': SITE }, { kb: ['SharePoint sites'], 'kb/SharePoint sites': ['Contoso'] }),
+      ...parts(
+        {
+          'kb/SharePoint sites/Contoso/.sync-state.json': SITE,
+          [`${TEAM_ROOT}/.sync-state.json`]: { ...TEAM, channels: { c1: { name: 'General', deltaLink: 'cursor', replies: true, posts: {} } } },
+        },
+        { kb: ['SharePoint sites', 'Teams'], 'kb/SharePoint sites': ['Contoso'], 'kb/Teams': ['Leads'] }
+      ),
       reader,
-      team: createTeamReaderFake(),
+      team,
       calendar: createCalendarReaderFake(),
     });
 
     await deps.runSync(UPDATE);
 
     expect(converted).toEqual(['a', 'b', 'c']);
+    expect(team.calls).toEqual(['postsDelta:c1:cursor']);
   });
 });
