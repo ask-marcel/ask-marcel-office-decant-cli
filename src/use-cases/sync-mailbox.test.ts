@@ -198,7 +198,7 @@ describe('syncing a mailbox into the knowledge base', () => {
     expect(stateAfter(files).conversations).toEqual({});
     // Never queued: a thread cannot be rendered before it is known which one it is.
     expect(stateAfter(files).pending).toStrictEqual([]);
-    expect(summary).toMatchObject({ converted: 0, skipped: 0, failed: 0 });
+    expect(summary).toMatchObject({ converted: 0, skipped: 0, failed: 1 });
     expect(logger.calls.filter((call) => call.event === 'thread.unresolved')).toEqual([
       { level: 'warn', event: 'thread.unresolved', meta: { conversationId: 'conv-1', cause: 'transient' } },
     ]);
