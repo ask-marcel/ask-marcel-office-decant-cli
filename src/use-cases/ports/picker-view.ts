@@ -16,6 +16,8 @@ export type PickerView = {
   readonly sinceQuestion: () => string;
   readonly sinceRefused: (answer: string) => string;
   readonly stillFresh: (minutesAgo: number, maxAgeMinutes: number) => string;
+  // How many sources are new and not copied, for a caller to read by its start.
+  readonly newSources: (count: number) => string;
   // The line a caller reads to find the change file of the run.
   readonly changeFile: (path: string) => string;
   // The line a caller reads to find the problem file of the run.

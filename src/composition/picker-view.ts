@@ -2,6 +2,7 @@ import {
   renderChangeFile,
   renderChannelPicker,
   renderLibraryPicker,
+  renderNewSources,
   renderProblemFile,
   renderReportPointer,
   renderSinceQuestion,
@@ -26,6 +27,7 @@ export const pickerView: PickerView = {
   sinceQuestion: renderSinceQuestion,
   sinceRefused: renderSinceRefused,
   stillFresh: renderStillFresh,
+  newSources: renderNewSources,
   changeFile: renderChangeFile,
   problemFile: renderProblemFile,
 };
