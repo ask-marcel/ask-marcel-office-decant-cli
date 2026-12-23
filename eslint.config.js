@@ -41,6 +41,17 @@ const FS_BAN = {
   message: 'File IO goes through Bun.file and Bun.write; node:fs only in tests, src/test-helpers/** and the one commented directory helper in src/infra/** (hard rule 20).',
 };
 
+// Graph answers a list one page at a time. A reader that asks for a list outside `every-page.ts` reads
+// its first page only, and what stands on the next ones is missing without a word (mail folders,
+// memberships and attachments were, until 2026-12). Let through: a request for one entry (`top: '1'`),
+// the sweep that its use case pages itself, and the commands that answer with no next link of Graph.
+const PAGED_ELSEWHERE = 'mail-folder-messages-delta$|teams-chat|accessible-drives$|sharepoint-site-members$';
+const NOT_READ_WHOLE = ":not(CallExpression[callee.name=/^(every(Page|Entry)|foldersOf)$/] *):not(CallExpression:has(Property[key.name='top'][value.value='1']) > *)";
+const LIST_BAN = [`Literal[value=/^list-(?!${PAGED_ELSEWHERE})/]`, 'TemplateElement[value.raw=/^list-/]'].map((asked) => ({
+  selector: `${asked}${NOT_READ_WHOLE}`,
+  message: 'A list is read to its last page: ask for it with `everyEntry` or `everyPage` of src/infra/every-page.ts, never with a bare call.',
+}));
+
 // Bun's `toEqual` ignores an `undefined` array item, so `toEqual([])` passes on `[undefined]`, and
 // mutants that left one in a result survived three times for it (lessons.archive.md, 2026-09-26).
 // An empty array is asserted with a matcher that can fail. An empty array inside an object is left
@@ -133,6 +144,12 @@ export default [
     files: ['src/**/*.ts'],
     ignores: ['**/*.test.ts', 'src/test-helpers/**', 'src/infra/**', 'src/use-cases/**'],
     rules: { 'no-restricted-syntax': ['error', ...STYLE_BANS, FS_BAN] },
+  },
+  {
+    // Each list an adapter asks for is read whole (LIST_BAN above).
+    files: ['src/infra/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...STYLE_BANS, ...LIST_BAN] },
   },
   {
     // The one assertion that cannot fail where it matters (EMPTY_EQUAL_BAN above), in every test.
