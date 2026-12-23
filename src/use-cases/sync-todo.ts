@@ -24,6 +24,7 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
+import { notFound } from './graph-status.ts';
 import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
@@ -53,7 +54,14 @@ export type SyncTodoDeps = {
 // the operator's one lever over how hard a run leans on the machine.
 // `recordChanges` takes the row of each task the run adds, changes or removes, before the state
 // save that holds the task.
-export type SyncTodoInput = { readonly list: TodoList; readonly dryRun: boolean; readonly concurrency: number; readonly recordChanges?: RecordChanges };
+// `gone` says that the listing of the lists no longer holds this one.
+export type SyncTodoInput = {
+  readonly list: TodoList;
+  readonly gone?: boolean;
+  readonly dryRun: boolean;
+  readonly concurrency: number;
+  readonly recordChanges?: RecordChanges;
+};
 
 export type SyncTodo = (input: SyncTodoInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -71,7 +79,8 @@ const loadState = async (deps: SyncTodoDeps, path: string, list: TodoList): Prom
   const parsed = parseJson(text.value);
   if (!parsed.ok) return emptyTodoState(list.id, list.name);
   const state = parseTodoState(parsed.value);
-  if (state.ok) return state.value;
+  // The list travels in from the run: one made again under the same name takes over the folder.
+  if (state.ok) return { ...state.value, source: { kind: 'todo', id: list.id, name: list.name } };
   // A state this code cannot read is left where it is and started over in memory, never written back
   // over: the documents on disk are the valuable half, and a run that cannot read its own notes
   // should re-file them rather than delete what it cannot account for.
@@ -271,12 +280,19 @@ const pruned = (state: TodoState, task: TodoTask): boolean => {
   return state.tasks[task.id] === undefined && prunedAway(state.prunedBefore, moment.age, moment.live);
 };
 
+// A list that the listing no longer holds and that Graph does not find holds no task any more, so its
+// notes go under the archive as those of a deleted task do. Either sign alone can be a passing fault.
+const tasksOf = async (deps: SyncTodoDeps, input: SyncTodoInput): ReturnType<TodoReader['tasks']> => {
+  const listed = await deps.reader.tasks(input.list.id);
+  return !listed.ok && input.gone === true && notFound(listed.error) ? ok([]) : listed;
+};
+
 export const createSyncTodo =
   (deps: SyncTodoDeps): SyncTodo =>
   async (input) => {
     const roots: Roots = { root: todoRoot(deps.kbRoot, input.list.name) };
     const loaded = await loadState(deps, `${roots.root}/${TODO_STATE_FILE}`, input.list);
-    const listed = await deps.reader.tasks(input.list.id);
+    const listed = await tasksOf(deps, input);
     if (!listed.ok) return failed('listTasks', listed.error.kind, listed.error.message);
     const tasks = listed.value.filter((task) => !pruned(loaded, task));
     if (input.dryRun) {
