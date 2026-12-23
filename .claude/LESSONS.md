@@ -418,7 +418,7 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   is refused only at publish time: `bun publish` of the first short name got 403 Forbidden, "too similar to
   existing packages dedent, recast", though the registry answered 404 for the name and each of its
   punctuation variants. Try the publish itself, or take a scope; the package became
-  `ask-marcel-decant`, and its bin keeps the command `decant`. A publish without a valid sign-in
+  `ask-marcel-decant`, and its bin kept the command `decant`. A publish without a valid sign-in
   answers 404 Not Found ("'<name>@<version>' does not exist in this registry"), never 401, so an expired
   token in `~/.npmrc` reads as a missing package: `bun pm whoami` tells the two apart, and a 401
   there means `bunx npm login` again.
