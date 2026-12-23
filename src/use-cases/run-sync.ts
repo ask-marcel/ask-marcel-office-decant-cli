@@ -537,7 +537,7 @@ const siteAt = async (deps: RunSyncDeps, url: string): Promise<Result<SiteRef, S
 
 // What a choice came to. Sites and groups travel together because one picker offers both and one
 // run can take either, and they are kept apart because syncing them is not the same call.
-type Sources = {
+export type Sources = {
   readonly sites: ReadonlyArray<SiteRef>;
   readonly groups: ReadonlyArray<GroupSummary>;
   readonly todoLists: ReadonlyArray<TodoList>;
