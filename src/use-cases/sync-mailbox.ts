@@ -127,12 +127,16 @@ const writeIndexes = async (deps: SyncMailboxDeps, input: SyncMailboxInput, stat
   if (!input.dryRun) await writeMailIndexes(deps, state);
 };
 
+// While the id of the trash is not known, no role is given: a mail that lies in it would be said to have
+// none, which reads as not deleted. The state can hold roles all the same, when it lost the id.
+const rolesToldBy = (state: MailboxState): MailboxState => (state.wellKnown?.deletedItems === undefined ? { ...state, folderRoles: undefined } : state);
+
 // The index pages of the mailbox, drawn whole from a state: a sync and a prune write them alike.
 export const writeMailIndexes = async (deps: Pick<SyncMailboxDeps, 'files' | 'logger' | 'kbRoot' | 'timezone'>, state: MailboxState): Promise<void> => {
   const root = `${mailboxRoot(deps.kbRoot)}/_meta`;
   const files = [
     { path: `${root}/threads.jsonl`, body: renderJsonl(threadRows(state)) },
-    { path: `${root}/messages.jsonl`, body: renderJsonl(messageRows(state, deps.timezone)) },
+    { path: `${root}/messages.jsonl`, body: renderJsonl(messageRows(rolesToldBy(state), deps.timezone)) },
     { path: `${root}/attachments.jsonl`, body: renderJsonl(attachmentRows(state)) },
     { path: `${root}/links.jsonl`, body: renderJsonl(linkRows(state)) },
     { path: `${mailboxRoot(deps.kbRoot)}/${INDEX_FILE}`, body: mailboxIndexPage(state, deps.timezone) },
@@ -404,8 +408,6 @@ const ownAddressesRead = async (deps: SyncMailboxDeps, state: MailboxState): Pro
 
 // The ids of the trash and the junk folder, asked for only while the state does not hold them: the id
 // of a folder does not change. An empty folder names none, and a failed read leaves it to the next run.
-// The roles of the folders follow from them. After a failed read they stay what they were, since a trash
-// that nobody could name is not a folder with no role.
 const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents: Readonly<Record<string, string>>): Promise<MailboxState> => {
   let current = state;
   let answered = true;
@@ -415,7 +417,17 @@ const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents
     answered = answered && id.ok;
     if (id.ok && id.value !== undefined) current = withWellKnown(current, key, id.value);
   }
-  return answered ? { ...current, folderRoles: folderRoles(current.wellKnown, parents) } : current;
+  return withRoles(current, answered, parents);
+};
+
+// The roles of the folders follow from the two ids. Without the id of the trash there are none to find,
+// and with the junk unread, a first run finds none either: a folder that nobody could name is not a folder
+// with no role. Roles held before then stay, and a folder new in the trash joins them.
+const withRoles = (state: MailboxState, answered: boolean, parents: Readonly<Record<string, string>>): MailboxState => {
+  if (state.wellKnown?.deletedItems === undefined) return state;
+  const found = folderRoles(state.wellKnown, parents);
+  if (answered) return { ...state, folderRoles: found };
+  return state.folderRoles === undefined ? state : { ...state, folderRoles: { ...state.folderRoles, ...found } };
 };
 
 const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders: ReadonlyArray<MailFolder>, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {

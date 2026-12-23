@@ -87,3 +87,66 @@ describe('the role of each folder in the message index', () => {
     expect(synced.roles).toEqual(FOLDERS.map(() => undefined));
   });
 });
+
+// One message in Deleted Items names its id, so an empty one names none. A mail deleted during the sync
+// that found it empty then sits in a folder that nobody knows to be the trash.
+describe('the role of each folder while the id of Deleted Items is not known', () => {
+  const NO_FIELD = FOLDERS.map(() => undefined);
+  const before = (over: Partial<MailboxState>): string => serializeMailboxState({ ...stored(), ...over });
+
+  it('is left out of every line, also of the junk, and comes with the first sync that learns the id', async () => {
+    const first = await sync(before({}), { wellKnown: { junkemail: 'junk' } });
+    const second = await sync(first.state, { wellKnown: { deleteditems: 'bin' } });
+
+    expect(first.roles).toEqual(NO_FIELD);
+    expect(second.roles).toEqual(ROLES);
+  });
+
+  it('is left out as long as Deleted Items holds folders only, on each sync', async () => {
+    const first = await sync(before({}), { wellKnown: {} });
+    const second = await sync(first.state, { wellKnown: {} });
+
+    expect([first.roles, second.roles]).toEqual([NO_FIELD, NO_FIELD]);
+  });
+
+  it('is left out by a run that goes on with the queue of a stopped one, and comes with the sync after it', async () => {
+    const resumed = await sync(before({ pending: ['t1'], wellKnown: { junkEmail: 'junk' }, folderRoles: { junk: 'junk' } }), { wellKnown: WELL_KNOWN });
+    const after = await sync(resumed.state, { wellKnown: WELL_KNOWN });
+
+    expect(resumed.calls.filter((call) => call.startsWith('wellKnownFolderId'))).toStrictEqual([]);
+    expect(resumed.roles).toEqual(NO_FIELD);
+    expect(after.roles).toEqual(ROLES);
+  });
+
+  it('is left out when a store that has roles loses the id, so a folder new in the trash is not said to have none', async () => {
+    const held = { wellKnown: { junkEmail: 'junk' }, folderRoles: { bin: 'deleted', 'bin-old': 'deleted', junk: 'junk', 'junk-ads': 'junk' } } as const;
+    const empty = await sync(before(held), { wellKnown: {} });
+    const unread = await sync(before(held), { wellKnown: { deleteditems: { kind: 'permanent', status: 403, message: 'forbidden' } } });
+
+    expect([empty.roles, unread.roles]).toEqual([NO_FIELD, NO_FIELD]);
+  });
+});
+
+describe('the role of each folder when only the junk folder could not be read', () => {
+  const refused = { junkemail: { kind: 'permanent', status: 403, message: 'forbidden' } } as const;
+
+  it('is left out while no sync has given the roles', async () => {
+    const synced = await sync(serializeMailboxState(stored()), { wellKnown: { deleteditems: 'bin', ...refused } });
+
+    expect(synced.roles).toEqual(FOLDERS.map(() => undefined));
+  });
+
+  it('is left out too when the sync before did not know the trash, and its answer about the junk is not kept', async () => {
+    const first = await sync(serializeMailboxState(stored()), { wellKnown: {} });
+    const second = await sync(first.state, { wellKnown: { deleteditems: 'bin', ...refused } });
+
+    expect(second.roles).toEqual(FOLDERS.map(() => undefined));
+  });
+
+  it('stays what it was, and a folder new in the trash is deleted', async () => {
+    const held = { ...stored(), wellKnown: { deletedItems: 'bin' }, folderRoles: { bin: 'deleted', 'junk-ads': 'junk' } } as const;
+    const synced = await sync(serializeMailboxState(held), { wellKnown: refused });
+
+    expect(synced.roles).toEqual(['', 'deleted', 'deleted', 'deleted', '', 'junk']);
+  });
+});
