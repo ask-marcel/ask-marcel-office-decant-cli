@@ -28,3 +28,5 @@ for (const name of Object.keys(process.env)) if (name.startsWith('ASKMARCEL_TOKE
 process.env['ASKMARCEL_TOKEN_COMMAND'] = path.join(home, 'no-token-helper');
 process.env['HOME'] = home;
 process.env['USERPROFILE'] = home;
+// Bun writes this cache in HOME when a test starts a program, and HOME must stay a folder that does not exist.
+process.env['BUN_RUNTIME_TRANSPILER_CACHE_PATH'] = '0';
