@@ -3,8 +3,9 @@
 // attachments then holds one place, and not the three beside it.
 //
 // `landed` is handed each result as its item ends, one at a time and in the order they end, so it can
-// fold the result into the state and save it without two saves crossing. Answering `false` starts
-// nothing more: what is in progress still ends, and still lands.
+// fold the result into the state and save it without two saves crossing. Answering `false` stops the
+// queue: nothing more starts, and what is in progress still ends but does not land. One that landed
+// after it could save a state that steps over the item that did not. The next run does them all again.
 export type Landed<T, R> = (item: T, result: R) => Promise<boolean>;
 
 export const inPool = async <T, R>(items: ReadonlyArray<T>, places: number, work: (item: T) => Promise<R>, landed: Landed<T, R>): Promise<void> => {
@@ -12,7 +13,7 @@ export const inPool = async <T, R>(items: ReadonlyArray<T>, places: number, work
   let open = true;
   let landing: Promise<void> = Promise.resolve();
   const land = async (item: T, result: R): Promise<void> => {
-    if (!(await landed(item, result))) open = false;
+    if (open && !(await landed(item, result))) open = false;
   };
   const place = async (): Promise<void> => {
     while (open && next < items.length) {
