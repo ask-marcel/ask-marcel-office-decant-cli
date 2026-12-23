@@ -10,6 +10,8 @@ import { parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
+import { parsePlanNames } from './plan-names.ts';
+import type { PlanNames } from './plan-names.ts';
 import { dayBefore } from './zoned-day.ts';
 
 export const PLAN_STATE_VERSION = 1;
@@ -19,8 +21,17 @@ export const planRootName = (title: string): SafeRelPath => safeRelPath([CATEGOR
 
 // One task already written: the file, the fingerprint of the card and its details it was made
 // from, and the title left to call it by once the plan no longer has it. `marks` are what a change
-// row compares; a task written before the rows has none, and its note has no ids yet.
-export type TaskRecord = { readonly file: string; readonly fingerprint: string; readonly title: string; readonly marks?: Marks };
+// row compares; a task written before the rows has none, and its note has no ids yet. `unnamed` are the
+// people the note shows by id, and `unlabelled` says that it was written without the labels of the card,
+// because the read of those names was refused.
+export type TaskRecord = {
+  readonly file: string;
+  readonly fingerprint: string;
+  readonly title: string;
+  readonly marks?: Marks;
+  readonly unnamed?: ReadonlyArray<string>;
+  readonly unlabelled?: true;
+};
 
 // What a change row of a task compares: its progress, its due day, its bucket, and the rest of what
 // its note shows. Its place in the order of its bucket is not on the note.
@@ -51,8 +62,11 @@ export type PlanState = {
   readonly lastRun: string;
   readonly tasks: Readonly<Record<string, TaskRecord>>;
   // The tasks whose details could not be read or whose page could not be written, by task id, three
-  // runs at most on the same version.
+  // runs at most on the same version, and the names that could not be read.
   readonly retry?: Attempts;
+  // The names of its people and its labels, for a run whose read of them is refused. Absent from a state
+  // of version 0.3.0.
+  readonly names?: PlanNames;
 } & PruneMark;
 
 export type PlanStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -76,11 +90,14 @@ const readString = (record: Record<string, unknown>, key: string): string | unde
 
 const recordOf = (entry: Record<string, unknown>): TaskRecord => {
   const marks = parseMarks(entry['marks']);
+  const unnamed = Array.isArray(entry['unnamed']) ? entry['unnamed'].filter((id) => typeof id === 'string') : [];
   return {
     file: readString(entry, 'file') ?? '',
     fingerprint: readString(entry, 'fingerprint') ?? '',
     title: readString(entry, 'title') ?? '',
     ...(marks === undefined ? {} : { marks }),
+    ...(unnamed.length === 0 ? {} : { unnamed }),
+    ...(entry['unlabelled'] === true ? { unlabelled: true } : {}),
   };
 };
 
@@ -109,6 +126,7 @@ export const parsePlanState = (raw: unknown): Result<PlanState, PlanStateError> 
     lastRun: readString(raw, 'lastRun') ?? '',
     tasks: tasksOf(raw['tasks']),
     retry: parseAttempts(raw['retry']),
+    names: parsePlanNames(raw['names']),
     ...pruneMarkOf(raw),
   });
 };
