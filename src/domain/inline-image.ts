@@ -40,7 +40,8 @@ export const pairInlineImages = (labels: ReadonlyArray<string>, images: Readonly
   return alone ? [...paired, { label, image }] : paired;
 };
 
-export type InlineImageLink = { readonly label: string; readonly path: string };
+// `name` is the picture's own name, for a label that is only a content id or an alternative text.
+export type InlineImageLink = { readonly label: string; readonly path: string; readonly name?: string };
 
 // A picture as the thread shows it. Exported because a picture no placeholder claimed is shown the
 // same way, after the text rather than in it.
@@ -82,5 +83,5 @@ const WIDENED_GAP = /\n{3,}/g;
 export const linkInlineImages = (body: string, links: ReadonlyArray<InlineImageLink>): string =>
   body.replace(WRAPPED_ALONE, '$2').replace(PLACEHOLDER, (placeholder, label: string) => {
     const link = links.find((candidate) => candidate.label === label);
-    return link === undefined ? placeholder : shown(label, link);
+    return link === undefined ? placeholder : shown(link.name ?? label, link);
   });
