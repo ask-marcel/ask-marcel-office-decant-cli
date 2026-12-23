@@ -64,8 +64,8 @@ const readMessage = (entry: unknown, ownId: string | undefined): ReadonlyArray<R
 // `convertBytes` converts the HTML of the messages to markdown in a child process with a time limit.
 // Absent, as in a test of the calls alone, each message keeps the plain words read off its HTML.
 export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): ChatReader => {
-  const substrate = async (name: string, params: Record<string, string>): Promise<Result<unknown, ChatReaderError>> => {
-    const raw = await call(name, params);
+  const substrate = async (name: string, params: Record<string, string>, once = false): Promise<Result<unknown, ChatReaderError>> => {
+    const raw = await call(name, params, false, once);
     return raw.ok ? raw : err(chatsOnly(raw.error));
   };
 
@@ -115,7 +115,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     // The library walks twenty pages a call and says when there is more: the walk goes on from the
     // state it hands back, until it says there is none.
     // A read that does not know who is signed in still reads: its messages only do not say whose they are.
-    messages: async (chatId, since) => {
+    messages: async (chatId, since, once) => {
       const own = await me();
       const ownId = own.ok ? readString(own.value, 'id') : undefined;
       const read: ReadMessage[] = [];
@@ -123,7 +123,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       const always = { chatId, skipSystem: 'true', maxContentChars: WHOLE_MESSAGE };
       let params: Record<string, string> | undefined = since === undefined ? always : { ...always, since: `${since}T00:00:00Z` };
       while (params !== undefined) {
-        const page = await substrate('list-teams-chat-history', params);
+        const page = await substrate('list-teams-chat-history', params, once);
         if (!page.ok) return page;
         read.push(...listAt(page.value, 'messages').flatMap((entry) => readMessage(entry, ownId)));
         const next = onwardFrom(page.value, 'hasMore', 'nextSyncState', seen);

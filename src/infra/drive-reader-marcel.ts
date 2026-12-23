@@ -147,7 +147,8 @@ const toBytes = (value: unknown): Result<Uint8Array, DriveReaderError> => {
 
 // One command call, with the retry policy and the error translation applied. Both the SharePoint
 // and the mailbox readers run through this, so a throttle is handled the same way on either side.
-export type MarcelCall = (name: string, params: Record<string, string>, local?: boolean) => Promise<Result<unknown, DriveReaderError>>;
+// `once` leaves the retries out: one call, and what it answers.
+export type MarcelCall = (name: string, params: Record<string, string>, local?: boolean, once?: boolean) => Promise<Result<unknown, DriveReaderError>>;
 
 // A command is expected to answer with a Result, but it can still throw: decoding malformed base64
 // raises `InvalidCharacterError` from inside the library, for one. A throw here would end the whole
@@ -163,7 +164,7 @@ const attempt = async (command: MarcelCommand, api: MarcelApi, params: Record<st
 
 export const createMarcelCall = (api: MarcelApi): MarcelCall => {
   const pause = api.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  return async (name, params, local = false) => {
+  return async (name, params, local = false, once = false) => {
     const command = api.commands[name];
     if (command === undefined) return err({ kind: 'permanent', message: `unknown command: ${name}` });
     let last: DriveReaderError = { kind: 'permanent', message: `${name} never ran` };
@@ -171,7 +172,7 @@ export const createMarcelCall = (api: MarcelApi): MarcelCall => {
       const outcome = await attempt(command, api, params, local);
       if (outcome.ok) return outcome;
       last = outcome.error;
-      if (!isWorthRetrying(last) || tries === RETRY_DELAYS_MS.length) return err(last);
+      if (once || !isWorthRetrying(last) || tries === RETRY_DELAYS_MS.length) return err(last);
       await pause(delayFor(last, tries));
     }
     return err(last);
