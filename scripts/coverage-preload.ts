@@ -21,6 +21,7 @@ import '../src/infra/clock-system.ts';
 import '../src/infra/convert-child.ts';
 import '../src/infra/convert-in-child.ts';
 import '../src/infra/drive-reader-marcel.ts';
+import '../src/infra/every-page.ts';
 import '../src/infra/files-bun.ts';
 import '../src/infra/group-reader-marcel.ts';
 import '../src/infra/list-reader-marcel.ts';
