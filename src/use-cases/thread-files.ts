@@ -46,7 +46,7 @@ export type FilePlace = {
   // and for one written before they were kept.
   readonly names?: Readonly<Record<string, string>>;
   readonly held?: ReadonlyArray<string>;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
 };
 
