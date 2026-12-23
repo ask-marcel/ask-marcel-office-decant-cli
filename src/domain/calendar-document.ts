@@ -7,7 +7,7 @@ import { joinLine, withoutJoinBlocks } from './join-block.ts';
 import { NO_TEXT_NOTE } from './kb-document.ts';
 import { linkDestination } from './markdown-link.ts';
 import { unwrapSafelinks } from './safelink.ts';
-import { dayIn, timeIn } from './zoned-day.ts';
+import { markedDayIn, timeIn } from './zoned-day.ts';
 
 export type EventAttachmentLink = { readonly name: string; readonly file: string };
 
@@ -44,7 +44,7 @@ const stated = (value: string): string | undefined => (value.length > 0 ? value 
 
 // An all-day event is a day, not a moment, so it is given as one; anything else is the clock in
 // the calendar's own zone, the way the mailbox heads a message.
-const whenOf = (event: CalendarEvent, instant: string, zone: string): string => (event.allDay ? dayIn(instant, zone) : timeIn(instant, zone));
+const whenOf = (event: CalendarEvent, instant: string, zone: string): string => (event.allDay ? markedDayIn(instant, zone) : timeIn(instant, zone));
 
 // A series is named by the id of its master: the master's own, an exception's or an occurrence's
 // master. An event of no series has none.

@@ -180,3 +180,11 @@ describe('the notes of a series and its exceptions', () => {
     expect(staleSeriesLinks(withEvent(emptyCalendarState(), 'm', { ...record(MASTER), series: {} }))).toStrictEqual([]);
   });
 });
+
+describe('the folder of an all-day event', () => {
+  it('is its day in a zone west of UTC too, and an event with a time stays on the day of the zone', () => {
+    const at = (allDay: boolean): string => eventFileFor('kb/Calendar', { ...event('a', 'Office closed', '2026-12-24T00:00:00Z'), allDay }, 'America/New_York', new Set());
+
+    expect([at(true), at(false)]).toEqual(['kb/Calendar/2026-12-24/Office closed.md', 'kb/Calendar/2026-12-23/Office closed.md']);
+  });
+});
