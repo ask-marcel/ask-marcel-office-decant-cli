@@ -26,6 +26,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Progress } from './ports/progress.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -355,7 +356,7 @@ export const createSyncNotebook =
     const { roots, state } = await resolve(run, input.notebook);
     const deps: SyncNotebookDeps = { ...run, lastRun: state.lastRun };
     const sections = await deps.reader.sections(input.notebook);
-    if (!sections.ok) return failed('listSections', sections.error.kind, sections.error.message);
+    if (!sections.ok) return refusedStep('listSections', sections.error);
     const listing = await listPages(deps, input.notebook, sections.value);
     const work = notebookWorklist({ ...state, version: NOTEBOOK_STATE_VERSION }, listing.pages, listing.unreadSections, input.since, dayOfRun(deps.clock.nowIso()));
     const ordered = lastTriesLast(work.write, ({ page }) => lastAsked(state.retry?.[page.id], page.lastModified));

@@ -206,7 +206,7 @@ describe('several folders of the mailbox that Microsoft refuses', () => {
     const files = createFilesFake();
     const { outcome, asked } = await run(files, { holds: [], refuse: all(DENIED) }, FOLDERS);
 
-    expect(outcome).toEqual(err({ step: 'sweepFolder', cause: 'permanent', message: 'Access denied' }));
+    expect(outcome).toEqual(err({ step: 'sweepFolder', cause: 'permanent', message: 'Access denied', status: 403 }));
     expect(asked).toEqual(FOLDERS);
     expect(files.written.size).toBe(0);
   });
