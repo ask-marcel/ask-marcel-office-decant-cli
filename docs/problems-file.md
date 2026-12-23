@@ -14,6 +14,8 @@ retention are in [change-file.md](change-file.md).
   `update`, a named run (for example `ask-marcel-office-sync --mailbox`), or a sync from the picker.
 - A run that stopped with an error also writes the file. The file then has the problems of the
   sources that ran before the run stopped.
+- When a source that you chose is not in the copy yet, each run gives a `failed` row for it, also when the
+  run stopped before that source. Refer to [chosen-sources-file.md](chosen-sources-file.md).
 - A killed run writes no file.
 - ask-marcel-office-sync writes the file in one step. Thus a file that is there is whole, also after a stop or
   with a full disk.
@@ -88,7 +90,7 @@ Example (one line, made-up values):
 |---|---|
 | `failed` | ask-marcel-office-sync could not get the item. The next run tries again. A chat whose messages could not be read gives this row in each run until they come. |
 | `given-up` | The item failed 3 times. ask-marcel-office-sync tries again when the item changes at the source, and one time a day when it can still arrive. The third run gives the row, and each later day on which the try fails gives it again. |
-| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, ask-marcel-office-sync does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. |
+| `no-access` | Microsoft 365 refused the item with 403, because you cannot open it at the source. For a file, ask-marcel-office-sync does not try again. For a full Teams chat or Teams channel, each run asks again one time. Only the owner of the item can give you access. For a source, library or channel that you chose and that was never copied, the row comes one time, on the third day with a 403; `place` and `item` are then its name, and the source can have each kind. |
 
 A run gives a `failed` row for each run that fails on the item. Thus the same item can be in the
 files of 3 runs.
