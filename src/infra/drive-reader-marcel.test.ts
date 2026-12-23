@@ -146,6 +146,44 @@ describe('reading SharePoint through the ask-marcel library', () => {
     expect(found.ok && found.value.map((site) => site.name)).toEqual(['Espace Contoso', 'Partage']);
   });
 
+  it('a list with refused parts gives what it has and names each part, and a refused library of a known site is none', async () => {
+    const { reader } = readerFor({
+      'search-all-accessible-sites': [ok({ value: [{ id: 'contoso,1,2', displayName: 'Espace Contoso', webUrl: 'https://tenant.sharepoint.com/sites/Espace' }], truncated: true })],
+      'list-accessible-drives': [
+        ok({
+          value: [{ id: 'b!one', name: 'Documents', driveType: 'documentLibrary', webUrl: 'https://tenant.sharepoint.com/sites/Partage/Shared%20Documents' }],
+          partialErrors: [
+            { source: '/me/drive/sharedWithMe', error: { type: 'api_error', status: 429, message: 'busy' } },
+            { source: '/me/insights/trending', error: { type: 'api_error', status: 403, message: 'denied' } },
+            { source: '/sites/tenant.sharepoint.com:/sites/Espace:/drives', error: { type: 'api_error', status: 429, message: 'busy' } },
+          ],
+        }),
+      ],
+      'get-sharepoint-site-by-path': [err({ type: 'api_error', status: 403, message: 'closed' })],
+    });
+    const refused: Array<readonly [string, string, number | undefined]> = [];
+
+    const found = await reader.listSites((part, error) => refused.push([part.name, error.kind, 'status' in error ? error.status : undefined]));
+
+    expect(found.ok && found.value.map((site) => site.name)).toEqual(['Espace Contoso']);
+    expect(refused).toEqual([
+      ['the end of a long list of sites', 'permanent', 413],
+      ['sites shared with you', 'throttled', undefined],
+      ['sites you used lately', 'permanent', 403],
+      ['Partage', 'permanent', 403],
+    ]);
+  });
+
+  it('a sign-in that ended while a part was read fails the list', async () => {
+    const { reader } = readerFor({
+      'list-accessible-drives': [ok({ value: [], partialErrors: [{ source: '/me/joinedTeams', error: { type: 'auth_failed', message: 'sign in again' } }] })],
+    });
+
+    const found = await reader.listSites();
+
+    expect(found.ok === false && found.error.kind).toBe('auth');
+  });
+
   it('a library of a site the index already lists is never resolved again', async () => {
     const { reader, recorded } = readerFor({
       'search-all-accessible-sites': [ok({ value: [{ id: 'contoso,1,2', displayName: 'Espace Contoso', webUrl: 'https://tenant.sharepoint.com/sites/Espace' }] })],
