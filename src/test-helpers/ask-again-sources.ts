@@ -77,7 +77,8 @@ const ITEM: DriveItem = {
 
 const libraryRun = (turn: Turn, item: DriveItem, broken: Parameters<typeof createDriveReaderFake>[0]): Promise<Result<SourceRun, StepError>> => {
   const deps = depsOf(turn);
-  const reader = createDriveReaderFake({ pages: [{ items: turn.first ? [item] : [], skipped: 0, deltaLink: 'cursor' }], ...(turn.refused ? broken : {}) });
+  const images = { '01PIC': [{ path: 'xl/media/image1.png', bytes: new Uint8Array([1]) }] };
+  const reader = createDriveReaderFake({ pages: [{ items: turn.first ? [item] : [], skipped: 0, deltaLink: 'cursor' }], images, ...(turn.refused ? broken : {}) });
   const syncSite = createSyncSite({ ...deps, reader, convertFile: createConvertFile({ ...deps, reader }) });
   return syncSite({ site: { id: 's1', name: 'Contoso', webUrl: '' }, drives: [{ id: 'b!one', name: 'Documents' }], maxBytes: MAX_BYTES, concurrency: 1, dryRun: false });
 };
@@ -195,6 +196,16 @@ const LIST = { id: 'l1', name: 'Issues', description: '', webUrl: '', template: 
 
 const ALL_SOURCES: ReadonlyArray<AskedSource> = [
   { name: 'a document of a library', run: (turn) => libraryRun(turn, ITEM, { failItems: { '01ABC': { kind: 'transient', message: 'timeout' } } }), landed: 'Plan.pdf.md' },
+  {
+    name: 'a document that landed without its pictures',
+    run: (turn) =>
+      libraryRun(
+        turn,
+        { ...ITEM, id: '01PIC', name: 'Costs.xlsx', path: 'Costs.xlsx', webUrl: 'https://tenant.sharepoint.com/Costs.xlsx' },
+        { failImages: { kind: 'transient', message: 'timeout' } }
+      ),
+    landed: 'image-01.png',
+  },
   { name: 'an event that cannot be read', run: (turn) => calendarRun(turn, { failEvents: ['a'] }), landed: 'Offsite.md' },
   { name: 'an event whose attachments cannot be listed', run: (turn) => calendarRun(turn, { failListing: ['a'] }), landed: 'Venues.xlsx.md' },
   { name: 'a mail thread', run: (turn) => mailRun(turn, true), landed: 'whole.md' },
@@ -285,4 +296,4 @@ const ALL_SOURCES: ReadonlyArray<AskedSource> = [
 ];
 
 // The sources that ask for an item one time a day.
-export const ASKED_SOURCES: ReadonlyArray<AskedSource> = ALL_SOURCES.filter(({ name }) => name === 'a document of a library');
+export const ASKED_SOURCES: ReadonlyArray<AskedSource> = ALL_SOURCES.filter(({ name }) => name.startsWith('a document '));
