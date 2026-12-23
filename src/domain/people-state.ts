@@ -4,7 +4,7 @@ import type { Marks } from './item-change.ts';
 import { freePath, safeSegment } from './kb-path.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
-import { isGivenUp, parseAttempts } from './retry-ledger.ts';
+import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 
 export const PEOPLE_STATE_VERSION = 1;
@@ -89,11 +89,11 @@ export type PeopleWork = { readonly write: ReadonlyArray<Colleague>; readonly ar
 // directory no longer does is put aside, which is a leaver, a disabled account, or someone who
 // left every Team. Someone the rosters still name but whose profile could not be read this run is
 // neither: they are kept where they are, since nothing says they have gone.
-export const peopleWorklist = (state: PeopleState, directory: ReadonlyArray<Colleague>, unread: ReadonlyArray<string> = []): PeopleWork => {
+export const peopleWorklist = (state: PeopleState, directory: ReadonlyArray<Colleague>, unread: ReadonlyArray<string> = [], today?: string): PeopleWork => {
   const present = new Set([...directory.map((colleague) => colleague.person.id), ...unread]);
   return {
     write: directory.filter(
-      (colleague) => state.people[colleague.person.id]?.fingerprint !== colleague.fingerprint && !isGivenUp(state.retry?.[colleague.person.id], colleague.fingerprint)
+      (colleague) => state.people[colleague.person.id]?.fingerprint !== colleague.fingerprint && !isLeftAlone(state.retry?.[colleague.person.id], colleague.fingerprint, today)
     ),
     archive: Object.entries(state.people).flatMap(([id, record]) => (present.has(id) ? [] : [{ id, record }])),
   };

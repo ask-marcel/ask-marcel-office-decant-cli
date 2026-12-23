@@ -35,7 +35,8 @@ import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { REPORT_FILE_NAME, writeReport } from './sync-site.ts';
 import { CURSOR_FILE_NAME } from './cursor-files.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
-import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
@@ -236,7 +237,7 @@ const writeOne = async (deps: SyncPlanDeps, input: SyncPlanInput, state: PlanSta
   const fingerprint = taskFingerprint(read.task, read.details, labels);
   if (!written.ok) {
     deps.logger.warn('task.failed', { task: id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[id], fingerprint, read.task.title, written.error.message);
+    const attempt = nextAttempt(state.retry?.[id], fingerprint, read.task.title, written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
     const notes = isGivenUp(attempt, fingerprint) ? {} : { failed: [{ path: read.task.title, reason: written.error.message }] };
     return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes };
@@ -309,7 +310,7 @@ const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, prog
 // a bucket renamed does without touching the card, when its page has no ids yet or shows a wrong day, or
 // when its last write failed, unless it ran out of tries on this version.
 // A task whose details could not be read is counted apart, before any page is written.
-const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNames): ReadonlyArray<DetailedWriting> =>
+const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNames, today: string): ReadonlyArray<DetailedWriting> =>
   entries.filter(hasDetails).filter(({ read, planned }) => {
     const record = state.tasks[read.task.id];
     const named = labelsOf(read.task, labels);
@@ -321,7 +322,7 @@ const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: LabelNa
       record.marks === undefined ||
       tried?.version === fingerprint ||
       showsWrongDay(state, read.task, (task) => planTaskMarks(task, read.details, named));
-    return stale && !isGivenUp(tried, fingerprint);
+    return stale && !isLeftAlone(tried, fingerprint, today);
   });
 
 const writePages = async (
@@ -412,7 +413,7 @@ export const createSyncPlan =
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, state, deps.pathBudget);
     const entries = await inWindows(placed, input.concurrency, async (planned): Promise<Writing> => ({ read: await readOne(deps, planned.task), planned }));
-    const work = owed(state, entries, labels);
+    const work = owed(state, entries, labels, dayOfRun(deps.clock.nowIso()));
     if (input.dryRun) return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: work.length }, notes: NO_NOTES });
     const names: Names = { people: await namesOf(deps, plan.value.tasks, input.concurrency), labels };
     deps.progress.start(work.length, input.plan.title);

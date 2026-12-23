@@ -23,6 +23,7 @@ import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
+import { dayOfRun } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { notFound } from './graph-status.ts';
 import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
@@ -114,7 +115,7 @@ type Roots = { readonly root: string };
 // again on the next run, three runs in all.
 const notWritten = async (deps: SyncTodoDeps, state: TodoState, task: TodoTask, aside: SetAside, reason: string): Promise<Done> => {
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
-  const attempt = nextAttempt(state.retry?.[task.id], task.lastModified, task.title, reason);
+  const attempt = nextAttempt(state.retry?.[task.id], task.lastModified, task.title, reason, dayOfRun(deps.clock.nowIso()));
   // Out of tries now: named under its own heading, not as a failure the next run will try again.
   const notes = isGivenUp(attempt, task.lastModified) ? {} : { failed: [{ path: task.title, reason }] };
   return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, task.id, attempt) }), counted: { failed: 1 }, notes };
@@ -253,7 +254,7 @@ const writeIndex = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots
 };
 
 const sweep = async (deps: SyncTodoDeps, input: SyncTodoInput, roots: Roots, state: TodoState, tasks: ReadonlyArray<TodoTask>): Promise<Result<SourceRun, StepError>> => {
-  const work = todoWorklist(roots.root, state, tasks, deps.pathBudget);
+  const work = todoWorklist(roots.root, state, tasks, deps.pathBudget, dayOfRun(deps.clock.nowIso()));
   deps.progress.start(work.write.length, input.list.name);
   const written = await write(deps, input, roots, { summary: EMPTY, notes: NO_NOTES, state, rows: [] }, work.write);
   deps.progress.done();
@@ -297,7 +298,7 @@ export const createSyncTodo =
     if (!listed.ok) return failed('listTasks', listed.error.kind, listed.error.message);
     const tasks = listed.value.filter((task) => !pruned(loaded, task));
     if (input.dryRun) {
-      const work = todoWorklist(roots.root, loaded, tasks, deps.pathBudget);
+      const work = todoWorklist(roots.root, loaded, tasks, deps.pathBudget, dayOfRun(deps.clock.nowIso()));
       return ok({ id: input.list.id, kind: KIND, source: input.list.name, summary: { ...EMPTY, queued: work.write.length }, notes: NO_NOTES });
     }
     return sweep(deps, input, roots, { ...loaded, version: TODO_STATE_VERSION }, tasks);
