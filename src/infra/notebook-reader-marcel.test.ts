@@ -101,3 +101,28 @@ describe('reading OneNote through the ask-marcel library', () => {
     expect(await reader.pageMarkdown(ON_SITE, 'p1')).toEqual({ ok: true, value: 'Bring &constructor; along' });
   });
 });
+
+describe('a site that refuses its notebooks', () => {
+  it('is told, with the status of the refusal, so its notebooks can be asked for again', async () => {
+    const reader = createNotebookReaderFromCall(async (name, params) => {
+      if (name === 'list-onenote-notebooks') return ok({ value: [] });
+      return Object.values(params).some((one) => one.endsWith('-2')) ? err({ kind: 'permanent', status: 403, message: 'Forbidden' }) : ok({ value: [NB] });
+    });
+    const refused: unknown[] = [];
+
+    await reader.listNotebooks(
+      [
+        { id: 'site-1', name: 'Northwind' },
+        { id: 'site-2', name: 'Blocked' },
+      ],
+      (site, error) => refused.push([site, error])
+    );
+
+    expect(refused).toEqual([
+      [
+        { id: 'site-2', name: 'Blocked' },
+        { kind: 'permanent', status: 403, message: 'Forbidden' },
+      ],
+    ]);
+  });
+});
