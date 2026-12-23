@@ -32,12 +32,18 @@ const message = (id: string, over: Partial<MailMessage> = {}): MailMessage => ({
 
 const removed = (id: string): MailMessage => message(id, { conversationId: '', isDeleted: true });
 
-type Seed = { readonly messages?: ReadonlyArray<MailMessage>; readonly refuse?: Readonly<Record<string, MailReaderError>>; readonly since?: string };
+type Seed = {
+  readonly messages?: ReadonlyArray<MailMessage>;
+  readonly refuse?: Readonly<Record<string, MailReaderError>>;
+  readonly texts?: MailReaderError;
+  readonly since?: string;
+};
 
 type Ran = { readonly run: SourceRun; readonly asked: ReadonlyArray<string>; readonly rendered: ReadonlyArray<string> };
 
-// One run on the disk the run before left. `refuse` holds the refusal of the headers of a message.
-const run = async (files: FilesFake, { messages = [], refuse = {}, since }: Seed = {}): Promise<Ran> => {
+// One run on the disk the run before left. `refuse` holds the refusal of the headers of a message, and
+// `texts` the refusal of each text.
+const run = async (files: FilesFake, { messages = [], refuse = {}, texts, since }: Seed = {}): Promise<Ran> => {
   const reader = createMailReaderFake({ folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }], pages: [{ messages, skipped: 0, deltaLink: 'cursor' }] });
   const asked: string[] = [];
   const rendered: string[] = [];
@@ -57,6 +63,7 @@ const run = async (files: FilesFake, { messages = [], refuse = {}, since }: Seed
       },
     },
     renderThread: async (input) => {
+      if (texts !== undefined) return { ok: false, error: texts };
       rendered.push(...input.conversationIds);
       const record = {
         folder: input.threadId,
@@ -78,6 +85,28 @@ const run = async (files: FilesFake, { messages = [], refuse = {}, since }: Seed
 const stateOf = (files: FilesFake): Record<string, unknown> => JSON.parse(files.written.get(STATE) ?? '{}') as Record<string, unknown>;
 
 const FAILED = [{ path: 'thread Budget a', reason: 'its headers could not be read: TooManyRequests' }];
+
+describe('a first copy in which Microsoft refuses every read of the mail', () => {
+  const messages = [message('a'), message('b')];
+
+  it('names each conversation as failed, whichever read was refused, and the next run files them all', async () => {
+    const headers = createFilesFake();
+    const texts = createFilesFake();
+
+    const noHeaders = await run(headers, { messages, refuse: { a: BUSY, b: BUSY } });
+    const noTexts = await run(texts, { messages, texts: BUSY });
+
+    for (const { run: refused } of [noHeaders, noTexts]) {
+      expect(refused.summary).toMatchObject({ converted: 0, failed: 2 });
+      expect(refused.notes.failed.map(({ path }) => path).toSorted(compareText)).toEqual(['thread Budget a', 'thread Budget b']);
+    }
+    for (const files of [headers, texts]) {
+      const next = await run(files);
+      expect(next.rendered.toSorted(compareText)).toEqual(['conv-a', 'conv-b']);
+      expect(next.run.summary).toMatchObject({ converted: 2, failed: 0 });
+    }
+  });
+});
 
 describe('a new conversation whose headers Microsoft refuses', () => {
   it('is named as failed in each run, and filed by the first run that gets them, with nothing new in the mailbox', async () => {
