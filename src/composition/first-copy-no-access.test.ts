@@ -5,6 +5,7 @@ import { DENIED, SITE, SLOW, missing, nothingLeft, reasons, run, update, worldOf
 
 const SOURCES: ReadonlyArray<readonly [string, string, Partial<RunSyncInput>]> = [
   ['Mailbox', 'mail', { mailbox: true }],
+  ['Calendar', 'calendar', { calendar: true }],
   ['People', 'teams', { people: true }],
   ['Chats', 'chats', { chats: true }],
   ['Tasks', 'tasks of list-1', { every: ['todo'] }],

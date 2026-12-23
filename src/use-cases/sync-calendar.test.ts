@@ -588,7 +588,7 @@ describe('syncing the calendar', () => {
       files: { texts: { [STATE_PATH]: serializeCalendarState(withCursor(emptyCalendarState(), cursor)) } },
     });
 
-    expect(done.error).toEqual({ step: 'eventsDelta', cause: 'permanent', message: 'accessDenied' });
+    expect(done.error).toEqual({ step: 'eventsDelta', cause: 'permanent', message: 'accessDenied', status: 403 });
     expect(done.reader.calls).not.toContain('eventsDelta:fresh');
   });
 
