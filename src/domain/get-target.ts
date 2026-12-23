@@ -2,7 +2,7 @@ import { safeRelPath } from './kb-path.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 
-// The one thing `decant get` is asked for, told apart by what was typed: the address of a file on
+// The one thing `ask-marcel-office-sync get` is asked for, told apart by what was typed: the address of a file on
 // SharePoint or OneDrive, the address of a mail in Outlook on the web, the id of a mail, its RFC
 // Message-ID, or the path of a file on the disk. One value is enough for each, since a file's address
 // says which drive it is on and which item it is.

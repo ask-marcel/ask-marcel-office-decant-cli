@@ -5,7 +5,7 @@ import { isOpaqueName } from './opaque-name.ts';
 // bytes of a picture. A file is routed by the extension of its name, so a name with none was skipped
 // as a kind nothing reads, and a picture named for another kind was read as that kind.
 
-// The extension each kind a mail carries goes by, among the kinds decant reads. A map, since the sender
+// The extension each kind a mail carries goes by, among the kinds ask-marcel-office-sync reads. A map, since the sender
 // writes the content type, and a plain object would answer `constructor` with a function.
 const EXTENSION_BY_TYPE: ReadonlyMap<string, string> = new Map([
   ['application/pdf', 'pdf'],

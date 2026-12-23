@@ -11,7 +11,7 @@ describe('naming a file by what it is', () => {
     expect(namedForType('Budget', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')).toBe('Budget.xlsx');
   });
 
-  it('each kind decant reads gives the extension it goes by, whatever the spaces around it', () => {
+  it('each kind ask-marcel-office-sync reads gives the extension it goes by, whatever the spaces around it', () => {
     const kinds: ReadonlyArray<readonly [string, string]> = [
       ['application/pdf', 'pdf'],
       ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],

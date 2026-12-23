@@ -39,7 +39,7 @@ export type MailMessage = {
 
 // How a flag reads in a note and in the message index: `open` while it waits, `complete` once done,
 // and nothing for a message never flagged. `open` because the filters written against the message
-// index before decant wrote it already ask for that word.
+// index before ask-marcel-office-sync wrote it already ask for that word.
 const FLAG_WORDS: Readonly<Partial<Record<string, string>>> = { flagged: 'open', complete: 'complete' };
 
 export const flagWord = (flag: string | undefined): string => FLAG_WORDS[flag ?? ''] ?? '';

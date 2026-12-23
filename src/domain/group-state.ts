@@ -80,7 +80,7 @@ export const parseGroupState = (raw: unknown): Result<GroupState, GroupStateErro
   });
 };
 
-// Recorded when its note is written, so with the form this decant writes, as the mailbox does.
+// Recorded when its note is written, so with the form this ask-marcel-office-sync writes, as the mailbox does.
 export const withGroupThread = (state: GroupState, threadId: string, record: ThreadRecord): GroupState => ({
   ...state,
   threads: { ...state.threads, [threadId]: { ...record, form: THREAD_FORM } },

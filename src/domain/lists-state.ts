@@ -22,7 +22,7 @@ export type ListsState = {
   readonly source: { readonly kind: 'lists'; readonly id: string; readonly name: string };
   readonly lastRun: string;
   readonly lists: Readonly<Record<string, ListRecord>>;
-  // True once the tables written before decant kept the ids of their list have them.
+  // True once the tables written before ask-marcel-office-sync kept the ids of their list have them.
   readonly idsStamped?: boolean;
   // The lists that could not be read or written, by list id, three runs at most on the same version.
   readonly retry?: Attempts;

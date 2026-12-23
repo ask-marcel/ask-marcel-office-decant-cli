@@ -103,7 +103,7 @@ export const idHash = (id: string): string => new Bun.CryptoHasher('sha256').upd
 // the whole machine. The export the audit read lost one document to a picture path of 260.
 export const WINDOWS_PATH_LIMIT = 259;
 
-// What decant can still add below a name it plans: `.md` (3), a picture under `<name>.media/` (20),
+// What ask-marcel-office-sync can still add below a name it plans: `.md` (3), a picture under `<name>.media/` (20),
 // the `_archive/<day>/` an old copy moves under (20), a namesake's suffix (9), and 3 to spare. The
 // 8 characters a write puts after a name until it renames the file into place need no room of
 // their own: they come only on a write, the `_archive/` folder only on a move, and 20 holds 8.
@@ -120,7 +120,7 @@ const READABLE = 16;
 const roomPerCopy = (folder: string, budget: number, copies: number, reserve: number): number => Math.floor((budget - folder.length - reserve) / copies) - 1;
 
 // A name cut until its path fits, its extension kept and 8 characters of a hash of the whole name
-// added, so two names cut alike stay apart. The budget counts the path as decant writes it: what
+// added, so two names cut alike stay apart. The budget counts the path as ask-marcel-office-sync writes it: what
 // stands in front of the knowledge base on disk is taken off it already. With no budget, nothing
 // is cut, which is how a caller that was never told one keeps working as it did. `copies` counts a
 // name that stands in its path more than once: a saved email is a folder named for it, with its note
