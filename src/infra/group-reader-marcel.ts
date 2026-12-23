@@ -8,7 +8,7 @@ import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
 import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry } from './every-page.ts';
-import { WITH_QUOTED_PART, addressesOf, readString, toAttachment, toBytes, toLinks } from './mail-reader-marcel.ts';
+import { WITH_QUOTED_PART, addressesOf, linksOf, readString, toAttachment, toBytes } from './mail-reader-marcel.ts';
 
 // A group inbox reads through the same commands a person would run. 2.5.0 had no group equivalent
 // for three of them, so a post's attachment reached its text and stopped there; 2.6.0 landed all
@@ -105,7 +105,7 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
     sharepointLinks: async (ref) =>
       forPost(ref, async (parts) => {
         const raw = await call('extract-sharepoint-links-in-group-post', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId });
-        return raw.ok ? ok(toLinks(raw.value)) : raw;
+        return raw.ok ? ok(await linksOf(call, raw.value)) : raw;
       }),
   };
 };

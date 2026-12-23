@@ -5,6 +5,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { EmbeddedImage } from '../use-cases/ports/drive-reader.ts';
 import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError } from '../use-cases/ports/mail-reader.ts';
+import type { UnopenedLink } from '../use-cases/ports/mail-reader.ts';
 
 // Only an inline image carries a content id, so a seed states one when the test is about that and
 // leaves it out otherwise.
@@ -30,6 +31,8 @@ export type MailReaderSeed = {
   // The bytes an attachment really holds, for a test about what is inside a file rather than around it.
   readonly attachmentRaw?: Readonly<Record<string, string>>;
   readonly links?: Readonly<Record<string, ReadonlyArray<LinkedFile>>>;
+  // The links of a message that did not lead to a file, after the ones that did.
+  readonly unopened?: Readonly<Record<string, ReadonlyArray<UnopenedLink>>>;
   // The addresses the mailbox sends from. None unless a test is about which messages it sent.
   readonly own?: ReadonlyArray<string>;
   // Keyed by attachment id, the way the texts are, so one document can hold pictures and another not.
@@ -154,6 +157,8 @@ export const createMailReaderFake = (seed: MailReaderSeed = {}): MailReaderFake 
     },
     sharepointLinks: async (messageId) => {
       const refused = seed.failCalls?.['sharepointLinks'];
+      const unopened = seed.unopened?.[messageId];
+      if (unopened !== undefined) return forMessage(messageId, 'links', [...(seed.links?.[messageId] ?? []), ...unopened]);
       return refused ? err(refused) : forMessage(messageId, 'links', seed.links?.[messageId] ?? []);
     },
   };

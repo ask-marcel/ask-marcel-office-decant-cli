@@ -6,7 +6,7 @@ import { namesHeldIn, underName } from '../domain/mail-state.ts';
 import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason } from '../domain/report.ts';
+import { GONE_REASON, NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason } from '../domain/report.ts';
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
@@ -22,7 +22,7 @@ import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import { ATTACHMENTS_FOLDER } from './thread-files.ts';
 import type { Files } from './ports/files.ts';
-import type { LinkedFile, MailReader } from './ports/mail-reader.ts';
+import type { LinkedFile, MailReader, UnopenedLink } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
 
 // What following a link costs, named rather than taken whole: this asks the mailbox for the links a
@@ -251,6 +251,32 @@ const keepRecorded = (following: Following): void => {
   }
 };
 
+// Every document the thread linked before stays, since any of them can be the one that was not read.
+const keepAllLinked = (following: Following): void => {
+  addAll(following.unread, [`${following.here}/${LINKED_FOLDER}`]);
+  keepRecorded(following);
+};
+
+// Why no later run opens a link that the source refused, or undefined when one can.
+const neverOpens = (error: DriveReaderError): string | undefined => {
+  if (refusedAccess(error)) return NO_ACCESS_REASON;
+  if (error.kind !== 'permanent') return undefined;
+  return error.status === 404 || error.status === 410 ? GONE_REASON : `the source does not open this link: ${error.message}`;
+};
+
+// A link that the source did not open is named with the message that holds it: left in place when no run
+// can open it, else failed, so the thread is written again on the next run. What it led to is not known,
+// so nothing the thread linked before is taken for gone in the meantime.
+const nameUnopened = (deps: LinkDeps, following: Following, messageId: string, link: UnopenedLink): void => {
+  const entry = { path: link.name, messageId, ...(link.url === undefined ? {} : { url: link.url }) };
+  const never = 'reason' in link ? link.reason : neverOpens(link.error);
+  if (never !== undefined) following.skipped.push({ ...entry, reason: never });
+  if ('reason' in link || never !== undefined) return;
+  deps.logger.warn('linked.unopened', { messageId, cause: link.error.kind });
+  following.failed.push({ ...entry, reason: `${link.error.kind}: ${link.error.message}` });
+  keepAllLinked(following);
+};
+
 // Only the own text decides: the library reads the links of the whole message, and a link only in the
 // quoted part was followed by the message that sent it, so asking would pull a chain's links again.
 const followMessage = async (deps: LinkDeps, following: Following, part: LinkingPart): Promise<void> => {
@@ -262,11 +288,13 @@ const followMessage = async (deps: LinkDeps, following: Following, part: Linking
   if (!found.ok) {
     following.failed.push({ path: `message ${part.message.id}`, reason: `could not list what it links to: ${found.error.message}` });
     following.unlisted.push(found.error.kind);
-    addAll(following.unread, [`${following.here}/${LINKED_FOLDER}`]);
-    keepRecorded(following);
+    keepAllLinked(following);
     return;
   }
-  for (const link of found.value) await followLink(deps, following, part.message, link);
+  for (const link of found.value) {
+    if ('itemId' in link) await followLink(deps, following, part.message, link);
+    else nameUnopened(deps, following, part.message.id, link);
+  }
 };
 
 // A document the thread holds from a write before: the name it was written under, the version it was

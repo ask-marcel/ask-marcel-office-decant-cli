@@ -6,7 +6,7 @@ import type { MessageHeader } from '../domain/root-message-id.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
-import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError } from '../use-cases/ports/mail-reader.ts';
+import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError, UnopenedLink } from '../use-cases/ports/mail-reader.ts';
 import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry, everyPage } from './every-page.ts';
@@ -74,16 +74,44 @@ export const WITH_QUOTED_PART = { keepQuoted: 'true', markQuoted: 'true' } as co
 // field that only file attachments carry, and it is the same string the library uses internally.
 const ATTACHMENT_FIELDS = 'id,name,contentType,size,isInline,microsoft.graph.fileAttachment/contentId';
 
-// `extract-sharepoint-links-in-mail` reports a link it could not resolve with an `error` instead of
-// a driveItem; those are dropped rather than chased.
-export const toLinks = (value: unknown): ReadonlyArray<LinkedFile> => {
+const linkedFileOf = (value: unknown, url: string): LinkedFile | undefined => {
+  const driveId = readString(value, 'driveId');
+  const itemId = readString(value, 'itemId');
+  return driveId === undefined || itemId === undefined ? undefined : { url, driveId, itemId, name: readString(value, 'name') ?? itemId };
+};
+
+// The address without what a sharing link carries after it, which says nothing to a reader.
+const withoutQuery = (url: string): string => url.split(/[?#]/, 1)[0] ?? url;
+
+const OTHER_ORGANIZATION = 'it is in another organization, whose files this tool does not read';
+
+// The library hands back a link that the source refused inside a success, with the message of the error
+// and no kind, so nothing tells a busy Graph from a file nobody shared. Such a link is opened by itself:
+// the call waits out a busy Graph, and its error has a kind.
+const openedLink = async (call: MarcelCall, url: string): Promise<LinkedFile | UnopenedLink | undefined> => {
+  const raw = await call('resolve-drive-share-link', { url });
+  if (!raw.ok) return { url, name: withoutQuery(url), error: raw.error };
+  if (readString(raw.value, 'tenantId') !== undefined) return { url, name: withoutQuery(url), reason: OTHER_ORGANIZATION };
+  return linkedFileOf(raw.value, url);
+};
+
+// The library opens the first links of a message, and counts the others.
+const linksLeft = (value: Record<string, unknown>, read: number): ReadonlyArray<UnopenedLink> => {
+  const left = value['skippedCount'];
+  return typeof left === 'number' && left > 0 ? [{ name: `links after the first ${read} (${left})`, reason: `only the first ${read} links of a message are opened` }] : [];
+};
+
+// The links of one message, as `extract-sharepoint-links-in-mail` and its sibling for a group post give
+// them.
+export const linksOf = async (call: MarcelCall, value: unknown): Promise<ReadonlyArray<LinkedFile | UnopenedLink>> => {
   if (!isRecord(value) || !Array.isArray(value['links'])) return [];
-  return value['links'].flatMap((entry) => {
-    const driveId = readString(entry, 'driveId');
-    const itemId = readString(entry, 'itemId');
-    if (driveId === undefined || itemId === undefined) return [];
-    return [{ url: readString(entry, 'url') ?? '', driveId, itemId, name: readString(entry, 'name') ?? itemId }];
-  });
+  const links: Array<LinkedFile | UnopenedLink> = [];
+  for (const entry of value['links']) {
+    const url = readString(entry, 'url') ?? '';
+    const link = linkedFileOf(entry, url) ?? (await openedLink(call, url));
+    if (link !== undefined) links.push(link);
+  }
+  return [...links, ...linksLeft(value, value['links'].length)];
 };
 
 // The two addresses `/me` gives for the signed-in mailbox, in lower case since an address matches
@@ -245,7 +273,7 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     },
     sharepointLinks: async (messageId) => {
       const raw = await call('extract-sharepoint-links-in-mail', { messageId });
-      return raw.ok ? ok(toLinks(raw.value)) : raw;
+      return raw.ok ? ok(await linksOf(call, raw.value)) : raw;
     },
   };
 };
