@@ -57,6 +57,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   move the time that `--max-age` reads.
 - `Calendar/_agenda.jsonl`: each occurrence from 7 days back to 14 days forward.
 - A `timestamp`, in UTC, in each log line on stderr.
+- After `--todo-lists all`, each `update` also takes the To Do lists made since, and archives the notes of a list
+  that is gone. For a knowledge base that exists already, run `update --todo-lists all` one time.
 
 ### Changed
 
