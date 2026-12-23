@@ -1,3 +1,4 @@
+import { isSameZone } from './zone-names.ts';
 import { dayAfter, dayIn } from './zoned-day.ts';
 
 // A knowledge base that changes its zone keeps the notes it has: each stands under the day of the zone it
@@ -17,7 +18,7 @@ export const parseCuts = (raw: unknown): ReadonlyArray<ZoneCut> =>
 // `days` are the days that have a note. The new zone starts after the last of them, so no note there is
 // changes its day.
 export const cutsFor = (cuts: ReadonlyArray<ZoneCut>, first: string, zone: string, days: ReadonlyArray<string>): ReadonlyArray<ZoneCut> => {
-  if ((cuts.at(-1)?.zone ?? first) === zone) return cuts;
+  if (isSameZone(cuts.at(-1)?.zone ?? first, zone)) return cuts;
   const last = days.reduce((latest, day) => (day > latest ? day : latest), '');
   return [...cuts, { zone, from: dayAfter(last) ?? '' }];
 };

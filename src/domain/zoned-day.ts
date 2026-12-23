@@ -1,3 +1,5 @@
+import { nameIn } from './zone-names.ts';
+
 // The day a message belongs to, counted where the mailbox lives rather than where the export runs.
 // Every timestamp Graph returns is UTC, so a message received at 2026-06-10T16:40Z is the 11th in a
 // UTC+8 tenant: formatting the raw value files the thread under a day it never had. Machine time
@@ -27,7 +29,7 @@ const KNOWN_ZONES = new Set(Intl.supportedValuesOf('timeZone'));
 // Checked where a run is configured, so a mailbox never starts counting days in a zone that will
 // turn out not to exist. A tenant reports its zone in Windows spelling ("China Standard Time")
 // unless it is set to IANA, and that spelling is not one of these.
-export const isKnownZone = (zone: string): boolean => KNOWN_ZONES.has(zone);
+export const isKnownZone = (zone: string): boolean => nameIn(KNOWN_ZONES, zone) !== undefined;
 
 // Total by construction rather than by catching: `Intl` throws a RangeError both on a zone it does
 // not know and on a time that is not one, and neither belongs in a domain module. A message with no
@@ -36,7 +38,7 @@ export const isKnownZone = (zone: string): boolean => KNOWN_ZONES.has(zone);
 export const dayIn = (instantIso: string, zone: string): string => {
   const at = Date.parse(instantIso);
   if (Number.isNaN(at)) return UNDATED_DAY;
-  return new Intl.DateTimeFormat(AS_DAY, { ...PARTS, timeZone: isKnownZone(zone) ? zone : 'UTC' }).format(at);
+  return new Intl.DateTimeFormat(AS_DAY, { ...PARTS, timeZone: nameIn(KNOWN_ZONES, zone) ?? 'UTC' }).format(at);
 };
 
 // The time a message reads as having arrived, told where the mailbox lives. A heading sliced off the
@@ -46,7 +48,7 @@ export const dayIn = (instantIso: string, zone: string): string => {
 export const timeIn = (instantIso: string, zone: string): string => {
   const at = Date.parse(instantIso);
   if (Number.isNaN(at)) return UNDATED_TIME;
-  return new Intl.DateTimeFormat(AS_DAY, { ...WITH_TIME, timeZone: isKnownZone(zone) ? zone : 'UTC' }).format(at).replace(', ', ' ');
+  return new Intl.DateTimeFormat(AS_DAY, { ...WITH_TIME, timeZone: nameIn(KNOWN_ZONES, zone) ?? 'UTC' }).format(at).replace(', ', ' ');
 };
 
 const HALF_DAY = 43_200_000;

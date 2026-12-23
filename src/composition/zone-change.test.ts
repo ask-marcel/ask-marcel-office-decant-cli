@@ -184,6 +184,18 @@ describe('a knowledge base that changes its zone', () => {
     expect(notesWith(files, 'Chats', [...BEFORE, ...AFTER])).toEqual(ONCE([...BEFORE, ...AFTER]));
   });
 
+  // A Mac gives some zones their old name, and Windows and Linux the present one. One knowledge base can be used on both.
+  it.each(['', 'Asia/Kolkata'])('and was used on a system with the old name of its zone keeps one note for each item (--timezone "%s")', async (asked) => {
+    const files = createFilesFake({ directories: { kb: [] } });
+    expect(await run(files, BEFORE, 'Asia/Kolkata', ALL)).toBe(true);
+    for (const [path, text] of files.written) await files.writeText(path, text.replaceAll('Asia/Kolkata', 'Asia/Calcutta'));
+
+    expect(await run(files, EVERY, asked, ALL)).toBe(true);
+
+    expect(FOLDERS.map((folder) => notesWith(files, folder, EVERY))).toEqual(FOLDERS.map(() => ONCE(EVERY)));
+    expect(files.written.get('kb/Chats/.sync-state.json')).not.toContain('cuts');
+  });
+
   // Nothing says the old zone once the run counts in the new one, so the run stops before it writes.
   it.each(['.sync-state.json', '.sync-settings.json'])('stops with nothing written when %s fails, and loses no chat message when it is run again', async (name) => {
     const files = createFilesFake({ directories: { kb: [] } });

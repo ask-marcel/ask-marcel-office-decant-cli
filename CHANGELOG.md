@@ -27,6 +27,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
   chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.
+- **Both names of a time zone work.** Some zones have an old and a present name, such as `Asia/Calcutta` and
+  `Asia/Kolkata`, and a Mac can know another one than Windows and Linux. `--timezone` takes both on each system, and a
+  knowledge base that is used on two systems does not change its zone.
 - When the first run after the change of the name was killed between the move of `.decant.json` and its notice,
   the next run writes the notice, so a forgotten `decant update` stops. A knowledge base that never had a
   `.decant.json` gets this small file too.
