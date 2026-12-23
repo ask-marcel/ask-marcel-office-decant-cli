@@ -76,9 +76,10 @@ Never use the two programs on one knowledge base. The first run leaves a small n
 that you forgot stops: `decant update` ends with exit code 1, names this file, and copies nothing. (With
 `--prune-older-than` it first writes that number into the notice, and then stops.) Its message proposes `--since`. Do
 not do that: `decant` then runs, replaces the notice, and can write at the same time as the new program, because it
-does not look at `kb/.sync.lock`. The notice does not stop its other commands, such as `prune`, and there is no notice
-when the first run was cut off just before it wrote it. So remove the old program (step 2). After that, you can delete
-`kb/.decant.json`.
+does not look at `kb/.sync.lock`. The notice does not stop its other commands, such as `prune`. So remove the old
+program (step 2). When the first run was cut off just before it wrote the notice, the next run that writes does it.
+Each such run writes the notice when it is not there, also in a knowledge base that `decant` never used. So leave
+`kb/.decant.json` where it is: it is harmless.
 
 ## Run
 

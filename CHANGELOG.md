@@ -26,6 +26,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
   chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.
+- When the first run after the change of the name was killed between the move of `.decant.json` and its notice,
+  the next run writes the notice, so a forgotten `decant update` stops. A knowledge base that never had a
+  `.decant.json` gets this small file too.
 
 ## 0.3.0 (2026-12-23)
 
