@@ -132,3 +132,28 @@ describe('reading a Microsoft To Do task as Graph answers for it', () => {
     expect(parseTodoTask({ ...graphTask, categories: ['Work', 7, null] })?.categories).toEqual(['Work']);
   });
 });
+
+// A server often runs in UTC, and a knowledge base that was told no zone keeps the zone of its machine.
+describe('the due day of a task in a zone that is not the one it was given in', () => {
+  const dueAt = (dateTime: string, zone?: string): string | undefined => parseTodoTask({ id: 'AAMkAGI-due', dueDateTime: { dateTime, timeZone: 'UTC' } }, zone)?.due;
+
+  it('a day given in Shanghai is that day for a run that counts in UTC, and for one that counts west of UTC', () => {
+    expect([dueAt('2026-12-23T16:00:00.0000000'), dueAt('2026-12-23T16:00:00.0000000', 'Etc/UTC'), dueAt('2026-12-23T16:00:00.0000000', 'America/New_York')]).toEqual([
+      '2026-12-24',
+      '2026-12-24',
+      '2026-12-24',
+    ]);
+  });
+
+  it('a day given as midnight in UTC is that day for a run that counts west of UTC', () => {
+    expect(dueAt('2026-12-24T00:00:00.0000000', 'America/New_York')).toBe('2026-12-24');
+  });
+
+  it('a completion is read the same way, and a completion with a time of day is the day of the zone', () => {
+    const completedAt = (dateTime: string): string | undefined =>
+      parseTodoTask({ id: 'AAMkAGI-done', completedDateTime: { dateTime, timeZone: 'UTC' } }, 'America/New_York')?.completed;
+
+    expect(completedAt('2026-12-23T16:00:00.0000000')).toBe('2026-12-24');
+    expect(completedAt('2026-12-24T02:11:09.0000000')).toBe('2026-12-23');
+  });
+});

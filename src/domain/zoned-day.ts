@@ -48,3 +48,21 @@ export const timeIn = (instantIso: string, zone: string): string => {
   if (Number.isNaN(at)) return UNDATED_TIME;
   return new Intl.DateTimeFormat(AS_DAY, { ...WITH_TIME, timeZone: isKnownZone(zone) ? zone : 'UTC' }).format(at).replace(', ', ' ');
 };
+
+const HALF_DAY = 43_200_000;
+
+// Each zone is a whole number of quarter hours from UTC, so a midnight of any zone falls on one.
+const QUARTER_HOUR = 900_000;
+
+// The day that a time stands for when it can be a day with no time of its own. Microsoft 365 keeps such
+// a day as the midnight that starts it where it was given, and answers in UTC: 24 December given in
+// Shanghai comes back as 16:00 on the 23rd. A midnight of the run's own zone is that day. Else the
+// nearest midnight is meant, since a zone is at most half a day from UTC, but for the few islands that
+// are further: there the zone of the run must be their own. So the day is right too when the run counts in
+// another zone than the person, as on a server in UTC. Any other time is a moment, on the day of the zone.
+export const markedDayIn = (instantIso: string, zone: string): string => {
+  const at = Date.parse(instantIso);
+  if (Number.isNaN(at)) return UNDATED_DAY;
+  if (at % QUARTER_HOUR !== 0 || timeIn(instantIso, zone).endsWith(' 00:00')) return dayIn(instantIso, zone);
+  return dayIn(new Date(at + HALF_DAY).toISOString(), 'UTC');
+};
