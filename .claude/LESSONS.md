@@ -544,3 +544,8 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 - [gotcha] A text answer of the library is up to 3 bytes shorter than the listed size when the file starts with a
   byte order mark, and a file of the mark alone arrives as 0 bytes. Such a text is whole; no other kind of answer has
   this allowance (`lacksOnlyMark` in `src/infra/whole-answers.ts`).
+- [decision] An attachment that lands without a part of it (the text or the pages of a PDF, the pictures of a
+  Word or Excel file) is placed AND named as failed, and its record keeps the reason (`lost`), so the
+  next write of the thread converts it again. A refused text of a PDF is such a part and not a whole
+  failure as in a library: the thread is written all the same, and the PDF is worth keeping beside it.
+  Only `unrenderable` says that a PDF has no text layer. Each other error says nothing about the file.
