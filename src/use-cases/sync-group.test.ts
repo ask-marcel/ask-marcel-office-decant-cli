@@ -632,7 +632,7 @@ describe('a group thread the run could not write', () => {
     const third = await again(second.files.written.get(STATE_PATH) ?? '', 'early');
     const report = third.files.written.get(REPORT_PATH) ?? '';
 
-    expect(report).toContain('Failed 3 times, and will not be tried again unless the file changes:');
+    expect(report).toContain('Failed 3 times. Tried again when the file changes, or once a day when it can still arrive:');
     expect(report).toContain('- thread Budget review: thread refused');
     expect(report).not.toContain('will be tried again on the next run');
   });

@@ -72,7 +72,7 @@ describe('telling the operator what did not reach the knowledge base', () => {
   it('a file given up on is named under its own heading, not the one promising another try', () => {
     const rendered = renderReportRun(run({ givenUp: [{ path: 'Annexes/appendix_9.1.pdf', reason: 'permanent: locked' }] }));
 
-    expect(rendered).toContain('Failed 3 times, and will not be tried again unless the file changes:');
+    expect(rendered).toContain('Failed 3 times. Tried again when the file changes, or once a day when it can still arrive:');
     expect(rendered).toContain('- Annexes/appendix_9.1.pdf: locked');
     expect(rendered).not.toContain('will be tried again on the next run');
   });

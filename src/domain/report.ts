@@ -122,7 +122,7 @@ export const hasSomethingToReport = (run: ReportRun): boolean => run.skipped.len
 export const renderNoteLists = (notes: ReportNotes): ReadonlyArray<string> => [
   ...list('Left in place, nothing was written for these:', notes.skipped),
   ...list('Failed, and will be tried again on the next run:', notes.failed),
-  ...list(`Failed ${MAX_CONVERSION_ATTEMPTS} times, and will not be tried again unless the file changes:`, notes.givenUp),
+  ...list(`Failed ${MAX_CONVERSION_ATTEMPTS} times. Tried again when the file changes, or once a day when it can still arrive:`, notes.givenUp),
   ...list('No longer at the source, moved aside:', notes.archived),
 ];
 
