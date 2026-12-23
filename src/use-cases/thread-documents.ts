@@ -4,7 +4,7 @@ import { unwrapSafelinks } from '../domain/safelink.ts';
 import { saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
-import { renderThreadCard } from '../domain/thread-card.ts';
+import { isCard, renderThreadCard } from '../domain/thread-card.ts';
 import type { ThreadPart } from '../domain/thread.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -100,11 +100,14 @@ export const rewriteBodies = (here: string, cards: string, parts: ReadonlyArray<
   return { parts: rewritten, pictures };
 };
 
-// Before 0.4.0 the card of a PDF closed by a password said that the PDF had no text layer. The PDF kept
-// beside such a card is read where it lies, and the sentence is put right when a password closes it.
-const trueOfPdf = async (deps: DocumentDeps, body: string, raw: string | undefined): Promise<string> => {
-  if (raw === undefined || !saysNoTextLayer(body)) return body;
+// Before 0.4.0 the card of a PDF said that it had no text layer also when a password closed it, or when
+// the source refused its text one time. The PDF kept beside a card of an earlier write is read where it
+// lies, and its text, or the true sentence, takes the place of the wrong one.
+const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undefined): Promise<string> => {
+  const body = unwrapSafelinks(withoutFrontMatter(stored));
+  if (raw === undefined || !isCard(stored) || !saysNoTextLayer(body)) return body;
   const read = await deps.drive.localMarkdown(raw);
+  if (read.ok && read.value.trim().length > 0) return unwrapSafelinks(read.value);
   return !read.ok && read.error.kind === 'protected' ? saidProtected(body) : body;
 };
 
@@ -132,7 +135,7 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
     received: part.message.received,
     zone: deps.timezone,
     bytes: file.attachment.size,
-    body: stored?.ok === true ? await trueOfPdf(deps, unwrapSafelinks(withoutFrontMatter(stored.value)), raw) : undefined,
+    body: stored?.ok === true ? await trueOfPdf(deps, stored.value, raw) : undefined,
     original: raw === undefined ? undefined : pathBetween(folder, raw),
     note: file.note,
   });
