@@ -1,11 +1,14 @@
 import { htmlToText } from '../domain/html-text.ts';
 import { parseNotebook, parseNotebookPage, parseNotebookSection } from '../domain/onenote.ts';
+import { picturesLeft } from '../domain/notebook-pictures.ts';
+import type { LostPicture } from '../domain/notebook-pictures.ts';
 import type { Notebook, NotebookPage, NotebookSection, NotebookSite } from '../domain/onenote.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { canonicalCursor } from '../domain/utilities/graph-cursor.ts';
 import type { NotebookReader, NotebookReaderError } from '../use-cases/ports/notebook-reader.ts';
-import type { MarcelCall } from './drive-reader-marcel.ts';
+import { textFrom } from './drive-reader-marcel.ts';
+import type { GraphErrorShape, MarcelCall } from './drive-reader-marcel.ts';
 import { listOf, readString } from './mail-reader-marcel.ts';
 
 // A notebook lives under the signed-in user or under a SharePoint site, and the library has one
@@ -21,6 +24,30 @@ const routeOf = (notebook: Notebook): { readonly prefix: string; readonly scope:
 const asSection = (entry: unknown): NotebookSection[] => {
   const section = parseNotebookSection(entry);
   return section === undefined ? [] : [section];
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+const isGraphError = (value: unknown): value is GraphErrorShape => isRecord(value) && typeof value['type'] === 'string' && typeof value['message'] === 'string';
+
+// The words of a refusal, by the same kinds as any other answer of Microsoft 365.
+const answerOf = (error: unknown): Pick<LostPicture, 'answer'> => {
+  const read = isGraphError(error) ? textFrom(err(error)) : undefined;
+  return read === undefined || read.ok ? {} : { answer: `${read.error.kind}: ${read.error.message}` };
+};
+
+const lostPicture = (entry: unknown): ReadonlyArray<LostPicture> => {
+  if (!isRecord(entry) || entry['part'] !== 'picture') return [];
+  const reason = entry['reason'];
+  if (reason === 'too-large' || reason === 'not-a-picture') return [{ reason }];
+  return [{ reason: 'refused', ...answerOf(entry['error']) }];
+};
+
+// The pictures the text of a page does not hold. The library names them in `missing` from 1.2.0 on;
+// before it, only the addresses left in the text tell of them.
+const lostPictures = (answer: unknown, text: string): ReadonlyArray<LostPicture> => {
+  const missing = isRecord(answer) ? answer['missing'] : undefined;
+  return Array.isArray(missing) ? missing.flatMap(lostPicture) : picturesLeft(text);
 };
 
 export const createNotebookReaderFromCall = (call: MarcelCall): NotebookReader => {
@@ -76,10 +103,13 @@ export const createNotebookReaderFromCall = (call: MarcelCall): NotebookReader =
       const route = routeOf(notebook);
       return pagesOf(`list-${route.prefix}onenote-section-pages`, { ...route.scope, onenoteSectionId: sectionId, top: PAGE_SIZE });
     },
-    pageMarkdown: async (notebook, pageId) => {
+    pageMarkdown: async (notebook, pageId, report) => {
       if (notebook.site === undefined) {
         const raw = await call('get-onenote-page-as-markdown', { onenotePageId: pageId });
-        return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+        if (!raw.ok) return raw;
+        const text = readString(raw.value, 'text') ?? '';
+        for (const lost of lostPictures(raw.value, text)) report?.(lost);
+        return ok(text);
       }
       const raw = await call('get-sharepoint-site-onenote-page-content', { siteId: notebook.site.id, onenotePageId: pageId });
       return raw.ok ? ok(htmlToText(readString(raw.value, 'text') ?? '')) : raw;
