@@ -86,7 +86,11 @@ const ROUTES: ReadonlyArray<Route> = [
         folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
         pages: [{ messages: turn.first ? [mail] : [], skipped: 0, deltaLink: 'cursor' }],
       });
-      return createSyncMailbox({ ...depsOf(turn), reader, renderThread: rendererOf(turn, refusingRead(reader, readRefused(turn, nth)), 'kb/Mailbox') })({ maxBytes: MAX_BYTES, concurrency: 1, dryRun: false });
+      return createSyncMailbox({ ...depsOf(turn), reader, renderThread: rendererOf(turn, refusingRead(reader, readRefused(turn, nth)), 'kb/Mailbox') })({
+        maxBytes: MAX_BYTES,
+        concurrency: 1,
+        dryRun: false,
+      });
     },
   },
   {

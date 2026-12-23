@@ -1016,7 +1016,8 @@ that holds its earlier version.
 
 A password is
 the one refusal that never becomes readable by trying again, so such a file is left out the way an
-unsupported type is, rather than queued afresh on every run. A `~$Budget.xlsx` sitting beside
+unsupported type is, rather than queued afresh on every run. A PDF attached to
+a mail or to a group inbox post is kept all the same, and its card says that a password protects it. A `~$Budget.xlsx` sitting beside
 `Budget.xlsx` is the same case decided earlier: Office writes it while the workbook is open and it
 holds the editor's name rather than the document, so it is named for what it is instead of reaching
 the converter, failing as a malformed workbook, and coming back on every run. A run that converted everything writes nothing there, so a nightly sync does not bury

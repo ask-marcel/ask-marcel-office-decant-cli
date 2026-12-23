@@ -61,6 +61,14 @@ export const SCANNED_PDF_NOTE = '_This PDF carries no text layer. Open the PDF b
 // A PDF whose text the source refused for now, which says nothing about whether it has one.
 export const PDF_TEXT_REFUSED_NOTE = '_The text of this PDF could not be read. Open the PDF beside this note._';
 
+// A PDF nobody can read without its password. It is kept all the same: its owner can open it.
+export const PROTECTED_PDF_NOTE = '_This PDF is protected by a password. Open the file beside this note._';
+
+// Before 0.4.0 the note of a PDF closed by a password said that it had no text layer.
+export const saysNoTextLayer = (body: string): boolean => body.trimEnd().endsWith(SCANNED_PDF_NOTE);
+
+export const saidProtected = (body: string): string => `${body.trimEnd().slice(0, -SCANNED_PDF_NOTE.length)}${PROTECTED_PDF_NOTE}`;
+
 export const VECTOR_NOTE = '_This drawing is XML. Open the file beside this note to read it._';
 
 // The text of a deck arrives from the source directly, the picture of its slides only from the

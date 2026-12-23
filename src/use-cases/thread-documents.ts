@@ -1,18 +1,22 @@
 import { join as pathUnder, relative as pathBetween } from 'node:path/posix';
 import { withoutFrontMatter } from '../domain/front-matter.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
+import { saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
 import { renderThreadCard } from '../domain/thread-card.ts';
 import type { ThreadPart } from '../domain/thread.ts';
+import type { DriveReader } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { MessageFile } from './thread-files.ts';
 
 // What turning placed files into documents costs: reading back what the converter wrote, and
-// writing the cards. Nothing else. It never fetches, never converts, and never asks Graph anything.
+// writing the cards. It never fetches, and never asks Graph anything. The one file it reads again, from
+// the disk, is a PDF whose card says that it has no text (`trueOfPdf`).
 export type DocumentDeps = {
   readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly drive: Pick<DriveReader, 'localMarkdown'>;
   readonly logger: Logger;
   // The zone the knowledge base counts its days in, which a card tells its day in.
   readonly timezone: string;
@@ -96,6 +100,14 @@ export const rewriteBodies = (here: string, cards: string, parts: ReadonlyArray<
   return { parts: rewritten, pictures };
 };
 
+// Before 0.4.0 the card of a PDF closed by a password said that the PDF had no text layer. The PDF kept
+// beside such a card is read where it lies, and the sentence is put right when a password closes it.
+const trueOfPdf = async (deps: DocumentDeps, body: string, raw: string | undefined): Promise<string> => {
+  if (raw === undefined || !saysNoTextLayer(body)) return body;
+  const read = await deps.drive.localMarkdown(raw);
+  return !read.ok && read.error.kind === 'protected' ? saidProtected(body) : body;
+};
+
 // The card's path, or nothing when it could not be written, which is logged.
 const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, file: MessageFile, name: string): Promise<string | undefined> => {
   const folder = cards.folder;
@@ -120,7 +132,7 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
     received: part.message.received,
     zone: deps.timezone,
     bytes: file.attachment.size,
-    body: stored?.ok === true ? unwrapSafelinks(withoutFrontMatter(stored.value)) : undefined,
+    body: stored?.ok === true ? await trueOfPdf(deps, unwrapSafelinks(withoutFrontMatter(stored.value)), raw) : undefined,
     original: raw === undefined ? undefined : pathBetween(folder, raw),
     note: file.note,
   });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
 import type { ReportEntry } from '../domain/report.ts';
+import type { DriveReaderSeed } from '../test-helpers/drive-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { ATTACHMENTS_STORE, CONV, message, run, THREAD_FOLDER, THREAD_RELATIVE } from '../test-helpers/thread-harness.ts';
 import type { MailReaderError } from './ports/mail-reader.ts';
@@ -48,10 +49,11 @@ const cardOf = (done: Written, name: string): string => done.files.written.get(`
 const asks = (done: Written, call: string): number => done.reader.calls.filter((made) => made.startsWith(call)).length;
 
 // Written again the way the sync does it, from what the write before left on disk and in the state.
-const again = async (before: Written, reader: MailReaderSeed, attachments = threadOf(before).attachments): Promise<Written> => {
+const again = async (before: Written, reader: MailReaderSeed, attachments = threadOf(before).attachments, drive: DriveReaderSeed = {}): Promise<Written> => {
   const thread = threadOf(before);
   return run({
     reader,
+    drive,
     folder: THREAD_FOLDER,
     file: THREAD_RELATIVE,
     attachments,
@@ -99,14 +101,65 @@ describe('a PDF attached to a mail, its text refused', () => {
     expect(asks(thrice, 'attachmentMarkdown')).toBe(0);
     expect(cardOf(thrice, 'Contract.pdf')).toContain('converted att1');
   });
+});
 
-  it('is left out as a protected file, as other kinds are, when a password closes it', async () => {
-    const done = await run({ reader: carrying('Contract.pdf', refusing({ attachmentMarkdown: { kind: 'protected', message: 'needs a password' } })) });
+describe('a PDF attached to a mail that a password closes', () => {
+  const locked = carrying('Contract.pdf', refusing({ attachmentMarkdown: { kind: 'protected', message: 'pdf is password-protected' } }));
 
+  it('is kept beside its card, which says that a password closes it, and is no failure and not left out', async () => {
+    const done = await run({ reader: locked });
+    const card = cardOf(done, 'Contract.pdf');
+
+    expect(done.files.binary.has(`${ATTACHMENTS_STORE}/Contract.pdf`)).toBe(true);
+    expect(card).toContain('The file is [Contract.pdf](Contract.pdf).\n\n_This PDF is protected by a password. Open the file beside this note._');
+    expect(card).not.toContain('carries no text layer');
+    expect(card).not.toContain('Not all of it was read');
     expect(failedIn(done)).toStrictEqual([]);
-    expect(threadOf(done).filesSkipped.map((entry) => inThread(entry.path))).toEqual(['Contract.pdf']);
-    expect(done.files.binary.has(`${ATTACHMENTS_STORE}/Contract.pdf`)).toBe(false);
-    expect(cardOf(done, 'Contract.pdf')).not.toContain('carries no text layer');
+    expect(threadOf(done).filesSkipped).toStrictEqual([]);
+  });
+
+  it('is not asked for its text or its pages again by a later write', async () => {
+    const once = await run({ reader: locked });
+    const twice = await again(once, locked);
+
+    expect(asks(once, 'attachmentImages')).toBe(0);
+    expect(asks(twice, 'attachmentMarkdown')).toBe(0);
+    expect(twice.drive.calls).toStrictEqual([]);
+    expect(cardOf(twice, 'Contract.pdf')).toContain('protected by a password');
+  });
+});
+
+describe('a PDF whose card of an older version says that it has no text', () => {
+  const older = async (): Promise<Written> => run({ reader: carrying('Contract.pdf', refusing({ attachmentMarkdown: NO_TEXT })) });
+
+  it('gets the true sentence at the next write when a password closes it, and keeps its file', async () => {
+    const before = await older();
+    const after = await again(before, carrying('Contract.pdf'), undefined, { failWith: { kind: 'protected', message: 'pdf is password-protected' } });
+
+    expect(cardOf(before, 'Contract.pdf')).toContain(SCANNED_PDF_NOTE);
+    expect(cardOf(after, 'Contract.pdf')).toEndWith('\n\n_This PDF is protected by a password. Open the file beside this note._\n');
+    expect(cardOf(after, 'Contract.pdf')).not.toContain('carries no text layer');
+    expect(after.drive.calls).toEqual([`localMarkdown:${ATTACHMENTS_STORE}/Contract.pdf`]);
+    expect(asks(after, 'attachmentMarkdown')).toBe(0);
+    expect(threadOf(after).record.files).toEqual(threadOf(before).record.files);
+    expect(failedIn(after)).toStrictEqual([]);
+  });
+
+  it('keeps its sentence when it is a scan, or when the file on the disk cannot be read', async () => {
+    const before = await older();
+
+    for (const failWith of [undefined, { kind: 'unrenderable' as const, message: 'no text layer' }]) {
+      const after = await again(before, carrying('Contract.pdf'), undefined, { failWith });
+      expect(cardOf(after, 'Contract.pdf')).toContain(SCANNED_PDF_NOTE);
+    }
+  });
+
+  it('is not read from the disk when its card has text, or the pages of a scan', async () => {
+    const text = await run({ reader: carrying('Contract.pdf') });
+    const scan = await run({ reader: carrying('Scan.pdf', { ...refusing({ attachmentMarkdown: NO_TEXT }), attachmentImages: PAGES }) });
+
+    expect((await again(text, carrying('Contract.pdf'))).drive.calls).toStrictEqual([]);
+    expect((await again(scan, carrying('Scan.pdf'))).drive.calls).toStrictEqual([]);
   });
 });
 
