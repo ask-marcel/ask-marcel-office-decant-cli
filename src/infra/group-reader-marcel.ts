@@ -19,7 +19,7 @@ const UNIFIED = 'Unified';
 // Graph pages a thread listing with its own next link, which is the cursor `next-page` follows.
 const nextLinkOf = (value: unknown): string | undefined => readString(value, '@odata.nextLink');
 
-const groupsOf = (raw: unknown): ReadonlyArray<GroupSummary> =>
+export const groupsOf = (raw: unknown): ReadonlyArray<GroupSummary> =>
   listOf(raw).flatMap((entry: unknown) => {
     const id = readString(entry, 'id');
     const mail = readString(entry, 'mail');
