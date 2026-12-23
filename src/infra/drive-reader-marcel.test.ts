@@ -690,7 +690,7 @@ describe('reacting to the ways Graph fails', () => {
   });
 
   it('a token helper that is not installed keeps its own remedy, since signing in again would not help', async () => {
-    const missing = 'No token helper was found. To fix it, install @ask-marcel/office-auth, or set ASKMARCEL_TOKEN_BASIC to a token.';
+    const missing = 'No token helper was found. To fix it, install ask-marcel-office-cli, or set ASKMARCEL_TOKEN_BASIC to a token.';
     const { reader } = readerFor({ 'download-drive-item-as-markdown': [err({ type: 'auth_failed', code: 'token_helper_unavailable', message: missing })] });
 
     const converted = await reader.markdown({ driveId: 'b!one', itemId: '01A' });
