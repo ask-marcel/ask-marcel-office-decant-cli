@@ -10,6 +10,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import type { LoggerFake } from '../test-helpers/logger-fake.ts';
+import { createLastTries } from './last-tries.ts';
 import { askRefusedLinks } from './refused-links.ts';
 import type { LinkingNote, RefusedLinks } from './refused-links.ts';
 
@@ -69,6 +70,42 @@ describe('the list of the linked files that a source refused', () => {
       await files.writeText(CARD, card);
       expect((await look(files, [held])).probe.calls).toHaveLength(calls);
     }
+  });
+
+  it('makes each call without waits, stops asking after three busy answers in a row, and keeps the rest for the next run', async () => {
+    const files = await withList(['t1', 't2', 't3', 't4'].map((where) => entry({ where })));
+    const probe = createDriveReaderFake({ failWith: { kind: 'throttled', message: 'Graph is busy' } });
+    const hurried: number[] = [];
+    const lastTries = createLastTries(async (work) => {
+      hurried.push(probe.calls.length);
+      return work();
+    });
+
+    const notes = ['t1', 't2', 't3', 't4'].map((where) => note({ where }));
+    await askRefusedLinks({ probe, files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake(), lastTries }, 'kb/Mailbox', notes);
+
+    expect(hurried).toEqual([0, 1, 2]);
+    expect(probe.calls).toHaveLength(3);
+    expect(listOn(files)).toEqual([
+      entry({ where: 't1', asked: '2026-09-11' }),
+      entry({ where: 't2', asked: '2026-09-11' }),
+      entry({ where: 't3', asked: '2026-09-11' }),
+      entry({ where: 't4' }),
+    ]);
+  });
+
+  it('does not take a refused file for a busy source', async () => {
+    const files = await withList(['t1', 't2', 't3', 't4'].map((where) => entry({ where })));
+    const probe = createDriveReaderFake({ failWith: { kind: 'permanent', status: 403, message: 'accessDenied' } });
+    const notes = ['t1', 't2', 't3', 't4'].map((where) => note({ where }));
+
+    await askRefusedLinks(
+      { probe, files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake(), lastTries: createLastTries(async (work) => work()) },
+      'kb/Mailbox',
+      notes
+    );
+
+    expect(probe.calls).toHaveLength(4);
   });
 
   it('asks for nothing when the list cannot be read, and goes on when it cannot be written', async () => {
