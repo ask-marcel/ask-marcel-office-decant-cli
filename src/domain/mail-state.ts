@@ -6,7 +6,7 @@ import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
-import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
+import { MAX_CONVERSION_ATTEMPTS, askedOn, canPass, dueAgain, lastTriesLast } from './retry-policy.ts';
 import { compareText } from './utilities/compare-text.ts';
 import { parseFolderRoles } from './folder-role.ts';
 import type { FolderRoles } from './folder-role.ts';
@@ -107,7 +107,8 @@ export type ConversationRecord = { readonly threadId: string; readonly root: str
 // a render needs is rebuilt from the conversations, which are recorded whether the render worked or
 // not. Without this record a failure disappears, because the folder cursors moved on when the thread
 // was swept and a delta only ever reports what changed since.
-export type RetryRecord = { readonly attempts: number; readonly reason: string };
+// `asked` is the day of the last try of a thread out of tries that can still arrive.
+export type RetryRecord = { readonly attempts: number; readonly reason: string; readonly asked?: string };
 
 export type MailboxState = {
   readonly version: typeof STATE_VERSION;
@@ -223,7 +224,32 @@ export const attachmentOf = (entry: Record<string, unknown>): AttachmentRecord =
 export const retryOf = (entry: Record<string, unknown>): RetryRecord => ({
   attempts: typeof entry['attempts'] === 'number' ? entry['attempts'] : 0,
   reason: readString(entry, 'reason') ?? '',
+  ...(typeof entry['asked'] === 'string' ? { asked: entry['asked'] } : {}),
 });
+
+export const outOfTries = (record: RetryRecord | undefined): boolean => record !== undefined && record.attempts >= MAX_CONVERSION_ATTEMPTS;
+
+// A thread that failed once more. When its tries are over it is asked for once a day, and the day is
+// kept for that. One given up by version 0.3.0 kept no day, and gets one when it is read (`given-up-again.ts`).
+export const failedThread = (known: RetryRecord | undefined, reason: string, today: string): RetryRecord => {
+  const attempts = (known?.attempts ?? 0) + 1;
+  const earlier = outOfTries(known) && known?.asked === undefined;
+  return { attempts, reason, ...askedOn(attempts, earlier ? undefined : today) };
+};
+
+// What a thread that landed without a file of its own still owes. When the tries are over, it owes only a
+// file that can still arrive, asked for once a day; for any other the card in its folder says why.
+export const owedFile = (known: RetryRecord | undefined, failed: ReadonlyArray<{ readonly path: string; readonly reason: string }>, today: string): RetryRecord | undefined => {
+  const first = failed[0];
+  if (first === undefined) return undefined;
+  const record = failedThread(known, `${first.path}: ${first.reason}`, today);
+  if (!outOfTries(record)) return record;
+  const passing = failed.find((file) => canPass(file.reason));
+  return passing === undefined ? undefined : { ...record, reason: `${passing.path}: ${passing.reason}` };
+};
+
+// Still worth a try in the run of this day.
+export const isOwed = (record: RetryRecord, today: string | undefined): boolean => !outOfTries(record) || (today !== undefined && dueAgain(record, today));
 
 const folderOf = (entry: Record<string, unknown>): MailboxState['folders'][string] => ({
   name: readString(entry, 'name') ?? '',
@@ -443,11 +469,10 @@ export const withoutThread = (state: MailboxState, threadId: string): MailboxSta
 // written from the messages the mailbox holds now, so the older attempt it remembers has nothing left
 // to answer for: it is dropped rather than counted, which is also what lets a thread that gains a
 // reply start its count over.
-export const retriedThreads = (retry: Readonly<Record<string, RetryRecord>>, queued: ReadonlyArray<string>): ReadonlyArray<string> => {
+export const retriedThreads = (retry: Readonly<Record<string, RetryRecord>>, queued: ReadonlyArray<string>, today?: string): ReadonlyArray<string> => {
   const fresh = new Set(queued);
-  return Object.entries(retry)
-    .filter(([id, record]) => !fresh.has(id) && record.attempts < MAX_CONVERSION_ATTEMPTS)
-    .map(([id]) => id);
+  const owed = Object.entries(retry).filter(([id, record]) => !fresh.has(id) && isOwed(record, today));
+  return lastTriesLast(owed, ([, record]) => record.asked).map(([id]) => id);
 };
 
 // Read off the ledger rather than off this run's work, because a thread out of tries is precisely one
@@ -455,8 +480,24 @@ export const retriedThreads = (retry: Readonly<Record<string, RetryRecord>>, que
 // a conversation nobody can write and a conversation nobody knows about.
 export const abandonedThreads = (retry: Readonly<Record<string, RetryRecord>>): ReadonlyArray<{ readonly threadId: string; readonly reason: string }> =>
   Object.entries(retry)
-    .filter(([, record]) => record.attempts >= MAX_CONVERSION_ATTEMPTS)
+    .filter(([, record]) => outOfTries(record))
     .map(([threadId, record]) => ({ threadId, reason: record.reason }));
+
+// The threads out of tries, without those that this run names by the file they wait for.
+export const threadsLeft = (
+  retry: Readonly<Record<string, RetryRecord>>,
+  files: ReadonlyArray<{ readonly path: string; readonly reason: string }>
+): ReturnType<typeof abandonedThreads> => {
+  const named = new Set(files.map((file) => `${file.path}: ${file.reason}`));
+  return abandonedThreads(retry).filter((entry) => !named.has(entry.reason));
+};
+
+// The threads this run gave up on, or asked for in vain once more on a new day.
+export const abandonedNow = (
+  before: Readonly<Record<string, RetryRecord>>,
+  after: Readonly<Record<string, RetryRecord>>,
+  files: ReadonlyArray<{ readonly path: string; readonly reason: string }>
+): ReturnType<typeof abandonedThreads> => threadsLeft(after, files).filter(({ threadId }) => !outOfTries(before[threadId]) || before[threadId]?.asked !== after[threadId]?.asked);
 
 // Every conversation resolved into one thread. Derived rather than stored beside the thread, so
 // there is one place a conversation's thread is written and no second copy to fall out of step.
