@@ -584,7 +584,7 @@ const planFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
 const listsSiteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SiteRef, StepError> | undefined> => {
   if (input.listsSite === undefined) return undefined;
   if (input.listsSite.startsWith('http')) return siteAt(deps, input.listsSite);
-  const listing = await listedSites(deps, input);
+  const listing = await listedSites(deps, input, 'name');
   if (!listing.ok) return listing;
   const found = listing.value.sites.find((site) => site.id === input.listsSite || site.name === input.listsSite);
   if (found !== undefined) return ok(found);
@@ -662,13 +662,19 @@ const resolve = async (deps: RunSyncDeps, choice: Selection, offered: Omit<Sourc
 // refresh nobody asked for. Nothing stored, or `--refresh`, means listing for real before drawing.
 type Listing = { readonly sites: ReadonlyArray<SiteSummary>; readonly fromCache: boolean; readonly short: ReadonlyArray<RefusedOne> };
 
-// Whether a stored list can answer: any will do to choose from, and only one known to be whole can say
-// what every site is.
-const canAnswer = (cached: SiteCache | undefined, whole: boolean): cached is SiteCache => cached !== undefined && (!whole || cached.short?.length === 0);
+// What the list is read for: to choose from, to find a site by its name, or to take every site.
+type Need = 'choice' | 'name' | 'whole';
 
-const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, whole = false): Promise<Result<Listing, StepError>> => {
+// Whether a stored list can answer. Any will do to choose from. One known to lack a part cannot say that a
+// name is not there, and only one known to be whole can say what every site is.
+const canAnswer = (cached: SiteCache | undefined, need: Need): cached is SiteCache => {
+  if (cached === undefined || need === 'choice') return cached !== undefined;
+  return need === 'whole' ? cached.short?.length === 0 : (cached.short ?? []).length === 0;
+};
+
+const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, need: Need): Promise<Result<Listing, StepError>> => {
   const cached = input.refresh === true ? undefined : await deps.cachedSites();
-  if (canAnswer(cached, whole)) return ok({ sites: cached.sites, fromCache: true, short: (cached.short ?? []).map((part) => ({ part, step: 'listSites', error: STORED_SHORT })) });
+  if (canAnswer(cached, need)) return ok({ sites: cached.sites, fromCache: true, short: (cached.short ?? []).map((part) => ({ part, step: 'listSites', error: STORED_SHORT })) });
   const short: RefusedOne[] = [];
   const fresh = await deps.reader.listSites((part, error) => short.push({ part, step: 'listSites', error }));
   if (!fresh.ok) return refusedStep('listSites', fresh.error);
@@ -697,7 +703,7 @@ type Picked = { readonly chosen: Chosen; readonly fromCache: boolean; readonly s
 const THROUGH_SITES: ReadonlyArray<WholeKind> = ['site', 'loop', 'lists', 'notebook'];
 
 const chooseSite = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Picked, StepError>> => {
-  const listing = await listedSites(deps, input);
+  const listing = await listedSites(deps, input, 'choice');
   if (!listing.ok) return listing;
   const { fromCache } = listing.value;
   // Ordered once, here, because this same array is both what the picker draws and what a chosen
@@ -913,7 +919,7 @@ const leftBehind = (ran: ReadonlyArray<SourceRun>): { readonly skipped: number; 
 // have paid for anyway, drawn from the stored list where there is one.
 const namedNotebook = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Notebook, StepError> | undefined> => {
   if (input.notebookId === undefined) return undefined;
-  const listing = await listedSites(deps, input);
+  const listing = await listedSites(deps, input, 'name');
   if (!listing.ok) return listing;
   return notebookFromOptions(deps, input, listing.value);
 };
@@ -941,7 +947,7 @@ const namedStanding = (input: RunSyncInput): ReadonlyArray<SourceKind> => {
 // Every site of one kind, off the same listing the picker draws: a Loop workspace and a OneDrive are
 // sites underneath, and only their address says which they are.
 const sitesOfKind = async (deps: RunSyncDeps, input: RunSyncInput, kind: AddressKind, into: (sites: ReadonlyArray<SiteSummary>) => Partial<Sources>): Promise<Found> => {
-  const listing = await listedSites(deps, input, true);
+  const listing = await listedSites(deps, input, 'whole');
   if (!listing.ok) return listing;
   const found = into(listing.value.sites.filter((site) => kindOf(site) === kind));
   return withRefused(ok(found), listing.value.short, 'listSites');
@@ -965,7 +971,7 @@ const withRefused = (found: Found, refused: ReadonlyArray<RefusedOne>, step: str
 };
 
 const wholeNotebooks = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Found> => {
-  const listing = await listedSites(deps, input, true);
+  const listing = await listedSites(deps, input, 'whole');
   if (!listing.ok) return listing;
   const refused: RefusedOne[] = [...listing.value.short];
   const listed = await deps.notebooks.listNotebooks(listing.value.sites, (site, error) => refused.push({ part: partOf(site), step: 'listNotebooks', error }));
