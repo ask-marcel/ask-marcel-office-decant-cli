@@ -39,6 +39,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
   deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
   does not have it.
+- **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
+  with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
+  conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A conversation that
+  0.3.0 lost in this way does not come back by itself: 0.3.0 did not write down which one it was. It comes back
+  with its next message.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in

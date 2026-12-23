@@ -960,7 +960,8 @@ password, the stubs Office leaves beside an open document, files that could not 
 moved aside because the source no longer has them.
 
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
-in all. This applies to each source, except to the messages of a chat, which each run asks for again.
+in all. This applies to each source, except to the messages of a chat and to a mail conversation that is not
+filed yet, which each run asks for again.
 After the third run, the report of the source names the item one time, in a list of its own. Then
 ask-marcel-office-sync tries the item again when it changes at the source, and one time a day when it can still
 arrive. If the try of a day fails, the report of the source names the item again. The report of the whole
@@ -1913,7 +1914,9 @@ was assembled from is listed as `conversation_id` in the front matter, and nothi
 Which thread a conversation belongs to is settled once, before anything is written, and never
 revisited. A message arriving late, older than anything already held, would otherwise answer with
 a different root and rename a folder already on disk. A conversation whose headers cannot be read
-is left unresolved and retried on the next sweep rather than filed under a guess.
+is not filed under a guess. The run names it as failed, keeps it in its state, and each next run asks for it
+again until it is filed. After three refused conversations in a row, the run asks for no more of them and
+keeps the rest for the next run.
 
 The day is the day in the zone of the knowledge base (see Time zone). Every
 timestamp Graph returns is UTC, so a message received at 16:40Z is the next day in a UTC+8 tenant,
