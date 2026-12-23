@@ -10,7 +10,8 @@ import type { RunSync, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { OpenChangeLog } from './change-log.ts';
-import type { WriteProblemFile } from './problem-file.ts';
+import { owesProblemFile } from './problem-file.ts';
+import type { WriteProblemFile, WriteProblemFileInput } from './problem-file.ts';
 import type { Prune } from './prune.ts';
 import type { PruneView } from './ports/prune-view.ts';
 import { pruneAfter } from './run-prune.ts';
@@ -110,11 +111,12 @@ export const createUpdateWhenStale =
     const outcome = synced.ok ? withPrune(synced.value, await pruned(deps, input, log.record)) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
     // A run that stopped names the problems of the sources that ran before it stopped.
-    const problems = await deps.writeProblems({ startedAt: now, dryRun: input.dryRun, ran: synced.ok ? synced.value : (synced.error.ran ?? []) });
+    const left = { startedAt: now, dryRun: input.dryRun, ran: synced.ok ? synced.value : (synced.error.ran ?? []) };
+    const problems = await deps.writeProblems(left);
     if (synced.ok) await keep(deps, input, now, synced.value);
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     if (problems !== undefined) deps.prompt.show(deps.view.problemFile(problems));
-    return outcome;
+    return withProblems(outcome, left, problems);
   };
 
 // A prune runs after a sync that got to the end, failed items included, never before and never after a
@@ -129,13 +131,28 @@ const withPrune = (ran: ReadonlyArray<SourceRun>, outcome: PruneOutcome | undefi
   if (outcome === undefined) return { ok: true, value: ran };
   if (!outcome.ok) return { ok: false, error: { ...outcome.error, ran } };
   const stuck = outcome.value.reduce((total, source) => total + source.stuck, 0);
-  return { ok: true, value: stuck === 0 ? ran : [...ran, pruneRun(stuck)] };
+  const synced = { ok: true, value: ran } as const;
+  return stuck === 0 ? synced : withFailure(synced, failedLine('prune', stuck));
 };
 
-const pruneRun = (stuck: number): SourceRun => ({
-  id: 'prune',
-  kind: 'prune',
-  source: 'prune',
-  summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: stuck, queued: 0 },
+// A line that is no source, so what went wrong after the sources counts as failed, for the exit code.
+const failedLine = (kind: 'prune' | 'problems', failed: number): SourceRun => ({
+  id: kind,
+  kind,
+  source: kind,
+  summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed, queued: 0 },
   notes: { skipped: [], failed: [], givenUp: [], archived: [] },
 });
+
+// Some problems are named one time only, as a file you cannot open is: a run that could not write them
+// down must not look like a clean one.
+const PROBLEMS_UNWRITTEN = failedLine('problems', 1);
+
+const withFailure = (outcome: Result<ReadonlyArray<SourceRun>, RunFailure>, line: SourceRun): Result<ReadonlyArray<SourceRun>, RunFailure> =>
+  outcome.ok ? { ok: true, value: [...outcome.value, line] } : outcome;
+
+const withProblems = (
+  outcome: Result<ReadonlyArray<SourceRun>, RunFailure>,
+  left: WriteProblemFileInput,
+  written: string | undefined
+): Result<ReadonlyArray<SourceRun>, RunFailure> => (written === undefined && owesProblemFile(left) ? withFailure(outcome, PROBLEMS_UNWRITTEN) : outcome);

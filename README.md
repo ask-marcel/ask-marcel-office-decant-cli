@@ -145,7 +145,7 @@ The exit code tells a script how the run ended:
 | Code | Meaning |
 |---|---|
 | 0 | The run finished, and no item failed. |
-| 3 | The run finished, and one or more items failed. `kb/_sync-report.md` names them. |
+| 3 | The run finished, and one or more items failed. `kb/_sync-report.md` names them. Also when `problems.jsonl` could not be written: `problems.unwritten` is then in the logs. |
 | 1 | The run stopped before the end, for example because the sign-in lapsed. |
 | 2 | ask-marcel-office-sync did not accept the options. |
 | 4 | Another ask-marcel-office-sync process uses the same knowledge base. ask-marcel-office-sync did nothing. |

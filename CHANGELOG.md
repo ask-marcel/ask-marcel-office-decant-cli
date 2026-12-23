@@ -14,6 +14,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
+- **A run that could not write its `problems.jsonl` ends with exit code 3**, and no longer with 0 when no item failed.
 
 - **`update` no longer refreshes the people directory**, also in a knowledge base that holds it. It cost one
   call for each person in each run. The pages and the links to them stay as they are, nothing is moved to the archive,
