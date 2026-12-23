@@ -1719,7 +1719,7 @@ describe('a conversation the run could not write', () => {
     const report = first.files.written.get(REPORT_PATH) ?? '';
 
     expect(report).toContain('Failed, and will be tried again on the next run:');
-    expect(report).not.toContain('will not be tried again');
+    expect(report).not.toContain('Failed 3 times');
   });
 
   it('a conversation that could not be written is rendered again on the next run, although the delta reports nothing', async () => {
@@ -1751,7 +1751,7 @@ describe('a conversation the run could not write', () => {
     const third = await again(second.files.written.get(STATE_PATH) ?? '', true);
     const report = third.files.written.get(REPORT_PATH) ?? '';
 
-    expect(report).toContain('Failed 3 times, and will not be tried again unless the file changes:');
+    expect(report).toContain('Failed 3 times. Tried again when the file changes, or once a day when it can still arrive:');
     expect(report).toContain('- thread Contrat Contoso: thread refused');
     expect(report).not.toContain('will be tried again on the next run');
   });
@@ -1813,7 +1813,7 @@ describe('a thread that renders while one of its files does not', () => {
 
     expect(report).toContain('Failed, and will be tried again on the next run:');
     expect(report).toContain('- threads/2026-05-12/thread.md: c.docx: locked');
-    expect(report).not.toContain('will not be tried again');
+    expect(report).not.toContain('Failed 3 times');
   });
 
   it('a thread whose files all landed leaves nothing behind to render again', async () => {
@@ -1843,7 +1843,7 @@ describe('a thread that renders while one of its files does not', () => {
     const third = await again(second.files.written.get(STATE_PATH) ?? '', OWING);
     const report = third.files.written.get(REPORT_PATH) ?? '';
 
-    expect(report).toContain('Failed 3 times, and will not be tried again unless the file changes:');
+    expect(report).toContain('Failed 3 times. Tried again when the file changes, or once a day when it can still arrive:');
     expect(report).toContain('- threads/2026-05-12/thread.md: c.docx: locked');
     expect(report).not.toContain(`- thread ${THREAD}`);
   });
