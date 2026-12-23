@@ -526,3 +526,5 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
 - [gotcha] An item asked for by its ledger needs a way out of the ledger for each answer, also for "arrived, but
   not to be written" (an event before the kept day) and "not there any more" (404 with no removal in the
   delta). Without it, the item is asked for on every run, or named each day, for good.
+- [gotcha] A name in the ledger is for the report. To find the item again, keep its id: a renamed channel lost its
+  posts, which were found by the start of their name.

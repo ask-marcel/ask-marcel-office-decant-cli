@@ -154,6 +154,50 @@ describe('wiring the command together', () => {
     expect(JSON.parse(files.written.get(statePath) ?? '{}').drives['b!two'].deltaLink).toBeUndefined();
   });
 
+  // Version 0.3.0 kept no day of the last try of a post it gave up, and its cursor went past the post.
+  it('the wired run asks again for a post that version 0.3.0 gave up', async () => {
+    const root = 'kb/Teams/Northwind Leadership';
+    const post = {
+      id: 'p1',
+      subject: 'Launch',
+      author: 'Jane Doe',
+      created: '2026-09-08T09:00:00Z',
+      lastModified: '2026-09-08T09:00:00Z',
+      deleted: false,
+      webUrl: '',
+      preview: '',
+    };
+    const state = JSON.stringify({
+      version: 1,
+      source: { kind: 'team', id: 'team-1', name: 'Northwind Leadership' },
+      lastRun: '2026-09-10T09:00:00Z',
+      channels: { 'ch-planning': { name: 'Planning', posts: {} } },
+      retry: { p1: { attempts: 3, version: post.lastModified, name: 'Planning/Launch', reason: 'Graph is busy' } },
+    });
+    const files = createFilesFake({ directories: { kb: ['Teams'], 'kb/Teams': ['Northwind Leadership'] }, texts: { [`${root}/.sync-state.json`]: state } });
+    const deps = buildDeps(configFor({}), {
+      files,
+      logger: createLoggerFake(),
+      reader: createDriveReaderFake(),
+      mail: createMailReaderFake(),
+      group: createGroupReaderFake(),
+      todo: createTodoReaderFake(),
+      team: createTeamReaderFake({ posts: { 'ch-planning': [post] } }),
+      people: createPeopleReaderFake(),
+      calendar: createCalendarReaderFake(),
+      chat: createChatReaderFake(),
+      notebook: createNotebookReaderFake(),
+      list: createListReaderFake(),
+      plan: createPlanReaderFake(),
+      prompt: createPromptFake(),
+      clock: createClockFake(),
+    });
+
+    await deps.runSync({ command: 'update', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false });
+
+    expect([...files.written.keys()].some((path) => path.startsWith(`${root}/`) && path.endsWith('Launch.md'))).toBe(true);
+  });
+
   it('a refresh repeats the channels the earlier run recorded for that team, and a team whose record is unreadable refuses rather than guessing', async () => {
     const statePath = 'kb/Teams/Northwind Leadership/.sync-state.json';
     const state = JSON.stringify({
