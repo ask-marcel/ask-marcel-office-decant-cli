@@ -587,7 +587,7 @@ describe('keeping what was attached to a mail', () => {
   });
 
   it('a PDF whose text cannot be read still lands, with a note saying to open the file', async () => {
-    const { outcome, files } = await run({ name: 'Contrat.pdf' }, { reader: { failCalls: { attachmentMarkdown: { kind: 'permanent', message: 'no text layer' } } } });
+    const { outcome, files } = await run({ name: 'Contrat.pdf' }, { reader: { failCalls: { attachmentMarkdown: { kind: 'unrenderable', message: 'no text layer' } } } });
 
     expect(outcome.kind).toBe('converted');
     expect(files.written.get(`${FOLDER}/Contrat.pdf.md`)).toContain('carries no text layer');

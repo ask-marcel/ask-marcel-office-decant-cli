@@ -10,7 +10,7 @@ import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
-import { NO_TEXT_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import { NO_TEXT_NOTE, PDF_TEXT_REFUSED_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeSegment } from '../domain/kb-path.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import type { Result } from '../domain/result.ts';
@@ -60,12 +60,15 @@ export type AttachmentOutcome =
   // files the message carried: the document's own markdown links them, so a thread naming them again
   // would put twelve lines in its head for one Word file.
   // `leftOut` says how much of an archive the library read when it read it in part.
+  // `lost` names what the source refused of a file that landed: the text or the pages of a PDF, the
+  // pictures of a document. The thread names it as failed and tries the file again for the rest.
   | {
       readonly kind: 'converted';
       readonly outputs: ReadonlyArray<string>;
       readonly primary: string;
       readonly media: ReadonlyArray<string>;
       readonly leftOut?: ArchiveCut;
+      readonly lost?: string;
     }
   | { readonly kind: 'skipped'; readonly reason: SkipReason }
   | { readonly kind: 'failed'; readonly reason: string };
@@ -74,24 +77,26 @@ type Context = {
   readonly deps: ConvertAttachmentDeps;
   readonly input: ConvertAttachmentInput;
   readonly name: string;
+  readonly lost: string[];
 };
 
 // Same rule as a SharePoint file: a password nobody here has is not a reason to ask again.
 const failure = (error: MailReaderError | FilesError): AttachmentOutcome =>
   error.kind === 'protected' ? { kind: 'skipped', reason: 'protected' } : { kind: 'failed', reason: `${error.kind}: ${error.message}` };
 
-const imagesFailed = (context: Context, error: MailReaderError): void => {
+const imagesFailed = (context: Context, what: 'pictures' | 'pages', error: MailReaderError): void => {
+  context.lost.push(`the ${what} could not be read: ${error.kind}: ${error.message}`);
   context.deps.logger.warn('images.failed', { attachmentId: context.input.attachment.id, filename: context.input.attachment.name, cause: error.kind });
 };
 
 // A Word or Excel file keeps no copy you can look at, so a diagram inside one survives nowhere but
 // the extraction. A picture read that fails costs the pictures and not the text: the document is the
-// point, and the `[image]` placeholders left in its body already say something stood there.
+// point, and what is missing is named so that a later write asks for it again.
 const withImages = async (context: Context, body: string): Promise<Result<{ readonly body: string; readonly paths: ReadonlyArray<string> }, FilesError>> => {
   if (!embedsImages(context.name)) return ok({ body, paths: [] });
   const found = await context.deps.reader.attachmentImages(context.input.messageId, context.input.attachment.id);
   if (!found.ok) {
-    imagesFailed(context, found.error);
+    imagesFailed(context, 'pictures', found.error);
     return ok({ body, paths: [] });
   }
   if (found.value.length === 0) return ok({ body, paths: [] });
@@ -166,7 +171,7 @@ type PdfText = { readonly body: string; readonly media?: ReadonlyArray<string> }
 const pdfText = async (context: Context, extracted: string): Promise<Result<PdfText, FilesError>> => {
   if (extracted.trim().length > 0) return ok({ body: extracted });
   const pages = await context.deps.reader.attachmentImages(context.input.messageId, context.input.attachment.id);
-  if (!pages.ok) imagesFailed(context, pages.error);
+  if (!pages.ok) imagesFailed(context, 'pages', pages.error);
   if (pages.ok && pages.value.length > 0) {
     const placed = await placeImages(context.deps, context.input.folder, context.name, pages.value);
     return placed.ok ? ok({ body: `${SCANNED_PDF_NOTE}${placed.value.section}`, media: placed.value.paths }) : placed;
@@ -174,12 +179,25 @@ const pdfText = async (context: Context, extracted: string): Promise<Result<PdfT
   return ok({ body: SCANNED_PDF_NOTE });
 };
 
-const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
-  rawAndMarkdown(context, async () => {
-    const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
-    const read = await pdfText(context, text.ok ? text.value : '');
+// `unrenderable` is the source saying that the PDF has no text layer. Any other refusal says nothing
+// about the PDF: it lands to be opened, its text is named as missing, and a later write asks again.
+const readPdf = async (context: Context, text: Result<string, MailReaderError>): Promise<Result<PdfText, FilesError>> => {
+  if (text.ok) return pdfText(context, text.value);
+  if (text.error.kind === 'unrenderable') return pdfText(context, '');
+  context.lost.push(`the text could not be read: ${text.error.kind}: ${text.error.message}`);
+  return ok({ body: PDF_TEXT_REFUSED_NOTE });
+};
+
+// The text is asked for before the file is written, so a PDF closed by a password leaves nothing on
+// disk, as a workbook does.
+const asPdf = async (context: Context): Promise<AttachmentOutcome> => {
+  const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
+  if (!text.ok && text.error.kind === 'protected') return failure(text.error);
+  return rawAndMarkdown(context, async () => {
+    const read = await readPdf(context, text);
     return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media }) : read;
   });
+};
 
 // A picture is kept as it came, with a note in place of text.
 const asImage = async (context: Context): Promise<AttachmentOutcome> =>
@@ -340,11 +358,18 @@ const nameFor = (deps: ConvertAttachmentDeps, input: ConvertAttachmentInput, rou
   return nameCopies(route) === 1 ? named : fitSegment(input.folder, named, deps.pathBudget, nameCopies(route));
 };
 
+const convertWith = async (context: Omit<Context, 'name'>): Promise<AttachmentOutcome> => {
+  const { deps, input } = context;
+  if (input.attachment.kind === 'item') return asEmbeddedMail({ ...context, name: safeSegment(input.asName ?? input.attachment.name) });
+  const decision = planFile({ name: input.attachment.name, size: input.attachment.size }, input.maxBytes);
+  if (decision.kind === 'skip') return { kind: 'skipped', reason: decision.reason };
+  return CONVERTERS[decision.route]({ ...context, name: nameFor(deps, input, decision.route) });
+};
+
 export const createConvertAttachment =
   (deps: ConvertAttachmentDeps): ConvertAttachment =>
   async (input) => {
-    if (input.attachment.kind === 'item') return asEmbeddedMail({ deps, input, name: safeSegment(input.asName ?? input.attachment.name) });
-    const decision = planFile({ name: input.attachment.name, size: input.attachment.size }, input.maxBytes);
-    if (decision.kind === 'skip') return { kind: 'skipped', reason: decision.reason };
-    return CONVERTERS[decision.route]({ deps, input, name: nameFor(deps, input, decision.route) });
+    const lost: string[] = [];
+    const outcome = await convertWith({ deps, input, lost });
+    return outcome.kind === 'converted' && lost.length > 0 ? { ...outcome, lost: lost.join('; ') } : outcome;
   };
