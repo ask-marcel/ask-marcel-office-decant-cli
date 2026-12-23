@@ -9,6 +9,7 @@ import { inKeyOrder } from '../domain/mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { renderFrontMatter } from '../domain/front-matter.ts';
 import type { Result } from '../domain/result.ts';
+import { isBusy, isBusyKind } from '../domain/retry-policy.ts';
 import { err, ok } from '../domain/result.ts';
 import { participantsOf, renderThread, threadTitle } from '../domain/thread.ts';
 import { bareSubject } from '../domain/thread-subject.ts';
@@ -106,6 +107,12 @@ export type RenderedThread = {
 export type RenderThreadOutcome = { readonly kind: 'rendered'; readonly thread: RenderedThread } | { readonly kind: 'empty' };
 
 export type RenderThread = (input: RenderThreadInput) => Promise<Result<RenderThreadOutcome, MailReaderError>>;
+
+// Whether Microsoft is busy or does not answer, for the whole thread or for a file of it.
+export const busyThread = (rendered: Result<RenderThreadOutcome, MailReaderError>): boolean => {
+  if (!rendered.ok) return isBusyKind(rendered.error.kind);
+  return rendered.value.kind === 'rendered' && rendered.value.thread.filesFailed.some((file) => isBusy(file.reason));
+};
 
 const bodiesOf = async (deps: RenderThreadDeps, messages: ReadonlyArray<MailMessage>): Promise<Result<ReadonlyArray<ThreadPart>, MailReaderError>> => {
   const parts: ThreadPart[] = [];
