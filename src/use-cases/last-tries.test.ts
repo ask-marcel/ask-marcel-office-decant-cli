@@ -42,6 +42,14 @@ describe('the last tries of a run', () => {
     expect(await answers(counting().lastTries, 'busy busy unsure busy good')).toEqual(['busy', 'busy', 'unsure', 'busy', undefined]);
   });
 
+  it('are counted again from zero for each source', async () => {
+    const lastTries = createLastTries(async (work) => work());
+    const source = lastTries.fromZero(async (said: string) => answers(lastTries, said));
+
+    expect(await source('busy busy busy busy')).toEqual(['busy', 'busy', 'busy', undefined]);
+    expect(await source('busy good')).toEqual(['busy', 'good']);
+  });
+
   it('keep the waits for a read of many pages', async () => {
     const { lastTries, hurried } = counting();
 

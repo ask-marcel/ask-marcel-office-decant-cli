@@ -31,8 +31,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A document that failed three times is tried again one time a day.** Before, one that Microsoft 365 did not
   give in three runs was missing until it changed at the source. Now a run asks for it one time a day until it arrives.
   A file that cannot be converted still waits for a change. If you used 0.3.0, you have nothing to do: the first run
-  asks again for what 0.3.0 gave up. When Microsoft 365 is busy for three such items in a row, the run stops these
-  tries, and the next run goes on.
+  asks again for what 0.3.0 gave up. When Microsoft 365 is busy for three such items of one source in a row, the
+  run stops these tries for that source, and the next run goes on.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in

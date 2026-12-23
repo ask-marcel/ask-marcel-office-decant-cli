@@ -972,7 +972,8 @@ ask-marcel-office-sync gave up on, on each run.
   PowerPoint file is different: for it, the program that converts files gives the same answer as when Microsoft
   365 does not answer. Thus ask-marcel-office-sync tries such a file one time a day.
 - The try of a day is one question for each item, with no wait. When Microsoft 365 is busy or does not answer for
-  three such items in a row, the run stops these tries. The next run goes on with the items that wait longest.
+  three such items of one source in a row, the run stops these tries for that source. A damaged file does not count
+  here. The next run goes on with the items that wait longest.
 - A document that version 0.3.0 gave up is tried again by the first run of a later version, and then
   one time a day when Microsoft 365 was busy or did not answer, the sign-in was not valid, or the disk refused
   the write.

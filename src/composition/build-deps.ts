@@ -287,14 +287,16 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
   const api = given(overrides.api, () => realApi(child, logger, config.interactive));
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
-  // One count of refusals for the run, whatever the source: they all ask the same service.
+  // Counts the refusals in a row, for each source by itself.
   const lastTries = createLastTries(withoutWaits);
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = given(overrides.progress, () => createStderrProgress());
   const pathBudget = config.pathBudget;
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
-  const syncSite = createSyncSite({ lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
+  const syncSite = lastTries.fromZero(
+    createSyncSite({ lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+  );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
   // Hoisted only to keep the call below on one line: Bun reports the inner lines of a multi-line

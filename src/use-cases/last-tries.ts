@@ -6,20 +6,32 @@ import type { WithoutWaits } from './ports/without-waits.ts';
 // pages, which one busy page would end.
 export type LastTries = <T>(work: () => Promise<T>, busy: (answer: T) => boolean | undefined, patient?: boolean) => Promise<T | undefined>;
 
-// How many busy answers in a row end these tries for the run. A copy can hold thousands of such items,
+// The tries of a run. `fromZero` gives the same sync, with its count started again each time it begins.
+export type RunLastTries = LastTries & { readonly fromZero: <I, R>(sync: (input: I) => Promise<R>) => (input: I) => Promise<R> };
+
+// How many busy answers in a row end these tries for the source. A copy can hold thousands of such items,
 // and each one asked for in vain holds the run and loads a service that is busy already.
 const BUSY_IN_A_ROW = 3;
 
-// One for the run, over every source, since all of them ask the same service.
-export const createLastTries = (withoutWaits: WithoutWaits): LastTries => {
+// One for the run, whose sources follow each other. Each source counts for itself: a few items that
+// Microsoft refuses every day would else keep the items of every later source from being asked for.
+export const createLastTries = (withoutWaits: WithoutWaits): RunLastTries => {
   let inARow = 0;
-  return async (work, busy, patient = false) => {
+  const lastTries: LastTries = async (work, busy, patient = false) => {
     if (inARow >= BUSY_IN_A_ROW) return undefined;
     const answer = await (patient ? work() : withoutWaits(work));
     const refused = busy(answer);
     if (refused !== undefined) inARow = refused ? inARow + 1 : 0;
     return answer;
   };
+  return Object.assign(lastTries, {
+    fromZero:
+      <I, R>(sync: (input: I) => Promise<R>) =>
+      async (input: I): Promise<R> => {
+        inARow = 0;
+        return sync(input);
+      },
+  });
 };
 
 // The tries of a source that was given none to share: each item is asked for.
