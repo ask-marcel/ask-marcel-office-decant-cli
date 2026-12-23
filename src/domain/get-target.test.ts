@@ -107,7 +107,7 @@ describe('reading the address Office gives a document', () => {
     expect(officeDocumentOf('AAMkAGI=')).toBeUndefined();
   });
 
-  it('an Office address that names no document or no file is not one decant can follow', () => {
+  it('an Office address that names no document or no file is not one ask-marcel-office-sync can follow', () => {
     expect(officeDocumentOf('https://contoso.sharepoint.com/sites/Pepco/_layouts/15/Doc.aspx?file=QBR.pptx')).toBeUndefined();
     expect(officeDocumentOf('https://contoso.sharepoint.com/sites/Pepco/_layouts/15/Doc.aspx?sourcedoc=%7BDDD1F173%7D')).toBeUndefined();
   });

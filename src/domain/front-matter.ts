@@ -74,7 +74,7 @@ export const withoutFrontMatter = (document: string): string => {
         .trim();
 };
 
-// A stamp with fields added before its closing fence, so a note written before decant kept them gets
+// A stamp with fields added before its closing fence, so a note written before ask-marcel-office-sync kept them gets
 // them with no new conversion. A note that does not open with a whole stamp, or whose stamp already
 // has the first field, is not one to change: none.
 export const withFields = (document: string, fields: ReadonlyArray<FrontMatterField>): string | undefined => {

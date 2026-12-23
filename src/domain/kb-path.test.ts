@@ -176,7 +176,7 @@ describe('telling names apart the way the disk does', () => {
   });
 });
 
-// Windows refuses a path longer than 259 characters. The budget counts the path as decant writes it,
+// Windows refuses a path longer than 259 characters. The budget counts the path as ask-marcel-office-sync writes it,
 // and room is left below each name for what comes later: `.md`, a picture under `.media/`, the
 // `_archive/<day>/` an old copy moves under, and a namesake's suffix.
 describe('keeping a path short enough for Windows', () => {
