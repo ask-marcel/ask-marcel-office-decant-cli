@@ -46,16 +46,17 @@ import type { SourceRun, SyncSite } from './sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
 import type { SyncMailbox } from './sync-mailbox.ts';
 import type { WriteGlobalReport } from './write-global-report.ts';
-
-import { NO_FIRST_COPY } from './first-copy.ts';
-import type { FirstCopy } from './first-copy.ts';
+import type { ChosenStore } from './chosen-store.ts';
+import { NO_FIRST_COPY, askedKey, lostParts, openFirstCopy, refusedParts, resolvedAsk, stopsTheRun } from './first-copy.ts';
+import type { FirstCopy, SettledRun } from './first-copy.ts';
 import { refusedStep } from './refused-step.ts';
-import { idsOf, keptParts, partOf, refreshHolder, runInTurn } from './run-items.ts';
+import { idsOf, keptParts, partOf, refreshHolder, runInTurn, show, stoppedAfter } from './run-items.ts';
 import type { Holder, Item, RunOutcome } from './run-items.ts';
-import { EVERY, askedOfShort, entriesOf, mergedShort, sourceKindOf } from './chosen-entries.ts';
+import { EVERY, NAMES_NOTHING, askedOfShort, entriesOf, isAtRest, mergedShort, ofThese, sourceKindOf } from './chosen-entries.ts';
 import type { Short } from './chosen-entries.ts';
-import { isResting, notebookOf, planOf, siteOf, withAsked, withSource } from '../domain/chosen-sources.ts';
-import type { Asked, ChosenSource, Part } from '../domain/chosen-sources.ts';
+import { isSiteListPart } from '../domain/site-list-part.ts';
+import { isResting, notebookOf, planOf, siteOf, withAsked, withSource, withoutAsked } from '../domain/chosen-sources.ts';
+import type { Asked, Chosen as ChosenFile, ChosenSource, Part } from '../domain/chosen-sources.ts';
 
 export type RunSyncDeps = {
   readonly reader: DriveReader;
@@ -115,6 +116,8 @@ export type RunSyncDeps = {
   readonly plans: Pick<PlanReader, 'listPlans' | 'plan'>;
   // The plan as an earlier run recorded it, so `update` can reach it without listing again.
   readonly savedPlan: (source: { readonly id: string; readonly name: string }) => Promise<Plan | undefined>;
+  // What was chosen and is not in the copy yet. Absent, a run keeps none of it.
+  readonly chosen?: ChosenStore;
   // One file naming what the whole run left behind, written once every source is done.
   readonly writeGlobalReport: WriteGlobalReport;
 };
@@ -420,9 +423,64 @@ const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: Fi
   if (!known.ok) return known;
   await tellPeopleByOrder(deps, input, known.value);
   tellPeopleNotTaken(deps, input, known.value);
+  const asked = await askAgain(deps, input, copy, new Set(known.value.map(sourceKey)));
+  if (!asked.ok) return asked;
   const inside = known.value.filter((source) => isTaken(input, source.kind));
-  const holding = await withTodoLists(deps, input, inside);
-  return runInTurn(deps, copy, updateItems(deps, input, copy, holding), false);
+  // To Do still owes its list, or gives none to this person: it was asked above, on the days it is asked.
+  const owed = copy.held().asked.some((one) => one.kind === 'todo');
+  const holding: Holding = owed ? { held: inside, refused: [] } : await withTodoLists(deps, input, inside);
+  return runInTurn(deps, copy, updateItems(deps, input, copy, holding), false, asked.value.ran);
+};
+
+type AskedAgain = { readonly ran: ReadonlyArray<SourceRun> };
+
+// The lists that were refused when they were chosen, read again. What they hold now joins the sources that
+// are missing, except what the copy already has.
+const askAgain = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, held: ReadonlySet<string>): Promise<Result<AskedAgain, RunFailure>> => {
+  const ran: SourceRun[] = [];
+  const today = deps.today();
+  const due = copy.held().asked.filter((asked) => inScope(input.scope ?? {}, asked.kind) && !isAtRest(asked, today));
+  for (const asked of due) {
+    const answered = await answer(deps, input, copy, asked, held);
+    if (!answered.ok) return stoppedAfter(ran, answered.error);
+    const { run, error } = answered.value;
+    if (error !== undefined && stopsTheRun(error)) return stoppedAfter(ran, error);
+    if (error !== undefined) show(deps, asked.name, error);
+    if (run !== undefined) ran.push(run);
+  }
+  return ok({ ran });
+};
+
+type Answered = SettledRun & { readonly sources?: Sources; readonly alone?: boolean };
+
+// One list read, and written down as the sources it holds.
+const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, asked: Asked, held: ReadonlySet<string>): Promise<Result<Answered, StepError>> => {
+  // A list that lacked a part is read from Microsoft again, and not from what was stored.
+  const refresh = input.refresh === true || asked.of?.some(isSiteListPart) === true;
+  const asking: RunSyncInput = { ...input, ...NAMES_NOTHING, ...asked.ask, refresh };
+  const [looking] = lookupsOf(asking);
+  const found = looking === undefined ? failed('readChosen', 'bad-choice', `nothing is asked for by ${asked.name}`) : await looking.lookup(deps, asking);
+  if (!found.ok) return refusedAsk(copy, asked, found.error);
+  const refused = (found.value.refused ?? []).map(({ part, step, error }) => ({ part, step, status: { status: undefined, ...error }.status, message: error.message }));
+  const of = refusedParts(asked, refused, deps.today());
+  const sources = ofThese(joined(NOTHING, found.value), asked.of);
+  const known = new Set([...held, ...copy.held().sources.map(sourceKey)]);
+  const fresh = entriesOf(sources, asking)
+    .filter((entry) => !known.has(sourceKey(entry)))
+    .map((entry) => ({ ...entry, since: asked.since, ...(asked.open === true ? { open: true as const } : {}) }));
+  const kept = await copy.change((now) => resolvedAsk(now, asked, fresh, of));
+  return kept.ok ? ok({ sources, run: lostParts(asked, of, refused) }) : kept;
+};
+
+const refusedAsk = async (copy: FirstCopy, asked: Asked, error: StepError): Promise<Result<Answered, StepError>> => {
+  if (stopsTheRun(error)) {
+    await copy.refuse(asked, error);
+    return ok({ error });
+  }
+  if (!isNoName(error)) return copy.refuse(asked, error);
+  const settled = await copy.refuse(asked, error);
+  const dropped = await copy.change((now) => withoutAsked(now, asked));
+  return dropped.ok ? settled : dropped;
 };
 
 const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SiteRef, StepError> | undefined> => {
@@ -993,28 +1051,71 @@ const joined = (left: Sources, right: Partial<Sources>): Sources => {
   };
 };
 
-// Every source the command line names, gathered before any of them runs, so a name nobody answers
-// to stops the run before it writes anything. Undefined when it names none.
-const gathered = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Sources, StepError> | undefined> => {
-  const lookings = lookupsOf(input);
-  let sources: Sources = { ...NOTHING, standing: namedStanding(input) };
-  if (lookings.length + sources.standing.length === 0) return undefined;
-  for (const { lookup } of lookings) {
-    const found = await lookup(deps, input);
-    if (!found.ok) return found;
-    sources = joined(sources, found.value);
+// A name nobody answers to: a typing error, which is said and not kept. A 403 is an answer about a source
+// that is there.
+const isNoName = (error: StepError): boolean => error.cause === 'bad-choice' || (error.cause === 'permanent' && error.status !== 403 && NAMED_LOOKUPS.has(error.step));
+
+const NAMED_LOOKUPS = new Set(['siteById', 'siteByUrl']);
+
+type Gathered = { readonly sources: Sources; readonly ran: ReadonlyArray<SourceRun>; readonly errors: ReadonlyArray<StepError> };
+
+const NONE_HELD: ReadonlySet<string> = new Set();
+
+// Every list the command line needs, read before any source runs. One that is refused costs its own
+// sources; a name nobody answers to stops the run before it copies anything.
+const gathered = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, lookings: ReadonlyArray<Looking>): Promise<Result<Gathered, StepError>> => {
+  let sources = NOTHING;
+  const ran: SourceRun[] = [];
+  const errors: StepError[] = [];
+  for (const { asked } of lookings) {
+    const answered = await answer(deps, input, copy, asked, NONE_HELD);
+    if (!answered.ok) return answered;
+    const { error, run, sources: found } = answered.value;
+    if (error !== undefined && (stopsTheRun(error) || isNoName(error))) return err(error);
+    if (error !== undefined) errors.push(error);
+    if (run !== undefined) ran.push(run);
+    sources = joined(sources, found ?? NOTHING);
   }
-  return ok(sources);
+  return ok({ sources, ran, errors });
 };
+
+// The lists that were refused, each said on the screen before the sources that can be copied.
+const showRefused = (deps: RunSyncDeps, lookings: ReadonlyArray<Looking>, ran: ReadonlyArray<SourceRun>): void => {
+  const keys = new Set(lookings.map(({ asked }) => askedKey(asked)));
+  for (const run of ran.filter((one) => keys.has(one.id))) run.notes.failed.forEach((note) => deps.prompt.show(`${run.source}: ${note.reason}`));
+};
+
+// A site named by itself, with no library named, is asked which libraries to take.
+const asksLibraries = (input: RunSyncInput, looked: ReadonlyArray<Looking>, standing: ReadonlyArray<unknown>): boolean =>
+  looked.length === 1 && standing.length === 0 && (input.siteId !== undefined || input.siteUrl !== undefined) && input.driveIds.length === 0;
 
 // Only a site named by itself is asked which libraries to take. A team named on the command line is
 // a team meant for a script, and a kind taken whole is taken whole, so neither asks.
+// All that is named is written down first, so a run that stops anywhere is finished by the next update.
 const namedRun = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome | undefined> => {
-  const sources = await gathered(deps, input);
-  if (sources === undefined || !sources.ok) return sources;
-  const alone = countOf(sources.value) === 1;
-  const asks = alone && (input.siteId !== undefined || input.siteUrl !== undefined);
-  return runMany(deps, input, copy, sources.value, { asks, alone });
+  const looked = lookupsOf(input);
+  const standing = namedStanding(input);
+  if (looked.length === 0 && standing.length === 0) return undefined;
+  const asks = asksLibraries(input, looked, standing);
+  const lookings = asks ? looked.map((one) => ({ ...one, asked: { ...one.asked, open: true as const } })) : looked;
+  const before = copy.held();
+  const alone = { ...NOTHING, standing };
+  const kept = await copy.change((now) => entriesOf(alone, input).reduce(withSource, lookings.map(({ asked }) => asked).reduce(withAsked, now)));
+  if (!kept.ok) return kept;
+  const found = await gathered(deps, input, copy, lookings);
+  if (!found.ok) return isNoName(found.error) ? undone(copy, before, found.error) : found;
+  const { ran, errors } = found.value;
+  const sources = joined(found.value.sources, { standing });
+  const one = countOf(sources) + errors.length === 1;
+  const [only] = errors;
+  if (one && only !== undefined) return err(only);
+  showRefused(deps, lookings, ran);
+  return runMany(deps, input, copy, sources, { asks, alone: one, before: ran });
+};
+
+const undone = async (copy: FirstCopy, before: ChosenFile, error: StepError): Promise<RunOutcome> => {
+  const kept = await copy.change(() => before);
+  return kept.ok ? err(error) : kept;
 };
 
 // What a run that quit at the picker answers with: it did nothing, so it says nothing.
@@ -1075,14 +1176,56 @@ const askSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<
   }
 };
 
+// The list of the sites costs tens of seconds, and several kinds are found through it: one run reads it from
+// Microsoft one time, and what it lacked is told each time.
+const listingOnce = (reader: DriveReader): DriveReader => {
+  let asked: Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> | undefined;
+  const ask = async (): Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> => {
+    const short: RefusedOne[] = [];
+    const listed = await reader.listSites((part, error) => short.push({ part, step: 'listSites', error }));
+    return { listed, short };
+  };
+  const listSites: DriveReader['listSites'] = async (refused) => {
+    asked ??= ask();
+    const { listed, short } = await asked;
+    for (const { part, error } of short) refused?.(part, error);
+    return listed;
+  };
+  return { ...reader, listSites };
+};
+
+const openCopy = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<FirstCopy, StepError>> =>
+  deps.chosen === undefined ? ok(NO_FIRST_COPY) : openFirstCopy(deps.chosen, deps.today(), input.dryRun);
+
+type Settings = { readonly since: string | undefined; readonly copy: FirstCopy };
+
+const settingsOf = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<Settings, StepError>> => {
+  const known = await knownSince(deps, input);
+  if (!known.ok) return known;
+  if (input.every?.includes('todo') === true) await keepAllTodoLists(deps, input);
+  const copy = await openCopy(deps, input);
+  return copy.ok ? ok({ since: known.value, copy: copy.value }) : copy;
+};
+
+// What was chosen and is still not there, said at the end of each run until it is, and counted as failed,
+// so the exit code says it too. A dry run read nothing, so it says nothing of it.
+const withMissing = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, outcome: RunOutcome): RunOutcome => {
+  if (input.dryRun || (outcome.ok && outcome.value === QUIT)) return outcome;
+  const missing = copy.missing();
+  if (missing.length > 0) deps.prompt.show(deps.view.notComplete(missing));
+  return outcome.ok ? ok(copy.named(outcome.value)) : err({ ...outcome.error, ran: copy.named(outcome.error.ran ?? []) });
+};
+
 // Every way of choosing sources funnels through here, so the report is written once at the end of a
 // run however the run was asked for, rather than once per branch.
 export const createRunSync =
-  (deps: RunSyncDeps): RunSync =>
+  (given: RunSyncDeps): RunSync =>
   async (input) => {
-    const known = await knownSince(deps, input);
-    if (known.ok && input.every?.includes('todo') === true) await keepAllTodoLists(deps, input);
-    const summaries: Result<ReadonlyArray<SourceRun>, RunFailure> = known.ok ? await chooseAndSync(deps, { ...input, since: known.value }, NO_FIRST_COPY) : known;
+    const deps = { ...given, reader: listingOnce(given.reader) };
+    const settings = await settingsOf(deps, input);
+    const summaries: RunOutcome = settings.ok
+      ? withMissing(deps, input, settings.value.copy, await chooseAndSync(deps, { ...input, since: settings.value.since }, settings.value.copy))
+      : settings;
     // A stopped run still reports: the sources it got through wrote their documents, and the file
     // says where it stopped so a short report is not read as a complete one.
     const ran = summaries.ok ? summaries.value : (summaries.error.ran ?? []);
