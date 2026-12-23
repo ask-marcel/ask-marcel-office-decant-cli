@@ -1505,6 +1505,16 @@ notebook. The id of the page stays the same when the page gets a new title or mo
 section. The first run of a notebook after an upgrade adds the ids to the notes on disk with no
 read of the pages.
 
+The pictures of a page in **your own** notebooks are in the note, inside its text. When Microsoft 365
+does not give one, the note keeps its address and says under the title "Not all pictures of this page
+are in this note", with the number of pictures and why. A page with a picture that was refused is named as
+failed, and the next runs ask for it again: three tries, then one time a day until it arrives. If the reason
+is not known, only a change of the page starts new tries. A picture larger than 2 MB, or of a kind that is
+not kept, is no failure.
+
+The pictures of a page in a notebook of a **site** are never fetched. The note has a link in place of each
+picture, and you see the picture in OneNote.
+
 The notebooks offered are your own and those of every site the picker knows, one call per site
 made side by side; a site that refuses OneNote reads (a tenant past OneNote's item limit answers
 every read with a refusal) costs its own notebooks and not the listing. Two notebooks can carry one
