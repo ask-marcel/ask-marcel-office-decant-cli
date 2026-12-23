@@ -48,6 +48,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
   message could stand in two notes or in none. The run names the chats as failed, with the zone and what to do, and goes
   on with the other sources. This works when the chats keep the name of their zone, and chats of 0.3.0 or older do not.
   So run this version one time on a computer that knows the zone, before you use the folder on another computer.
+- **Each list of Microsoft 365 is read to its last page.** Before, only the first page of some lists was read, and
+  the rest was missing without a word: the mail folders after the first 200 of the mailbox or of one folder, with all
+  of their mail, the groups after the first 100, and attachments, posts of a group thread, columns of a list, plans
+  and notebooks when Microsoft 365 gives them on more than one page. The first run of this version reads them. A page
+  that is refused now fails the read, which is named and done again.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the

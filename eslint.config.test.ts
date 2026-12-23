@@ -109,6 +109,28 @@ describe('asserting emptiness with a matcher that can fail', () => {
   });
 });
 
+describe('reading each list of Graph to its last page', () => {
+  const asking = (request: string): string => `export const read = (call: Asked, id: string): unknown => ${request};\n`;
+  const refusedIn = async (request: string, file = 'src/infra/fixture.ts'): Promise<boolean> => (await rulesBrokenBy(asking(request), file)).includes('no-restricted-syntax');
+
+  it('a list asked for with a bare call is refused, its name written out, held in a request or built from parts', async () => {
+    expect(await refusedIn("call('list-my-memberships', {})")).toBe(true);
+    expect(await refusedIn("call('list-mail-folder-messages', { id })")).toBe(true);
+    expect(await refusedIn("call('list-mail-attachments', { id, top: '10' })")).toBe(true);
+    expect(await refusedIn("({ name: 'list-team-members', params: { id } })")).toBe(true);
+    expect(await refusedIn('call(`list-${id}onenote-notebook-sections`, {})')).toBe(true);
+  });
+
+  it('a list read whole is let through, and so are a read of one entry, a read of no list and a test', async () => {
+    expect(await refusedIn("everyEntry(call, { name: 'list-my-memberships', params: {} }, String)")).toBe(false);
+    expect(await refusedIn("everyPage(call, id === '' ? { name: 'list-calendar-events-delta', params: {} } : { name: 'next-page', params: { id } }, String)")).toBe(false);
+    expect(await refusedIn('everyEntry(call, { name: `list-${id}onenote-notebook-sections`, params: {} }, String)')).toBe(false);
+    expect(await refusedIn("call('list-mail-folder-messages', { id, top: '1' })")).toBe(false);
+    expect(await refusedIn("call('get-user', { id })")).toBe(false);
+    expect(await refusedIn("call('list-my-memberships', {})", 'src/infra/fixture.test.ts')).toBe(false);
+  });
+});
+
 describe('leaving no way to silence a gate', () => {
   it('a comment disabling a rule does nothing, so the violation it hid is still reported', async () => {
     expect(await rulesBrokenBy(`// eslint-disable-next-line complexity\n${branchy(10)}`, 'src/domain/fixture.ts')).toContain('complexity');
