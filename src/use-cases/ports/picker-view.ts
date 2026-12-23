@@ -12,6 +12,10 @@ export type PickerView = {
   readonly summary: (name: string, summary: RunSummary, dryRun: boolean) => string;
   // How long one source took, for a caller to read by its start. No name for a source that failed.
   readonly sourceSeconds: (seconds: number, kind: SourceKind, name: string | undefined) => string;
+  // Said until everything that was chosen is in the copy, with the names of what is missing.
+  readonly notComplete: (names: ReadonlyArray<string>) => string;
+  // Said under the picker when Microsoft refused one of its lists.
+  readonly listsRefused: (kinds: ReadonlyArray<SourceKind>) => string;
   readonly sourceFailed: (name: string, step: string, message: string) => string;
   // Said one time by an update that leaves out the people directory the knowledge base holds.
   readonly peopleByOrder: () => string;
