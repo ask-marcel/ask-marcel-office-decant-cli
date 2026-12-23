@@ -12,7 +12,7 @@ import { isGivenUp, parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
-import { parseCuts } from './zone-cuts.ts';
+import { parseCuts, unknownZones } from './zone-cuts.ts';
 import type { ZoneCut } from './zone-cuts.ts';
 import { dayBefore } from './zoned-day.ts';
 
@@ -68,6 +68,11 @@ export type ChatsState = {
 } & PruneMark;
 
 export type ChatsStateError = { readonly kind: 'malformed'; readonly message: string };
+
+// The zones that the days of the chats were counted in and that this system does not know. Counted as UTC
+// instead, a message would land under another day, in two notes or in none.
+export const unknownChatZones = (state: ChatsState): ReadonlyArray<string> =>
+  unknownZones([...(state.zone === undefined ? [] : [state.zone]), ...Object.values(state.chats).flatMap((chat) => (chat.cuts ?? []).map((cut) => cut.zone))]);
 
 export const emptyChatsState = (): ChatsState => ({ version: CHATS_STATE_VERSION, source: CHATS_SOURCE, lastRun: '', follow: [], chats: {} });
 

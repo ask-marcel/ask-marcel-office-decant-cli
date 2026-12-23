@@ -1,11 +1,14 @@
 import { isSameZone } from './zone-names.ts';
-import { dayAfter, dayIn } from './zoned-day.ts';
+import { dayAfter, dayIn, isKnownZone } from './zoned-day.ts';
 
 // A knowledge base that changes its zone keeps the notes it has: each stands under the day of the zone it
 // was written in. A cut is a change of the zone, with the first day that is counted in the new one.
 export type ZoneCut = { readonly zone: string; readonly from: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+// Each zone of these that this system does not know under any name, one time.
+export const unknownZones = (zones: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(zones)].filter((zone) => !isKnownZone(zone));
 
 export const parseCuts = (raw: unknown): ReadonlyArray<ZoneCut> =>
   Array.isArray(raw)

@@ -17,6 +17,7 @@ import {
   following,
   parseChatsState,
   serializeChatsState,
+  unknownChatZones,
   withChat,
   withDay,
   withoutDay,
@@ -286,10 +287,21 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
 const withinReach = (state: ChatsState, since: string | undefined): ChatsState =>
   Object.values(state.chats).some((record) => widens(record.since, since)) ? withoutPruneMark(state) : state;
 
+// The chats stop before anything is read or written, and their state stays as it is: a run on a system that
+// knows the zone goes on from there, and no message is lost.
+const unknownZone = (zones: ReadonlyArray<string>): Result<never, StepError> =>
+  failed(
+    'chatsZone',
+    'unknown-zone',
+    `this computer does not know the time zone the chats were filed in (${zones.join(', ')}), so no chat was read or changed. Run ask-marcel-office-sync on a computer that knows it, or install a newer version`
+  );
+
 export const createSyncChats =
   (deps: SyncChatsDeps): SyncChats =>
   async (input) => {
     const loaded = await loadState(deps);
+    const unknown = unknownChatZones(loaded);
+    if (unknown.length > 0) return unknownZone(unknown);
     const chats = await deps.reader.listChats();
     if (!chats.ok) return failed('listChats', chats.error.kind, chats.error.message);
     const asked = askedOf(input, chats.value);
