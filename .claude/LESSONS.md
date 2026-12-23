@@ -528,3 +528,6 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   delta). Without it, the item is asked for on every run, or named each day, for good.
 - [gotcha] A name in the ledger is for the report. To find the item again, keep its id: a renamed channel lost its
   posts, which were found by the start of their name.
+- [mistake] A refused read that is only logged, beside a cursor that is saved, loses the item without a
+  word: `resolveThread` did so with the headers of a new conversation. When a read fails, either the
+  cursor stays, or the state keeps what to ask for again, and the run names it as failed.
