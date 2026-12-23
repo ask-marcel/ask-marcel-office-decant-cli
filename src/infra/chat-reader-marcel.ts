@@ -61,6 +61,8 @@ const readMessage = (entry: unknown, ownId: string | undefined): ReadonlyArray<R
   return message === undefined ? [] : [{ message, html: chatMessageHtml(entry) }];
 };
 
+const HISTORY = 'list-teams-chat-history';
+
 // `convertBytes` converts the HTML of the messages to markdown in a child process with a time limit.
 // Absent, as in a test of the calls alone, each message keeps the plain words read off its HTML.
 export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): ChatReader => {
@@ -93,6 +95,13 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     return signedIn;
   };
 
+  // The first page of a chat asked for with no retry, when nothing follows it: it is the whole read, or it
+  // was refused. Nothing when Teams answers and has more.
+  const onlyPage = async (start: Record<string, string>): Promise<Result<unknown, ChatReaderError> | undefined> => {
+    const page = await substrate(HISTORY, { ...start, maxPages: '1' }, true);
+    return page.ok && isRecord(page.value) && page.value['hasMore'] === true ? undefined : page;
+  };
+
   return {
     // Who is signed in is asked of Graph first: it is what takes them off the members a chat is named
     // by, and a sign-in that lapsed for every source shows here as what it is.
@@ -115,15 +124,19 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     // The library walks twenty pages a call and says when there is more: the walk goes on from the
     // state it hands back, until it says there is none.
     // A read that does not know who is signed in still reads: its messages only do not say whose they are.
+    // Asked `once`, one page is asked for with no retry. When Teams answers it and has more, the whole
+    // read follows with its retries: a long chat takes many pages, and one refused page would end it.
     messages: async (chatId, since, once) => {
       const own = await me();
       const ownId = own.ok ? readString(own.value, 'id') : undefined;
       const read: ReadMessage[] = [];
       const seen = new Set<string>();
       const always = { chatId, skipSystem: 'true', maxContentChars: WHOLE_MESSAGE };
-      let params: Record<string, string> | undefined = since === undefined ? always : { ...always, since: `${since}T00:00:00Z` };
+      const start: Record<string, string> = since === undefined ? always : { ...always, since: `${since}T00:00:00Z` };
+      const only = once === true ? await onlyPage(start) : undefined;
+      let params: Record<string, string> | undefined = start;
       while (params !== undefined) {
-        const page = await substrate('list-teams-chat-history', params, once);
+        const page: Result<unknown, ChatReaderError> = only ?? (await substrate(HISTORY, params));
         if (!page.ok) return page;
         read.push(...listAt(page.value, 'messages').flatMap((entry) => readMessage(entry, ownId)));
         const next = onwardFrom(page.value, 'hasMore', 'nextSyncState', seen);

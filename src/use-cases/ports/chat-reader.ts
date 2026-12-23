@@ -15,7 +15,8 @@ export type ChatReader = {
   readonly listChats: () => Promise<Result<ReadonlyArray<Chat>, ChatReaderError>>;
   // With a day, the source is asked only for the messages written on or after it, counted in UTC.
   // Followed to its end before anything is handed back.
-  // `once` asks with one call and no wait, for a chat the source refused in the runs before.
+  // `once` starts with one call and no wait, for a chat the source refused in the runs before. The rest
+  // is asked for only when the source answers that call.
   readonly messages: (chatId: string, since?: string, once?: boolean) => Promise<Result<ReadonlyArray<ChatMessage>, ChatReaderError>>;
   // The pictures pasted in one message, in the order its markers are numbered.
   readonly pictures: (chatId: string, messageId: string) => Promise<Result<ReadonlyArray<EmbeddedImage>, ChatReaderError>>;
