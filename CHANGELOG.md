@@ -197,6 +197,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   and notebooks when Microsoft 365 gives them on more than one page. The first run of this version reads them. A page
   that is refused now fails the read, which is named and done again. When only the replies of one post, or the steps
   of one task, are refused, that post or task alone fails, and the others are filed.
+- **A Teams post is never filed without its replies.** Before, when Microsoft 365 refused the replies of a post in one
+  run, the post was filed without them, and nobody was told. Now the post is named as failed and asked for again, and a
+  post that is in the copy keeps its note until then. A post with more than 500 replies says in its note and in the
+  report that only the 500 newest ones are there.
+- **A linked SharePoint file that does not come is named.** Before, when Microsoft 365 refused a link in a mail or in a
+  post of a group, the file was missing without a word. Now it is named as failed and asked for again. A link that
+  never opens (no access, deleted, another organization) is named one time, with the reason, and so are the links
+  of a message after the first 25.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A calendar event whose note cannot be written is named by its subject** in `_sync-report.md` and `problems.jsonl`.
   Before, both gave its long Microsoft id. An event with no subject is named as its note is: `event` and the id.
