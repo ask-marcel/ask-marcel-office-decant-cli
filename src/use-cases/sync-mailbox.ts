@@ -376,7 +376,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   deps.progress.done();
   if (!swept.ok) return stepFailure('sweepFolder', swept.error);
   // A folder renamed at the source changes the line under every message in it, and no delta says so:
-  // renaming a folder changes none of its messages. A note an older decant wrote is not in the form
+  // renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form
   // this one writes, and no message says so either.
   const renamed = threadsInFolders(swept.value.state, renamedFolders(folderNames(state), folderNames(swept.value.state)));
   const older = threadsOfOlderForm(swept.value.state);

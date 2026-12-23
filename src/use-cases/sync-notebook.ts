@@ -48,7 +48,7 @@ export type SyncNotebookDeps = {
   readonly logger: Logger;
   readonly progress: Progress;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: Windows' limit less what stands in front of the
+  // How long a path may be as ask-marcel-office-sync writes it: Windows' limit less what stands in front of the
   // knowledge base on disk. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // Where the files this sync lets go that would not move under the archive are written down, so a
@@ -230,7 +230,7 @@ const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing =
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
-// The notes written before decant kept the ids of their page get them one time, from the record of
+// The notes written before ask-marcel-office-sync kept the ids of their page get them one time, from the record of
 // each page, with no read of the page: a note written in this run has them already and stays as it
 // is. A note that will not take its ids is named as failed, and the next run tries again.
 const stampNotes = async (deps: SyncNotebookDeps, input: SyncNotebookInput, done: Progressing): Promise<Progressing> => {

@@ -40,7 +40,7 @@ export type SyncTodoDeps = {
   readonly logger: Logger;
   readonly progress: Progress;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it: Windows' limit less what stands in front of the
+  // How long a path may be as ask-marcel-office-sync writes it: Windows' limit less what stands in front of the
   // knowledge base on disk. Absent, names are not cut for length.
   readonly pathBudget?: number;
   // Where the files this sync lets go that would not move under the archive are written down, so a

@@ -202,7 +202,7 @@ describe('the rows a team gives for the change file', () => {
     expect(postsIn(files.written.get(STATE_PATH))['a']?.messages).toBeUndefined();
   });
 
-  it('a post deleted in Teams before decant wrote it gives no row', async () => {
+  it('a post deleted in Teams before ask-marcel-office-sync wrote it gives no row', async () => {
     const { changes, result } = await changesOf({ posts: [post('2026-09-07T09:00:00Z', undefined, { deleted: true })] });
     expect(result.ok).toBe(true);
     expect(changes).toStrictEqual([]);
@@ -247,7 +247,7 @@ describe('the rows a team gives for the change file', () => {
     });
   });
 
-  it('a post deleted in Teams that decant wrote before the marks names the post alone', async () => {
+  it('a post deleted in Teams that ask-marcel-office-sync wrote before the marks names the post alone', async () => {
     const { changes } = await changesOf({
       state: filed({ file: FILE, lastModified: '2026-09-02T09:00:00Z', title: 'Post a' }),
       posts: [post('2026-09-07T09:00:00Z', undefined, { deleted: true })],
