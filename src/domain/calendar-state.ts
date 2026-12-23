@@ -143,6 +143,9 @@ const MARKDOWN = '.md';
 
 const nameOf = (event: CalendarEvent): string => (event.subject.length > 0 ? event.subject : `event ${event.id}`);
 
+// The day an event starts: an all-day event stands for a day, any other begins at a moment.
+export const eventDay = (event: CalendarEvent, zone: string): string => (event.allDay ? markedDayIn(event.start, zone) : dayIn(event.start, zone));
+
 // Where an event goes: under the day it starts, counted where the calendar lives, named by its
 // subject. Two events can share a subject and a day (a standup and its exception, two calls named
 // alike); the second takes a suffix from its own id, the way a document sharing a name in one
@@ -150,8 +153,7 @@ const nameOf = (event: CalendarEvent): string => (event.subject.length > 0 ? eve
 // `own` is the file the event already has.
 export const eventFileFor = (root: string, event: CalendarEvent, zone: string, taken: ReadonlySet<string>, own?: string, budget?: number): string => {
   const name = `${safeSegment(nameOf(event))}${MARKDOWN}`;
-  const day = event.allDay ? markedDayIn(event.start, zone) : dayIn(event.start, zone);
-  return freePath(`${root}/${day}`, name, event.id, taken, own, budget);
+  return freePath(`${root}/${eventDay(event, zone)}`, name, event.id, taken, own, budget);
 };
 
 // What an event's note links to, as the state holds its series now: a series master the notes of its
