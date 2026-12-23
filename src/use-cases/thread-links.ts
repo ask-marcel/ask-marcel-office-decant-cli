@@ -4,6 +4,7 @@ import { unwrapSafelinks } from '../domain/safelink.ts';
 import { renderLinkCard } from '../domain/link-card.ts';
 import { namesHeldIn, underName } from '../domain/mail-state.ts';
 import type { LinkedRecord } from '../domain/mail-state.ts';
+import type { LinkAddress } from '../domain/refused-link.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ArchiveCut, ReportEntry } from '../domain/report.ts';
 import { GONE_REASON, NO_ACCESS_REASON, cutArchiveEntry, skipReason } from '../domain/report.ts';
@@ -62,6 +63,8 @@ type Pulled = {
   readonly modifiedBy?: string;
   readonly skipped?: ReportEntry;
   readonly failed?: ReportEntry;
+  // The source refused the document for itself: no access, or nothing there.
+  readonly refused?: true;
   // The files a zip the library read in part kept back, which only the report names: the zip was read.
   readonly leftOut?: ReportEntry;
   // The version of the document whose files this write holds, pulled now or kept from the write before.
@@ -106,6 +109,8 @@ export type LinkedTally = {
   readonly unread: ReadonlyArray<string>;
   // The version of each document whose files the thread holds after this write, by the item.
   readonly versions: Readonly<Record<string, string>>;
+  // The files the source refused for themselves, which are asked for again on later days.
+  readonly refused: ReadonlyArray<LinkAddress>;
 };
 
 // What the thread held when it was last written: the name each linked document was written under,
@@ -188,6 +193,7 @@ type Following = {
   readonly failed: ReportEntry[];
   readonly referenced: MessageLink[];
   readonly unread: string[];
+  readonly refused: LinkAddress[];
 };
 
 // The name a document is written under, cut as the converter cuts it to fit a deep disk: the card takes
@@ -207,6 +213,13 @@ const keepVersion = (following: Following, key: string, version: string | undefi
   if (version !== undefined && version !== '') following.versions[key] = version;
 };
 
+// A document that failed now keeps the card it had. One that the source refused for itself keeps it when
+// the thread has its text: that text is all there is left of it.
+const keepsCard = (following: Following, key: string, pulled: Pulled): boolean => {
+  if (following.recorded[key] === undefined) return false;
+  return pulled.failed !== undefined || (pulled.refused === true && following.before[key] !== undefined);
+};
+
 // One document a message pointed at. A document the thread pulled before that cannot be pulled now
 // keeps the card it had, which holds its text, and what it had beside the card is named as unread.
 const followLink = async (deps: LinkDeps, following: Following, message: LinkingMessage, link: LinkedFile): Promise<void> => {
@@ -219,7 +232,8 @@ const followLink = async (deps: LinkDeps, following: Following, message: Linking
   if (pulled.skipped !== undefined) following.skipped.push({ ...pulled.skipped, ...linkedBy });
   if (pulled.leftOut !== undefined) following.skipped.push(pulled.leftOut);
   if (pulled.failed !== undefined) following.failed.push({ ...pulled.failed, ...linkedBy });
-  const kept = pulled.failed !== undefined && following.recorded[key] !== undefined;
+  if (pulled.refused === true) following.refused.push({ driveId: link.driveId, itemId: link.itemId });
+  const kept = keepsCard(following, key, pulled);
   if (kept) addAll(following.unread, [`${following.here}/${LINKED_FOLDER}/${asName}`]);
   keepVersion(following, key, kept ? following.before[key] : pulled.version);
   // Recorded whether or not it came: a card for a document nobody could pull is the only place the
@@ -246,12 +260,16 @@ const keepAllLinked = (following: Following): void => {
   keepRecorded(following);
 };
 
-// Why no later run opens a link that the source refused, or undefined when one can.
-const neverOpens = (error: DriveReaderError): string | undefined => {
+// Why the source refused a file, when it did so for the file itself: the person has no access to it, or
+// it is not there. Such a file is left in place, and asked for on two later days (`refused-links.ts`).
+export const refusedForGood = (error: DriveReaderError): string | undefined => {
   if (refusedAccess(error)) return NO_ACCESS_REASON;
-  if (error.kind !== 'permanent') return undefined;
-  return error.status === 404 || error.status === 410 ? GONE_REASON : `the source does not open this link: ${error.message}`;
+  return error.kind === 'permanent' && (error.status === 404 || error.status === 410) ? GONE_REASON : undefined;
 };
+
+// Why a link that the source did not open is left in place, or undefined when the next run asks again.
+const neverOpens = (error: DriveReaderError): string | undefined =>
+  refusedForGood(error) ?? (error.kind === 'permanent' ? `the source does not open this link: ${error.message}` : undefined);
 
 // A link that the source did not open is named with the message that holds it: left in place when no run
 // can open it, else failed, so the thread is written again on the next run. What it led to is not known,
@@ -260,9 +278,11 @@ const nameUnopened = (deps: LinkDeps, following: Following, messageId: string, l
   const entry = { path: link.name, messageId, ...(link.url === undefined ? {} : { url: link.url }) };
   const never = 'reason' in link ? link.reason : neverOpens(link.error);
   if (never !== undefined) following.skipped.push({ ...entry, reason: never });
-  if ('reason' in link || never !== undefined) return;
-  deps.logger.warn('linked.unopened', { messageId, cause: link.error.kind });
-  following.failed.push({ ...entry, reason: `${link.error.kind}: ${link.error.message}` });
+  if ('reason' in link) return;
+  if (never === undefined) {
+    deps.logger.warn('linked.unopened', { messageId, cause: link.error.kind });
+    following.failed.push({ ...entry, reason: `${link.error.kind}: ${link.error.message}` });
+  } else if (link.url !== undefined && refusedForGood(link.error) !== undefined) following.refused.push({ url: link.url });
   keepAllLinked(following);
 };
 
@@ -341,13 +361,14 @@ export const linkedFiles = async (deps: LinkDeps, place: LinksPlace, parts: Read
     failed: [],
     referenced: [],
     unread: [],
+    refused: [],
   };
   for (const part of parts) await followMessage(deps, following, part);
   // A thread written before the names were kept cannot tell what a failure was: none of its linked
   // documents is taken for gone until a write that reads everything.
   if (before.links === undefined && following.failed.length > 0) addAll(following.unread, [`${here}/${LINKED_FOLDER}`]);
-  const { paths, linked, referenced, skipped, failed, names, unread, versions } = following;
-  return { paths, linked, referenced, skipped, failed, names, unread, versions };
+  const { paths, linked, referenced, skipped, failed, names, unread, versions, refused } = following;
+  return { paths, linked, referenced, skipped, failed, names, unread, versions, refused };
 };
 
 // A document a message of the thread also carried, when its bytes are that file's: the name says when
@@ -366,15 +387,16 @@ const carriedNote = (file: AttachedCopy): string => {
   return `It is the same file as one a message of this thread carried, so it is not kept twice: [${file.name}](${card}).`;
 };
 
-// The person has no access to the file at the source: Graph answers 403 (`accessDenied`). Another run
-// gets the same answer, so it is not a failure to try again.
+// The person has no access to the file at the source: Graph answers 403 (`accessDenied`). The next run
+// gets the same answer most of the time, so it is not a failure.
 export const refusedAccess = (error: DriveReaderError): boolean => error.kind === 'permanent' && error.status === 403;
 
 // A document whose metadata the drive did not give: left in place when the person has no access to
-// it, and failed, to be tried again, for every other cause.
+// it or it is not there, and failed, to be tried again, for every other cause.
 const unreadItem = (deps: LinkDeps, link: LinkedFile, error: DriveReaderError): Pulled => {
-  if (refusedAccess(error)) return { skipped: { path: link.name, reason: NO_ACCESS_REASON } };
-  deps.logger.warn('linked.failed', { itemId: link.itemId, name: link.name, cause: error.kind });
+  const refused = refusedForGood(error);
+  if (!refusedAccess(error)) deps.logger.warn('linked.failed', { itemId: link.itemId, name: link.name, cause: error.kind });
+  if (refused !== undefined) return { skipped: { path: link.name, reason: refused }, refused: true };
   return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
 };
 

@@ -7,7 +7,7 @@ import type { DayRecord } from '../domain/chat-state.ts';
 import { extensionOf } from '../domain/conversion-plan.ts';
 import { safeSegment } from '../domain/kb-path.ts';
 import { underName } from '../domain/mail-state.ts';
-import { NO_ACCESS_REASON } from '../domain/report.ts';
+import type { LinkAddress } from '../domain/refused-link.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import { sameWrite, withLineFeeds } from '../domain/steady-write.ts';
@@ -21,7 +21,7 @@ import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
-import { linkedFiles, refusedAccess, writeLinkCards } from './thread-links.ts';
+import { linkedFiles, refusedForGood, writeLinkCards } from './thread-links.ts';
 import type { LinkedTally } from './thread-links.ts';
 
 // What filing one day of a chat asks of the outside: the pictures and the file links of a message,
@@ -57,12 +57,14 @@ export type DayPlace = {
 // What filing a day came to. No record means the note itself did not land, and the day is as it was.
 // `archived` is where the note before went under the archive.
 // `unchanged` says that the note on disk said it all already.
+// `refusedLinks` is the files the source refused for themselves.
 export type DayDone = {
   readonly record?: DayRecord;
   readonly failed: ReadonlyArray<ReportEntry>;
   readonly skipped: ReadonlyArray<ReportEntry>;
   readonly archived?: string;
   readonly unchanged?: boolean;
+  readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 const SOURCE_NAME = 'Chats';
@@ -70,11 +72,14 @@ const LINKED_FOLDER = '_linked';
 const INLINE_FOLDER = '_inline';
 
 // A file a message shared, once the source was asked where it sits: the drive item it is, or why not.
-// `refused` marks a file the person has no access to: it is left in place, not tried again.
+// `refused` marks a file the person has no access to, or that is not there: it is left in place, and
+// asked for again on two later days.
 type Resolved = { readonly messageId: string; readonly file: ChatFile; readonly link?: LinkedFile; readonly reason?: string; readonly refused?: true };
 
-const unresolved = (messageId: string, file: ChatFile, error: ChatReaderError): Resolved =>
-  refusedAccess(error) ? { messageId, file, reason: NO_ACCESS_REASON, refused: true } : { messageId, file, reason: `${error.kind}: ${error.message}` };
+const unresolved = (messageId: string, file: ChatFile, error: ChatReaderError): Resolved => {
+  const refused = refusedForGood(error);
+  return refused === undefined ? { messageId, file, reason: `${error.kind}: ${error.message}` } : { messageId, file, reason: refused, refused: true };
+};
 
 const resolveFiles = async (deps: ChatDayDeps, messages: ReadonlyArray<ChatMessage>): Promise<ReadonlyArray<Resolved>> => {
   const resolved: Resolved[] = [];
@@ -243,7 +248,11 @@ const inDay = (place: DayPlace, day: string, entries: ReadonlyArray<ReportEntry>
 
 // A file the source did not place, named with the message that shared it and its link, so that a
 // program can ask its owner for it.
-const sharedBy = (one: Resolved): Pick<ReportEntry, 'path' | 'messageId' | 'url'> => ({ path: one.file.name, messageId: one.messageId, url: one.file.url });
+const sharedBy = (one: Resolved): { readonly path: string; readonly messageId: string; readonly url: string } => ({
+  path: one.file.name,
+  messageId: one.messageId,
+  url: one.file.url,
+});
 
 // One day of one chat: its files pulled, its pictures saved, then its note. A file or a picture that
 // did not arrive is named in the note and in the report, and leaves the day to be made again.
@@ -256,7 +265,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const messages = notedMessages(place, day.day, resolved, pulled.tally, pictures);
   const document = renderDayNote({ chat: place.name, kind: place.kind, members: place.members, day: day.day, zone: deps.timezone, messages, syncedAt: deps.clock.nowIso() });
   const unplaced = resolved.flatMap((one) => (one.reason === undefined || one.refused === true ? [] : [{ ...sharedBy(one), reason: one.reason }]));
-  const noAccess = resolved.flatMap((one) => (one.refused === true ? [{ ...sharedBy(one), reason: NO_ACCESS_REASON }] : []));
+  const refused = resolved.flatMap((one) => (one.refused === true && one.reason !== undefined ? [{ ...sharedBy(one), reason: one.reason }] : []));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
   const failed = inDay(place, day.day, [...unplaced, ...pulled.tally.failed, ...unsaved]);
   const written = await writeNote(deps, file, before, document);
@@ -266,7 +275,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   // A file the source could not place this time may be one the day pulled before: nothing under the
   // linked folder is taken for gone, and what it was named and pulled at is kept, until a write that
   // places every file.
-  const waiting = unplaced.length > 0;
+  const waiting = unplaced.length > 0 || refused.length > 0;
   const kept = await letStaleGo(deps, before, now, waiting ? [...pulled.tally.unread, `${here}/${LINKED_FOLDER}`] : pulled.tally.unread);
   const record: DayRecord = {
     file,
@@ -277,5 +286,6 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
   };
-  return { record, failed, skipped: inDay(place, day.day, [...noAccess, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged };
+  const refusedLinks = [...refused.map(({ url }) => ({ url })), ...pulled.tally.refused];
+  return { record, failed, skipped: inDay(place, day.day, [...refused, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged, refusedLinks };
 };

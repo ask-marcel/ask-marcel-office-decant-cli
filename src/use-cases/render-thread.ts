@@ -19,6 +19,7 @@ import { FILE_SLUG_LIMIT, FOLDER_SLUG_LIMIT, slugify } from '../domain/thread-sl
 import { dayIn } from '../domain/zoned-day.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { ThreadPart } from '../domain/thread.ts';
+import type { LinkAddress } from '../domain/refused-link.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { AttachmentOutcome, ConvertAttachment, ConvertAttachmentInput } from './convert-attachment.ts';
 import { ATTACHMENTS_FOLDER, attachmentsOf } from './thread-files.ts';
@@ -102,6 +103,8 @@ export type RenderedThread = {
   // Where in the thread's folder this write could not read what the thread held. What sits under them
   // stays: a file the thread held may be there still. Absent when the write read everything.
   readonly unread?: ReadonlyArray<string>;
+  // The linked files the source refused for themselves. Absent when there was none.
+  readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 export type RenderThreadOutcome = { readonly kind: 'rendered'; readonly thread: RenderedThread } | { readonly kind: 'empty' };
@@ -358,6 +361,7 @@ const writeThread = async (
       filesSkipped: inThread([...attachments.skipped, ...links.skipped]),
       filesFailed: inThread([...attachments.failed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
+      ...(links.refused.length === 0 ? {} : { refusedLinks: links.refused }),
     },
   });
 };
