@@ -1,3 +1,4 @@
+import type { LinkAddress } from '../domain/refused-link.ts';
 import {
   GROUP_STATE_VERSION,
   emptyGroupState,
@@ -48,6 +49,8 @@ import type { WriteDown } from './put-aside.ts';
 import { NOT_MOVED, NO_LONGER_LISTED, NO_MESSAGE_LEFT, threadAside, writtenAgain } from './thread-aside.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
+import { askRefusedLinks, linkingThreads } from './refused-links.ts';
+import type { RefusedLinks, RefusedLinksDeps } from './refused-links.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'group' as const;
@@ -69,6 +72,8 @@ export type SyncGroupDeps = {
   // Where the files of a thread put aside whole that would not move are written down, once its note
   // has, so a later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  // What asks again for the linked files that the source refused. Absent, none is.
+  readonly refusedLinks?: RefusedLinksDeps;
 };
 
 export type SyncGroupInput = {
@@ -119,12 +124,20 @@ const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary)
 // no reading of the dates would: every thread in reach that was neither filed nor given up on.
 //
 // A thread whose note an older ask-marcel-office-sync wrote comes back too, one time.
-const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, since: string | undefined, today: string): ReadonlyArray<GroupThread> => {
+const freshThreads = (
+  threads: ReadonlyArray<GroupThread>,
+  state: GroupState,
+  since: string | undefined,
+  today: string,
+  opened: ReadonlyArray<string>
+): ReadonlyArray<GroupThread> => {
   const watermark = watermarkOf(state);
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
   const fresh = [
-    ...threads.filter((thread) => stillOwed(state.retry[thread.id], today) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread))),
+    ...threads.filter(
+      (thread) => opened.includes(thread.id) || stillOwed(state.retry[thread.id], today) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread))
+    ),
   ].reverse();
   return lastTriesLast(fresh, (thread) => state.retry[thread.id]?.asked);
 };
@@ -163,6 +176,8 @@ type Rendered = {
   readonly changes?: ReadonlyArray<Change>;
   // Not asked for in this run: nothing changed, so nothing is saved for it.
   readonly left?: true;
+  // Set when the thread was written: the linked files the source refused.
+  readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
@@ -206,7 +221,11 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
   if (rendered.value.kind === 'empty') return emptied(deps, state, place, thread.id, NO_MESSAGE_LEFT);
   // What the write before held and this one did not write again, put aside as the mailbox does.
   const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) => owing(deps, state, thread.id, written));
-  return { ...done, changes: threadChanges(place.source, threadId, state.threads[thread.id], rendered.value.thread.record, place.own) };
+  return {
+    ...done,
+    changes: threadChanges(place.source, threadId, state.threads[thread.id], rendered.value.thread.record, place.own),
+    refusedLinks: rendered.value.thread.refusedLinks ?? [],
+  };
 };
 
 // A thread written before and holding no post now, or gone from the group, goes under the archive
@@ -350,7 +369,8 @@ const render = async (
   state: GroupState,
   root: string,
   threads: ReadonlyArray<GroupThread>,
-  listing: ReadonlyArray<GroupThread>
+  listing: ReadonlyArray<GroupThread>,
+  refusedLinks: RefusedLinks
 ): Promise<Result<SourceRun, StepError>> => {
   let current = state;
   let summary = EMPTY;
@@ -380,7 +400,7 @@ const render = async (
       deps.progress.step(thread.topic);
       return outcome;
     },
-    inOrder(threads, async (_thread, done) => {
+    inOrder(threads, async (thread, done) => {
       // The row first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
       const recorded = await recordRows(input.recordChanges, done.changes ?? []);
@@ -395,6 +415,7 @@ const render = async (
         return false;
       }
       current = advanced;
+      if (done.refusedLinks !== undefined) await refusedLinks.note(thread.id, done.refusedLinks);
       summary = counted(summary, [done]);
       notes = noted(notes, [done]);
       return true;
@@ -426,7 +447,8 @@ export const createSyncGroup =
     const state = withinReach(await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group), input.since);
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return failed('listThreads', listed.error.kind, listed.error.message);
-    const fresh = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()));
+    const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, root, linkingThreads(state.threads));
+    const fresh = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()), refusedLinks.opened);
     if (input.dryRun) return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
-    return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value);
+    return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value, refusedLinks);
   };

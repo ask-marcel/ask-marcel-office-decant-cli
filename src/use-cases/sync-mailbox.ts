@@ -1,3 +1,4 @@
+import type { LinkAddress } from '../domain/refused-link.ts';
 import { folderRoles } from '../domain/folder-role.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
 import { isExcludedFolder, syncableFolders } from '../domain/mail-folder.ts';
@@ -76,6 +77,8 @@ import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
+import { askRefusedLinks, linkingThreads } from './refused-links.ts';
+import type { RefusedLinks, RefusedLinksDeps } from './refused-links.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { Change } from '../domain/change-row.ts';
 import { MAILBOX_SOURCE, threadChanges, threadRemoved } from '../domain/mail-changes.ts';
@@ -100,6 +103,8 @@ export type SyncMailboxDeps = {
   // Where the files of a thread put aside whole that would not move are written down, once its note
   // has, so a later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  // What asks again for the linked files that the source refused. Absent, none is.
+  readonly refusedLinks?: RefusedLinksDeps;
 };
 
 export type SyncMailboxInput = {
@@ -379,10 +384,16 @@ const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, convers
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
 // have seen everything up to here", so storing one before its messages are queued would lose them
 // for good. A sweep stopped halfway therefore costs a full re-sweep, which is the safe direction.
-const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<MailboxState, StepError>> => {
+const queueWork = async (
+  deps: SyncMailboxDeps,
+  input: SyncMailboxInput,
+  state: MailboxState,
+  statePath: string,
+  opened: ReadonlyArray<string>
+): Promise<Result<MailboxState, StepError>> => {
   if (state.pending.length > 0) {
     deps.logger.info('mail.resuming', { pending: state.pending.length });
-    return ok(state);
+    return ok(withPending(state, [...new Set([...state.pending, ...opened])]));
   }
   const folders = await folderTree(deps);
   if (!folders.ok) return stepFailure('listFolders', folders.error);
@@ -403,7 +414,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     swept.value.state,
     swept.value.messages.filter((message) => message.isDeleted).map((message) => message.id)
   );
-  return finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, { messages: swept.value.messages, extra: [...renamed, ...older], removed });
+  return finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, { messages: swept.value.messages, extra: [...renamed, ...older, ...opened], removed });
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held
@@ -574,6 +585,8 @@ type Rendered = {
   readonly changes?: ReadonlyArray<Change>;
   // Not asked for in this run: nothing changed, so nothing is saved for it.
   readonly left?: true;
+  // Set when the thread was written: the linked files the source refused.
+  readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
 
 const NOT_ASKED: Rendered = { apply: (carried) => carried, counted: {}, notes: {}, left: true };
@@ -618,7 +631,11 @@ const renderOne = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   const done = await writtenAgain(deps, { root: mailboxRoot(deps.kbRoot), threadId }, state.threads[threadId], rendered.value.thread, (thread) =>
     owing(deps, state, threadId, thread)
   );
-  return { ...done, changes: threadChanges(MAILBOX_SOURCE, threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses) };
+  return {
+    ...done,
+    changes: threadChanges(MAILBOX_SOURCE, threadId, state.threads[threadId], rendered.value.thread.record, state.ownAddresses),
+    refusedLinks: rendered.value.thread.refusedLinks ?? [],
+  };
 };
 
 // A thread whose messages are all gone. One written before goes under the archive whole and leaves
@@ -689,10 +706,11 @@ export const createSyncMailbox =
   async (input) => {
     const statePath = statePathOf(deps.kbRoot);
     const loaded = await loadMailboxState(deps.files, statePath, deps.logger);
-    const queued = await queueWork(deps, input, loaded, statePath);
+    const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, mailboxRoot(deps.kbRoot), linkingThreads(loaded.threads));
+    const queued = await queueWork(deps, input, loaded, statePath, refusedLinks.opened);
     if (!queued.ok) return queued;
     if (input.dryRun) return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary: { ...EMPTY, queued: queued.value.pending.length }, notes: NO_NOTES });
-    return drainQueue(deps, input, queued.value, statePath);
+    return drainQueue(deps, input, queued.value, statePath, refusedLinks);
   };
 
 // What a window of rendered threads adds to the run's counts.
@@ -741,7 +759,13 @@ const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): Readonl
 const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> | undefined): Promise<Result<void, StepError>> =>
   changes === undefined || changes.length === 0 || input.recordChanges === undefined ? ok(undefined) : input.recordChanges(changes);
 
-const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<SourceRun, StepError>> => {
+const drainQueue = async (
+  deps: SyncMailboxDeps,
+  input: SyncMailboxInput,
+  state: MailboxState,
+  statePath: string,
+  refusedLinks: RefusedLinks
+): Promise<Result<SourceRun, StepError>> => {
   let current = state;
   let summary = EMPTY;
   let notes: RunNotes = NO_NOTES;
@@ -775,6 +799,7 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
         return false;
       }
       current = advanced;
+      if (done.refusedLinks !== undefined) await refusedLinks.note(threadId, done.refusedLinks);
       summary = tallied(summary, [done]);
       notes = noted(notes, [done]);
       return true;

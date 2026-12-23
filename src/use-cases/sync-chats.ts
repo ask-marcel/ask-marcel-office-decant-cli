@@ -1,3 +1,4 @@
+import type { LinkAddress } from '../domain/refused-link.ts';
 import { chatName } from '../domain/chat.ts';
 import type { Chat } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
@@ -53,6 +54,8 @@ import { letGo, setAside } from './put-aside.ts';
 import { refusedAccess } from './thread-links.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
+import { askRefusedLinks } from './refused-links.ts';
+import type { LinkingNote, RefusedLinks, RefusedLinksDeps } from './refused-links.ts';
 
 export const CHATS_STATE_FILE = '.sync-state.json';
 
@@ -61,6 +64,8 @@ export type SyncChatsDeps = Omit<ChatDayDeps, 'reader' | 'progress'> & {
   readonly progress: Progress;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
   readonly lastTries?: LastTries;
+  // What asks again for the linked files that the source refused. Absent, none is.
+  readonly refusedLinks?: RefusedLinksDeps;
 };
 
 // The chats are one source: every chat, or the ones named run after run, each read from the last day
@@ -136,6 +141,8 @@ type ChatDone = {
   readonly changes: ReadonlyArray<Change>;
   // Microsoft was busy or did not answer.
   readonly busy?: boolean;
+  // What each day written now says of the files it links to.
+  readonly refused: ReadonlyArray<{ readonly where: string; readonly links: ReadonlyArray<LinkAddress> }>;
 };
 
 const placeOf = (deps: SyncChatsDeps, input: SyncChatsInput, read: ChatRead): DayPlace => ({
@@ -160,7 +167,7 @@ const archiveDay = async (deps: SyncChatsDeps, place: DayPlace, day: string, fil
   };
 };
 
-const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: [], changes: [] };
+const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: [], changes: [], refused: [] };
 
 // A chat whose messages Teams will not give is left as it was. Refused with 403, it is one the person
 // has no access to: left in place, and asked once more by the next run, at the cost of one call.
@@ -207,12 +214,13 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
   const { cuts, days } = held.value;
   const work = dayWork(before, held.value.from, days, state.prunedBefore);
   let record = chatRecord(read, before, input.since, cuts);
-  const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[] } = {
+  const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[]; refused: ChatDone['refused'][number][] } = {
     written: 0,
     failed: [],
     skipped: [],
     archived: [],
     changes: [],
+    refused: [],
   };
   for (const day of work.write) {
     const filed = await writeDay(deps, place, day, before?.days[day.day]);
@@ -223,6 +231,7 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     const change = dayWritten({ of, before: before?.days[day.day], after: filed.record, messages: day.messages, archived: filed.archived });
     if (change !== undefined) done.changes.push(change);
     record = withDay(record, day.day, filed.record);
+    done.refused.push({ where: dayPlace(read.chat.id, day.day), links: filed.refusedLinks ?? [] });
     if (filed.unchanged !== true) done.written += 1;
   }
   for (const [day, filed] of Object.entries(record.days).filter(([held]) => work.gone.includes(held))) {
@@ -282,6 +291,27 @@ const fold = (deps: SyncChatsDeps, carried: Progressing, read: ChatRead, done: C
   };
 };
 
+// A day of a chat, as the list of the refused files names it.
+const dayPlace = (chatId: string, day: string): string => `${chatId}/${day}`;
+
+const linkingDays = (state: ChatsState): ReadonlyArray<LinkingNote> =>
+  Object.entries(state.chats).flatMap(([chatId, record]) =>
+    Object.entries(record.days).map(([day, filed]) => ({ where: dayPlace(chatId, day), files: filed.held ?? [], links: filed.links ?? {}, versions: filed.versions ?? {} }))
+  );
+
+// A day with a file that opens now is made again: the chat is read as one with a new message, from the
+// first such day.
+const withOpened = (state: ChatsState, opened: ReadonlyArray<string>): ChatsState => ({
+  ...state,
+  chats: Object.fromEntries(
+    Object.entries(state.chats).map(([chatId, record]) => {
+      const days = Object.entries(record.days).map(([day, filed]) => [day, opened.includes(dayPlace(chatId, day)) ? { ...filed, hash: '' } : filed] as const);
+      const touched = days.some(([day, filed]) => filed !== record.days[day]);
+      return [chatId, touched ? { ...record, lastMessageAt: '', days: Object.fromEntries(days) } : record];
+    })
+  ),
+});
+
 const save = async (deps: SyncChatsDeps, state: ChatsState): Promise<Result<undefined, StepError>> => {
   const written = await deps.files.writeText(`${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`, serializeChatsState({ ...state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
@@ -297,7 +327,7 @@ type Outcome = { readonly progressing: Progressing; readonly saved: Result<undef
 
 // Every place of the limit stays busy: a chat that ends hands its place to the next one. Each chat
 // is folded into the state and saved as it ends, so a run that stops keeps what it filed.
-const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, reads: ReadonlyArray<ChatRead>): Promise<Outcome> => {
+const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, reads: ReadonlyArray<ChatRead>, refusedLinks: RefusedLinks): Promise<Outcome> => {
   let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state };
   let saved: Result<undefined, StepError> = ok(undefined);
   deps.progress.start(reads.length, CHATS_SOURCE.name);
@@ -318,6 +348,7 @@ const readChats = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chat
         return false;
       }
       progressing = fold(deps, progressing, read, done);
+      for (const { where, links } of done.refused) await refusedLinks.note(where, links);
       const record = progressing.state.chats[read.chat.id];
       if (record !== undefined) await writePage(deps, `${chatsRoot(deps.kbRoot)}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record));
       saved = await save(deps, progressing.state);
@@ -353,11 +384,13 @@ export const createSyncChats =
     if (!chats.ok) return failed('listChats', chats.error.kind, chats.error.message);
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
-    const state = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
+    const filed = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
+    const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, chatsRoot(deps.kbRoot), linkingDays(filed));
+    const state = withOpened(filed, refusedLinks.opened);
     const work = chatWork(state, chats.value, input.since, dayOfRun(deps.clock.nowIso()));
     const reads = lastTriesLast(work, ({ chat }) => lastAsked(state.retry?.[chat.id], chat.lastMessageAt));
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
-    const { progressing, saved } = await readChats(deps, input, state, reads);
+    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks);
     if (!saved.ok) return saved;
     // Saved once at the end as well as per chat, so a run that found nothing to read still stamps its
     // own file and keeps what it was asked to follow.
