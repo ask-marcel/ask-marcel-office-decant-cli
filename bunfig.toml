@@ -3,6 +3,8 @@
 # on what another one left behind fails. A red run prints --seed=<n>, which `bun test --seed=<n>`
 # replays.
 randomize = true
+# No test can get a real token, also one that forgets a fake. See src/test-helpers/no-token-preload.ts.
+preload = ["./src/test-helpers/no-token-preload.ts"]
 coverage = true
 coverageSkipTestFiles = true
 coverageReporter = ["text"]
