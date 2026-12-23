@@ -18,7 +18,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 ### Added
 
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
-  the mailbox. The first update adds it and reads no mail again for it.
+  the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
+  directly in it, the tool cannot know which folder it is, and no line has the field.
 
 ### Changed
 
