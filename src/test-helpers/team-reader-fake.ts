@@ -17,6 +17,8 @@ export type TeamReaderSeed = {
   readonly failDelta?: TeamReaderError;
   // Only the posts named here fail to render, so one can fail while the rest land beside it.
   readonly failPosts?: ReadonlyArray<string>;
+  // The newest replies that the text of a post holds, by post id: the library read no older one.
+  readonly newestReplies?: Readonly<Record<string, number>>;
 };
 
 // `days` is the day each read from the start was asked from, `all` when none: kept beside the calls,
@@ -52,6 +54,8 @@ export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake 
     postMarkdown: async (teamId, channelId, postId) => {
       calls.push(`postMarkdown:${postId}`);
       if ((seed.failPosts ?? []).includes(postId)) return err({ kind: 'permanent', message: `cannot render ${postId}` });
+      const held = seed.newestReplies?.[postId];
+      if (held !== undefined) return ok({ text: `### rendered ${postId}`, newestReplies: held });
       return ok(seed.markdown?.[postId] ?? `### rendered ${postId}`);
     },
   };
