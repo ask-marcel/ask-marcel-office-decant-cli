@@ -1,4 +1,5 @@
 import type { Notebook, NotebookPage, NotebookSection, NotebookSite } from '../../domain/onenote.ts';
+import type { LostPicture } from '../../domain/notebook-pictures.ts';
 import type { Result } from '../../domain/result.ts';
 import type { DriveReaderError } from './drive-reader.ts';
 
@@ -14,5 +15,6 @@ export type NotebookReader = {
   readonly listNotebooks: (sites: ReadonlyArray<NotebookSite>) => Promise<Result<ReadonlyArray<Notebook>, NotebookReaderError>>;
   readonly sections: (notebook: Notebook) => Promise<Result<ReadonlyArray<NotebookSection>, NotebookReaderError>>;
   readonly pages: (notebook: Notebook, sectionId: string) => Promise<Result<ReadonlyArray<NotebookPage>, NotebookReaderError>>;
-  readonly pageMarkdown: (notebook: Notebook, pageId: string) => Promise<Result<string, NotebookReaderError>>;
+  // `report` takes each picture of the page that its text does not hold.
+  readonly pageMarkdown: (notebook: Notebook, pageId: string, report?: (lost: LostPicture) => void) => Promise<Result<string, NotebookReaderError>>;
 };
