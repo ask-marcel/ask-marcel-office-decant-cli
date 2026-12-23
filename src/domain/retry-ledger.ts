@@ -1,28 +1,48 @@
 import type { ReportEntry } from './report.ts';
-import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
+import { MAX_CONVERSION_ATTEMPTS, askedOn, dueAgain } from './retry-policy.ts';
 
 // One item a sync could not finish: how many runs have tried it, the version of the item those runs
 // tried, what the report calls it, and why the last try failed. A version the source has moved past
 // is a different thing to fail on, so its count starts over. The libraries and the inboxes keep
 // ledgers of their own, shaped by what they hold; this one serves the sources whose items are whole
 // documents written from one read.
-// `refused` counts the runs in a row that the source refused, from the second one on.
-export type Attempt = { readonly attempts: number; readonly version: string; readonly name: string; readonly reason: string; readonly refused?: number };
+// `asked` is the day of the last try of an item out of tries. `refused` counts the runs in a row that the source refused, from the second one on.
+export type Attempt = {
+  readonly attempts: number;
+  readonly version: string;
+  readonly name: string;
+  readonly reason: string;
+  readonly refused?: number;
+  readonly asked?: string;
+};
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
 export type Attempts = Readonly<Record<string, Attempt>>;
 
-export const nextAttempt = (known: Attempt | undefined, version: string, name: string, reason: string): Attempt => ({
-  attempts: known === undefined || known.version !== version ? 1 : known.attempts + 1,
-  version,
-  name,
-  reason,
-});
+export const nextAttempt = (known: Attempt | undefined, version: string, name: string, reason: string, today?: string): Attempt => {
+  const attempts = known === undefined || known.version !== version ? 1 : known.attempts + 1;
+  return { attempts, version, name, reason, ...askedOn(attempts, today) };
+};
 
 const outOfTries = (attempt: Attempt): boolean => attempt.attempts >= MAX_CONVERSION_ATTEMPTS;
 
 // Out of tries at this version: left alone until the source changes the item.
 export const isGivenUp = (attempt: Attempt | undefined, version: string): boolean => attempt !== undefined && attempt.version === version && outOfTries(attempt);
+
+// The day of the last try of an item out of tries at this version, to order the last tries by.
+export const lastAsked = (attempt: Attempt | undefined, version: string): string | undefined => (isGivenUp(attempt, version) ? attempt?.asked : undefined);
+
+// Left alone by the run of this day: given up on, and asked for already today, or one that no later
+// try can bring.
+export const isLeftAlone = (attempt: Attempt | undefined, version: string, today: string | undefined): boolean =>
+  attempt !== undefined && isGivenUp(attempt, version) && (today === undefined || !dueAgain(attempt, today));
+
+// What a run asks for although the source may not name it: what has tries left, and what was given up
+// on and not asked for today.
+export const dueAttempts = (ledger: Attempts | undefined, today: string): ReadonlyArray<string> =>
+  Object.entries(ledger ?? {})
+    .filter(([, attempt]) => !outOfTries(attempt) || dueAgain(attempt, today))
+    .map(([id]) => id);
 
 export const recordAttempt = (ledger: Attempts | undefined, id: string, attempt: Attempt): Attempts => ({ ...ledger, [id]: attempt });
 
@@ -53,19 +73,27 @@ export const givenUpNotes = (ledger: Attempts | undefined): ReadonlyArray<Report
     .filter(outOfTries)
     .map(noteOf);
 
-// The items this run gave up on, for the source's own report, which names an item once.
+// The items this run gave up on, for the source's own report, which names an item once, and again on
+// each day that asked for it in vain.
 export const gaveUpNotes = (before: Attempts | undefined, after: Attempts | undefined): ReadonlyArray<ReportEntry> =>
   Object.entries(after ?? {})
-    .filter(([id, attempt]) => outOfTries(attempt) && !isGivenUp(before?.[id], attempt.version))
+    .filter(([id, attempt]) => outOfTries(attempt) && (!isGivenUp(before?.[id], attempt.version) || before?.[id]?.asked !== attempt.asked))
     .map(([, attempt]) => noteOf(attempt));
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const attemptOf = (raw: unknown): Attempt | undefined => {
   if (!isRecord(raw)) return undefined;
-  const { attempts, version, name, reason, refused } = raw;
+  const { attempts, version, name, reason, refused, asked } = raw;
   if (typeof attempts !== 'number' || typeof version !== 'string' || typeof name !== 'string' || typeof reason !== 'string') return undefined;
-  return { attempts, version, name, reason, ...(typeof refused === 'number' ? { refused } : {}) };
+  return {
+    attempts,
+    version,
+    name,
+    reason,
+    ...(typeof refused === 'number' ? { refused } : {}),
+    ...(typeof asked === 'string' ? { asked } : {}),
+  };
 };
 
 // Read back trusting only what is whole: an entry missing a field is dropped, and the item is tried
@@ -91,12 +119,13 @@ export type TriedReads = { readonly retry: Attempts | undefined; readonly tried:
 
 // What a run that reads these things whole does with the ledger: what it read again leaves the
 // ledger, and what it could not read is counted. After three runs an item is given up on, and its
-// count stays where it is, so the state does not change from run to run.
-export const triedReads = (retry: Attempts | undefined, readAgain: ReadonlyArray<string>, unread: ReadonlyArray<Unread>): TriedReads => {
+// count stays where it is, so the state does not change from run to run. With a day, one asked for
+// again on a later day counts as tried on that day.
+export const triedReads = (retry: Attempts | undefined, readAgain: ReadonlyArray<string>, unread: ReadonlyArray<Unread>, today?: string): TriedReads => {
   const cleared = readAgain.filter((id) => retry?.[id]?.version === UNREAD).reduce(clearAttempt, retry);
   const fresh = unread
-    .filter((entry) => !isGivenUp(cleared?.[entry.id], UNREAD))
-    .map((entry) => ({ entry, attempt: nextAttempt(cleared?.[entry.id], UNREAD, entry.name, entry.reason) }));
+    .filter((entry) => !isLeftAlone(cleared?.[entry.id], UNREAD, today))
+    .map((entry) => ({ entry, attempt: nextAttempt(cleared?.[entry.id], UNREAD, entry.name, entry.reason, today) }));
   return {
     retry: fresh.reduce<Attempts | undefined>((ledger, { entry, attempt }) => recordAttempt(ledger, entry.id, attempt), cleared),
     tried: fresh.length,

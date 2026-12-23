@@ -36,7 +36,9 @@ const BUSY_READ = new RegExp(`(?:^|: )(?:throttled|transient): (?!${NOT_CONVERTE
 
 export const canPass = (reason: string): boolean => PASSING_READ.test(reason) || PASSING_WRITE.test(reason);
 
-// Microsoft is busy or does not answer: the reason holds the kind of the error.
+// Microsoft is busy or does not answer, by the kind of an error and by a reason that holds the kind.
+export const isBusyKind = (kind: string): boolean => kind === 'throttled' || kind === 'transient';
+
 export const isBusy = (reason: string): boolean => BUSY_READ.test(reason);
 
 // An item out of tries that can still arrive is asked for once a day, so nothing is lost for good to a
