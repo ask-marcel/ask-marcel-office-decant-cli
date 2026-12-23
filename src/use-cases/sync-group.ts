@@ -41,6 +41,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { busyThread } from './render-thread.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
@@ -439,7 +440,7 @@ export const createSyncGroup =
     const root = groupRoot(deps.kbRoot, input.group.name);
     const state = withinReach(await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group), input.since);
     const listed = await deps.reader.threads(input.group.id);
-    if (!listed.ok) return failed('listThreads', listed.error.kind, listed.error.message);
+    if (!listed.ok) return refusedStep('listThreads', listed.error);
     const fresh = freshThreads(listed.value, state, input.since, dayOfRun(deps.clock.nowIso()));
     if (input.dryRun) return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary: { ...EMPTY, queued: fresh.length }, notes: NO_NOTES });
     return render(deps, input, { ...state, version: GROUP_STATE_VERSION }, root, fresh, listed.value);

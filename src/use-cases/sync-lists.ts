@@ -15,6 +15,7 @@ import type { Files } from './ports/files.ts';
 import type { ListReader } from './ports/list-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -294,7 +295,7 @@ export const createSyncLists =
     const state: ListsState = { ...(await loadState(run, roots, input.site)), version: LISTS_STATE_VERSION };
     const deps: SyncListsDeps = { ...run, lastRun: state.lastRun };
     const listed = await deps.reader.lists(input.site.id);
-    if (!listed.ok) return failed('listLists', listed.error.kind, listed.error.message);
+    if (!listed.ok) return refusedStep('listLists', listed.error);
     const lists = listed.value.filter(isPeopleList);
     deps.logger.info('lists.listed', { site: input.site.id, lists: lists.length, passedOver: listed.value.length - lists.length });
     const reads: Read[] = [];

@@ -63,6 +63,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
@@ -190,8 +191,6 @@ const save = async (files: Files, path: string, state: MailboxState, dryRun: boo
   const written = await files.writeText(path, serializeMailboxState(state));
   return written.ok ? ok(undefined) : { ok: false, error: { step: 'saveMailState', cause: written.error.kind, message: written.error.message } };
 };
-
-const stepFailure = (step: string, error: MailReaderError): Result<never, StepError> => ({ ok: false, error: { step, cause: error.kind, message: error.message } });
 
 type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage> };
 
@@ -442,7 +441,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     return ok({ state, refused: [] });
   }
   const folders = await folderTree(deps, state);
-  if (!folders.ok) return stepFailure('listFolders', folders.error);
+  if (!folders.ok) return refusedStep('listFolders', folders.error);
   const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value);
   const reached = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
@@ -467,7 +466,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   deps.progress.start(folders.value.swept.length, SWEEPING);
   const swept = await sweepFolders(deps, named, folders.value, input.since);
   deps.progress.done();
-  if (!swept.ok) return stepFailure('sweepFolder', swept.error);
+  if (!swept.ok) return refusedStep('sweepFolder', swept.error);
   const waiting = askFirstOf({ mail: swept.value.waiting, inside: folders.value.waiting });
   if (swept.value.ended !== undefined) return endedSweep(deps, input, { ...named, askFirst: waiting.askFirst }, statePath, swept.value.ended);
   // A folder renamed at the source changes the line under every message in it, and no delta says so:
@@ -492,7 +491,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
 // No folder answered. The folders that were not asked for are kept all the same, for the next run to begin with.
 const endedSweep = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, error: MailReaderError): Promise<Result<never, StepError>> => {
   const saved = await save(deps.files, statePath, state, input.dryRun || state.askFirst === undefined);
-  return saved.ok ? stepFailure('sweepFolder', error) : saved;
+  return saved.ok ? refusedStep('sweepFolder', error) : saved;
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held
