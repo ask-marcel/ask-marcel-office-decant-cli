@@ -85,7 +85,7 @@ import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
 import { parseSiteCache, serializeSiteCache } from '../domain/site-cache.ts';
-import { REACH_SHAPE, SETTINGS_FILE, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { REACH_SHAPE, SETTINGS_FILE, keepsAllTodoLists, namesReach, parseSettings, serializeSettings, withAllTodoLists } from '../domain/sync-window.ts';
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps } from '../use-cases/run-sync.ts';
@@ -225,6 +225,7 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
     storedSince: async () => {
       const kept = await readSettings(files, kbRoot);
       if (!kept.ok) return kept.error.kind === 'not-found' ? ok(undefined) : err({ step: 'readSince', cause: kept.error.kind, message: kept.error.message });
+      if (keepsAllTodoLists(kept.value.text) && !namesReach(kept.value.text)) return ok(undefined);
       const since = parseSettings(kept.value.text);
       return since.ok
         ? since
@@ -238,6 +239,22 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
     },
   };
 };
+
+// The choice of every To Do list, in the same file. Settings that cannot be read are left as they are.
+const allTodoListsAt = (files: Files, logger: Logger, kbRoot: string): RunSyncDeps['allTodoLists'] => ({
+  kept: async () => {
+    const settings = await readSettings(files, kbRoot);
+    return settings.ok && keepsAllTodoLists(settings.value.text);
+  },
+  keep: async () => {
+    const path = `${kbRoot}/${SETTINGS_FILE}`;
+    const before = await files.readText(path);
+    const unread = !before.ok && before.error.kind !== 'not-found';
+    const settings = before.ok ? before.value : undefined;
+    const written = unread ? before : await files.writeText(path, withAllTodoLists(settings));
+    if (!written.ok) logger.warn('todo-lists.unkept', { cause: written.error.kind });
+  },
+});
 
 const PRUNE_VIEW: PruneView = { line: renderPruneLine, source: renderPruneSource, total: renderPruneTotal };
 
@@ -414,6 +431,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     cachedSites,
     rememberSites,
     ...sinceAt(files, logger, config.kbRoot, config.timezone),
+    allTodoLists: allTodoListsAt(files, logger, config.kbRoot),
     today: () => dayIn(clock.nowIso(), config.timezone),
     writeGlobalReport,
   });

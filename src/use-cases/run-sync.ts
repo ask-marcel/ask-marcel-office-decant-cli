@@ -15,6 +15,10 @@ import { inScope } from '../domain/update-scope.ts';
 import type { UpdateScope } from '../domain/update-scope.ts';
 import { REACH_SHAPE, dayOf, parseReach, startDay } from '../domain/sync-window.ts';
 import type { Reach } from '../domain/sync-window.ts';
+import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
+import { followTodoLists } from '../domain/todo-follow.ts';
+import type { HeldSource } from '../domain/todo-follow.ts';
+import { todoRootName } from '../domain/todo-state.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
 import type { DriveReader, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
@@ -73,6 +77,9 @@ export type RunSyncDeps = {
   readonly syncNotebook: SyncNotebook;
   readonly syncLists: SyncLists;
   readonly syncPlan: SyncPlan;
+  // If every update takes every To Do list, and the way to keep that choice for later runs. Absent, an
+  // update takes the lists that the store holds.
+  readonly allTodoLists?: { readonly kept: () => Promise<boolean>; readonly keep: () => Promise<void> };
   // Only the listing half of the group reader: choosing a source needs to know which groups can be
   // read, and reading one is the use-case's business, not the picker's.
   readonly groups: Pick<GroupReader, 'listGroups'>;
@@ -310,14 +317,14 @@ const STANDING: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: (de
   { kind: 'chats', refresh: syncTheChats },
 ];
 
-type Refresh = (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource) => Promise<Result<SourceRun, StepError>>;
+type Refresh = (deps: RunSyncDeps, input: RunSyncInput, source: HeldSource) => Promise<Result<SourceRun, StepError>>;
 
 // Every other source, once for each the knowledge base holds, kind by kind in this order, rebuilt
 // from what its own state recorded rather than listed again.
 const EACH: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: Refresh }> = [
   { kind: 'site', refresh: refreshSite },
   { kind: 'group', refresh: (deps, input, source) => syncTheGroup(deps, input, { id: source.id, name: source.name, mail: '' }) },
-  { kind: 'todo', refresh: (deps, input, source) => syncTheTodoList(deps, input, { id: source.id, name: source.name }) },
+  { kind: 'todo', refresh: (deps, input, source) => syncTheTodoList(deps, input, { id: source.id, name: source.name }, source.gone) },
   { kind: 'team', refresh: refreshTeam },
   { kind: 'notebook', refresh: refreshNotebook },
   { kind: 'lists', refresh: (deps, input, source) => syncTheLists(deps, input, { id: source.id, name: source.name, webUrl: '' }) },
@@ -325,18 +332,40 @@ const EACH: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: Refresh
 ];
 
 // One source to refresh, held with the step that refreshes it so a failure can be named after it.
-type Refreshing = { readonly source: SyncedSource; readonly step: Step };
+type Refreshing = { readonly source: Failing; readonly step: Step };
+
+// A part of the lists that cannot be taken, as a step that fails: named, counted and passed over.
+const refusedList = (id: string, name: string, error: Result<never, StepError>): Refreshing => ({ source: { kind: 'todo', id, name }, step: async () => error });
+
+type Holding = { readonly held: ReadonlyArray<HeldSource>; readonly refused: ReadonlyArray<Refreshing> };
+
+const allTodoLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<boolean> =>
+  inScope(input.scope ?? {}, 'todo') && (input.every?.includes('todo') === true || (await deps.allTodoLists?.kept()) === true);
+
+// To Do is listed again in each update that takes every list, so a list made since the set-up is one of
+// them. A listing that fails leaves the lists of the store, which are still synced.
+const withTodoLists = async (deps: RunSyncDeps, input: RunSyncInput, held: ReadonlyArray<SyncedSource>): Promise<Holding> => {
+  if (!(await allTodoLists(deps, input))) return { held, refused: [] };
+  const listed = await deps.todo.taskLists();
+  if (!listed.ok) return { held, refused: [refusedList('todo-lists', CATEGORY_FOLDER.todo, failed('listTaskLists', listed.error.kind, listed.error.message))] };
+  const followed = followTodoLists(held, listed.value);
+  const refused = followed.clashing.map(({ id, name }) =>
+    refusedList(id, name, failed('placeTodoList', 'folder-taken', `another list has the folder ${todoRootName(name)}; give this list another name`))
+  );
+  return { held: followed.held, refused };
+};
 
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
   const known = await deps.listSyncedSources();
   if (!known.ok) return known;
-  const held = known.value.filter((source) => inScope(input.scope ?? {}, source.kind));
+  const inside = known.value.filter((source) => inScope(input.scope ?? {}, source.kind));
+  const { held, refused } = await withTodoLists(deps, input, inside);
   const standing = STANDING.flatMap(({ kind, refresh }) => {
     const source = held.find((candidate) => candidate.kind === kind);
     return source === undefined ? [] : [{ source, step: () => refresh(deps, input) }];
   });
   const each = EACH.flatMap(({ kind, refresh }) => held.filter((source) => source.kind === kind).map((source) => ({ source, step: () => refresh(deps, input, source) })));
-  return carryOn(deps, [...standing, ...each]);
+  return carryOn(deps, [...standing, ...refused, ...each]);
 };
 
 // What a lapsed sign-in fails with. It ends an update where any other failure does not, since every
@@ -715,11 +744,15 @@ const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: Group
   return summary;
 };
 
-const syncTheTodoList = async (deps: RunSyncDeps, input: RunSyncInput, list: TodoList): Promise<Result<SourceRun, StepError>> => {
+const syncTheTodoList = async (deps: RunSyncDeps, input: RunSyncInput, list: TodoList, gone?: boolean): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('todo.started', { list: list.id });
-  const summary = await deps.syncTodo({ list, dryRun: input.dryRun, concurrency: input.concurrency, recordChanges: input.recordChanges });
+  const summary = await deps.syncTodo({ list, gone, dryRun: input.dryRun, concurrency: input.concurrency, recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(list.name, summary.value.summary, input.dryRun));
   return summary;
+};
+
+const keepAllTodoLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<void> => {
+  if (!input.dryRun) await deps.allTodoLists?.keep();
 };
 
 const syncChosen = async (deps: RunSyncDeps, input: RunSyncInput, chosen: Exclude<Chosen, 'quit'>): Promise<Result<ReadonlyArray<SourceRun>, RunFailure>> => {
@@ -729,6 +762,8 @@ const syncChosen = async (deps: RunSyncDeps, input: RunSyncInput, chosen: Exclud
   if (chosen === 'calendar') return oneSummary(await syncTheCalendar(deps, input));
   // The picker offers the chats as one row, which is every chat.
   if (chosen === 'chats') return oneSummary(await syncTheChats(deps, { ...input, chats: true }));
+  // `all` is the one answer that takes the standing sources beside the numbered rows.
+  if (chosen.standing.length > 0) await keepAllTodoLists(deps, input);
   return runMany(deps, { ...input, chats: true }, chosen);
 };
 
@@ -925,6 +960,7 @@ export const createRunSync =
   (deps: RunSyncDeps): RunSync =>
   async (input) => {
     const known = await knownSince(deps, input);
+    if (known.ok && input.every?.includes('todo') === true) await keepAllTodoLists(deps, input);
     const summaries: Result<ReadonlyArray<SourceRun>, RunFailure> = known.ok ? await chooseAndSync(deps, { ...input, since: known.value }) : known;
     // A stopped run still reports: the sources it got through wrote their documents, and the file
     // says where it stopped so a short report is not read as a complete one.
