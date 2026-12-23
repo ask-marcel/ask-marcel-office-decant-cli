@@ -6,10 +6,10 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { SiteRef } from '../domain/site-state.ts';
 import { MAILBOX_ID, MAILBOX_NAME } from '../domain/mail-state.ts';
-import { PEOPLE_COMMAND, PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
+import { PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
 import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
-import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
+import { sourceKey } from '../domain/sync-state.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
 import { inScope, isByOrderOnly, isTakenByUpdate } from '../domain/update-scope.ts';
 import type { UpdateScope } from '../domain/update-scope.ts';
@@ -47,11 +47,15 @@ import type { SiteCache } from '../domain/site-cache.ts';
 import type { SyncMailbox } from './sync-mailbox.ts';
 import type { WriteGlobalReport } from './write-global-report.ts';
 
+import { NO_FIRST_COPY } from './first-copy.ts';
+import type { FirstCopy } from './first-copy.ts';
 import { refusedStep } from './refused-step.ts';
-import { partOf } from './run-items.ts';
-import { EVERY, sourceKindOf } from './chosen-entries.ts';
+import { idsOf, keptParts, partOf, refreshHolder, runInTurn } from './run-items.ts';
+import type { Holder, Item, RunOutcome } from './run-items.ts';
+import { EVERY, askedOfShort, entriesOf, mergedShort, sourceKindOf } from './chosen-entries.ts';
 import type { Short } from './chosen-entries.ts';
-import type { Asked, Part } from '../domain/chosen-sources.ts';
+import { isResting, notebookOf, planOf, siteOf, withAsked, withSource } from '../domain/chosen-sources.ts';
+import type { Asked, ChosenSource, Part } from '../domain/chosen-sources.ts';
 
 export type RunSyncDeps = {
   readonly reader: DriveReader;
@@ -165,8 +169,6 @@ export type RunFailure = StepError & { readonly ran?: ReadonlyArray<SourceRun> }
 
 export type RunSync = (input: RunSyncInput) => Promise<Result<ReadonlyArray<SourceRun>, RunFailure>>;
 
-const stoppedAfter = (ran: ReadonlyArray<SourceRun>, error: StepError): Result<never, RunFailure> => err({ ...error, ran });
-
 const failed = (step: string, cause: string, message: string): Result<never, StepError> => err({ step, cause, message });
 
 const syncedMarks = async (deps: RunSyncDeps): Promise<Readonly<Record<string, SyncedMark>>> => {
@@ -277,30 +279,18 @@ const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
   return summary;
 };
 
-// A run's outcome: what it got through, or where it stopped along with what it got through first.
-type RunOutcome = Result<ReadonlyArray<SourceRun>, RunFailure>;
-
-type Step = () => Promise<Result<SourceRun, StepError>>;
-
-// Each step in turn, stopping at the first that fails and carrying out what finished before it.
-const runInTurn = async (steps: ReadonlyArray<Step>): Promise<RunOutcome> => {
-  const summaries: SourceRun[] = [];
-  for (const step of steps) {
-    const summary = await step();
-    if (!summary.ok) return stoppedAfter(summaries, summary.error);
-    summaries.push(summary.value);
-  }
-  return ok(summaries);
+const siteItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
+  const site = siteOf(source);
+  const saved = async (): Promise<ReadonlyArray<Part>> => deps.savedDrives(site);
+  const holder: Holder = { source, saved, list: async () => librariesFor(deps, site, source.wanted ?? [], false), sync: async (parts) => syncOne(deps, input, site, parts) };
+  return { source, step: async () => refreshHolder(deps, copy, holder), landed: async () => idsOf(await saved()) };
 };
 
-const refreshSite = async (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource): Promise<Result<SourceRun, StepError>> => {
-  const site = { id: source.id, name: source.name, webUrl: source.webUrl ?? '' };
-  return syncOne(deps, input, site, await deps.savedDrives(site));
-};
-
-const refreshTeam = async (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource): Promise<Result<SourceRun, StepError>> => {
+const teamItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
   const team = { id: source.id, name: source.name };
-  return syncOneTeam(deps, input, team, await deps.savedChannels(team));
+  const saved = async (): Promise<ReadonlyArray<Part>> => deps.savedChannels(team);
+  const holder: Holder = { source, saved, list: async () => channelsFor(deps, team, false), sync: async (parts) => syncOneTeam(deps, input, team, parts) };
+  return { source, step: async () => refreshHolder(deps, copy, holder), landed: async () => idsOf(await saved()) };
 };
 
 const refreshNotebook = async (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource): Promise<Result<SourceRun, StepError>> => {
@@ -330,27 +320,33 @@ const STANDING: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: (de
 // What `all` takes of them: not the people directory, which costs one call for each person.
 const EVERYTHING: ReadonlyArray<SourceKind> = STANDING.map(({ kind }) => kind).filter((kind) => !isByOrderOnly(kind));
 
-type Refresh = (deps: RunSyncDeps, input: RunSyncInput, source: HeldSource) => Promise<Result<SourceRun, StepError>>;
+type HeldChosen = ChosenSource & { readonly gone?: true };
 
-// Every other source, once for each the knowledge base holds, kind by kind in this order, rebuilt
-// from what its own state recorded rather than listed again.
-const EACH: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: Refresh }> = [
-  { kind: 'site', refresh: refreshSite },
-  { kind: 'group', refresh: (deps, input, source) => syncTheGroup(deps, input, { id: source.id, name: source.name, mail: '' }) },
-  { kind: 'todo', refresh: (deps, input, source) => syncTheTodoList(deps, input, { id: source.id, name: source.name }, source.gone) },
-  { kind: 'team', refresh: refreshTeam },
-  { kind: 'notebook', refresh: refreshNotebook },
-  { kind: 'lists', refresh: (deps, input, source) => syncTheLists(deps, input, { id: source.id, name: source.name, webUrl: '' }) },
-  { kind: 'plan', refresh: refreshPlan },
-];
+type Refresh = (deps: RunSyncDeps, input: RunSyncInput, source: HeldChosen) => Promise<Result<SourceRun, StepError>>;
 
-// One source to refresh, held with the step that refreshes it so a failure can be named after it.
-type Refreshing = { readonly source: Failing; readonly step: Step };
+// Every other source, kind by kind in this order. Sites and teams, which have parts, go their own way.
+const EACH: ReadonlyArray<SourceKind> = ['site', 'group', 'todo', 'team', 'notebook', 'lists', 'plan'];
 
-// A part of the lists that cannot be taken, as a step that fails: named, counted and passed over.
-const refusedList = (id: string, name: string, error: Result<never, StepError>): Refreshing => ({ source: { kind: 'todo', id, name }, step: async () => error });
+// A source as it was chosen: it is not in the copy yet, so nothing recorded it.
+const FRESH: Readonly<Partial<Record<SourceKind, Refresh>>> = {
+  group: (deps, input, source) => syncTheGroup(deps, input, { id: source.id, name: source.name, mail: '' }),
+  todo: (deps, input, source) => syncTheTodoList(deps, input, { id: source.id, name: source.name }, source.gone),
+  notebook: (deps, input, source) => syncTheNotebook(deps, input, notebookOf(source)),
+  lists: (deps, input, source) => syncTheLists(deps, input, siteOf(source)),
+  plan: (deps, input, source) => syncThePlan(deps, input, planOf(source)),
+};
 
-type Holding = { readonly held: ReadonlyArray<HeldSource>; readonly refused: ReadonlyArray<Refreshing> };
+// A source as the copy holds it, rebuilt from what its own state recorded rather than listed again.
+const HELD: Readonly<Partial<Record<SourceKind, Refresh>>> = {
+  ...FRESH,
+  notebook: (deps, input, source) => refreshNotebook(deps, input, { ...source, lastRun: '', fileCount: 0 }),
+  plan: (deps, input, source) => refreshPlan(deps, input, { ...source, lastRun: '', fileCount: 0 }),
+};
+
+// A part of the lists that cannot be taken, as a source that fails: named, counted and passed over.
+const refusedList = (id: string, name: string, error: Result<never, StepError>): Item => ({ source: { kind: 'todo', id, name }, step: async () => error });
+
+type Holding = { readonly held: ReadonlyArray<HeldSource>; readonly refused: ReadonlyArray<Item> };
 
 const allTodoLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise<boolean> =>
   inScope(input.scope ?? {}, 'todo') && (input.every?.includes('todo') === true || (await deps.allTodoLists?.kept()) === true);
@@ -386,61 +382,48 @@ const tellPeopleNotTaken = (deps: RunSyncDeps, input: RunSyncInput, known: Reado
 
 const isTaken = (input: RunSyncInput, kind: SourceKind): boolean => isTakenByUpdate(input.scope ?? {}, kind, input.people === true ? ['people'] : []);
 
-const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
+const chosenOf = (source: HeldSource): HeldChosen => ({
+  kind: source.kind,
+  id: source.id,
+  name: source.name,
+  ...(source.webUrl === undefined ? {} : { webUrl: source.webUrl }),
+  ...(source.gone === undefined ? {} : { gone: source.gone }),
+});
+
+// The chats of the entry, beside those an earlier run was told to follow.
+const following = (input: RunSyncInput, source: ChosenSource): RunSyncInput =>
+  source.follow === undefined ? input : { ...input, chats: source.follow.all, chat: source.follow.chat };
+
+const itemOf = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: HeldChosen, held: boolean): ReadonlyArray<Item> => {
+  if (source.kind === 'site') return [siteItem(deps, input, copy, source)];
+  if (source.kind === 'team') return [teamItem(deps, input, copy, source)];
+  const standing = STANDING.find(({ kind }) => kind === source.kind);
+  if (standing !== undefined) return [{ source, step: async () => standing.refresh(deps, following(input, source)) }];
+  const refresh = (held ? HELD : FRESH)[source.kind];
+  return refresh === undefined ? [] : [{ source, step: async () => refresh(deps, input, source) }];
+};
+
+// What the copy holds and what was chosen and is still missing, each source once. One without access is
+// asked for once a day.
+const updateItems = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, { held, refused }: Holding): ReadonlyArray<Item> => {
+  const entries = copy.held().sources.filter((source) => isTaken(input, source.kind));
+  const keys = new Set(held.map(sourceKey));
+  const own = held.map((source) => ({ source: { ...chosenOf(source), ...entries.find((entry) => sourceKey(entry) === sourceKey(source)), name: source.name }, held: true }));
+  const missing = entries.filter((entry) => !keys.has(sourceKey(entry)) && !isResting(entry, deps.today())).map((source) => ({ source, held: false }));
+  const ofKind = (kind: SourceKind): ReadonlyArray<Item> =>
+    [...own, ...missing].filter((one) => one.source.kind === kind).flatMap((one) => itemOf(deps, input, copy, one.source, one.held));
+  return [...STANDING.flatMap(({ kind }) => ofKind(kind)), ...refused, ...EACH.flatMap(ofKind)];
+};
+
+const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome> => {
   const known = await deps.listSyncedSources();
   if (!known.ok) return known;
   await tellPeopleByOrder(deps, input, known.value);
   tellPeopleNotTaken(deps, input, known.value);
   const inside = known.value.filter((source) => isTaken(input, source.kind));
-  const { held, refused } = await withTodoLists(deps, input, inside);
-  const standing = STANDING.flatMap(({ kind, refresh }) => {
-    const source = held.find((candidate) => candidate.kind === kind);
-    return source === undefined ? [] : [{ source, step: () => refresh(deps, input) }];
-  });
-  const each = EACH.flatMap(({ kind, refresh }) => held.filter((source) => source.kind === kind).map((source) => ({ source, step: () => refresh(deps, input, source) })));
-  return carryOn(deps, [...standing, ...refused, ...each]);
+  const holding = await withTodoLists(deps, input, inside);
+  return runInTurn(deps, copy, updateItems(deps, input, copy, holding), false);
 };
-
-// What a lapsed sign-in fails with. It ends an update where any other failure does not, since every
-// source after it would fail the same way.
-const SIGNED_OUT = 'auth';
-
-// An update runs unattended, so a source that fails is named at once, counted, and passed over rather
-// than ending the run: one Loop workspace whose libraries could not be found cost every source after
-// it, run after run. The report lists it under the ones to try again, and the exit code says so.
-const carryOn = async (deps: RunSyncDeps, steps: ReadonlyArray<Refreshing>): Promise<RunOutcome> => runInTurn(steps.map(({ source, step }) => passingOver(deps, source, step)));
-
-// What names a source that failed, in the run's own words and in the report.
-type Failing = Pick<SyncedSource, 'kind' | 'id' | 'name'>;
-
-// The same step, made to cost only its own source when it fails.
-const passingOver = (deps: RunSyncDeps, source: Failing, step: Step): Step => {
-  const passing: Step = async () => passedOver(deps, source, step);
-  return passing;
-};
-
-// One source that fails costs only itself: it is named at once and counted, and the run goes on.
-const passedOver = async (deps: RunSyncDeps, source: Failing, step: Step): Promise<Result<SourceRun, StepError>> => {
-  const summary = await step();
-  if (summary.ok || summary.error.cause === SIGNED_OUT) return summary;
-  const name = sourceLabel(source);
-  deps.prompt.show(deps.view.sourceFailed(name, summary.error.step, summary.error.message));
-  return ok(failedRun(source, name, summary.error));
-};
-
-const failedRun = (source: Failing, name: string, error: StepError): SourceRun => ({
-  id: sourceKey(source),
-  kind: source.kind,
-  source: name,
-  summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
-  notes: {
-    skipped: [],
-    failed: [{ path: name, reason: `failed at ${error.step}: ${error.message}` }],
-    givenUp: [],
-    archived: [],
-    ...(isByOrderOnly(source.kind) ? { askAgain: PEOPLE_COMMAND } : {}),
-  },
-});
 
 const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SiteRef, StepError> | undefined> => {
   if (input.siteUrl !== undefined) return siteAt(deps, input.siteUrl);
@@ -778,43 +761,49 @@ const listedPlans = async (deps: RunSyncDeps, groups: ReadonlyArray<GroupSummary
   return [];
 };
 
-const oneSummary = (summary: Result<SourceRun, StepError>): Result<ReadonlyArray<SourceRun>, StepError> => (summary.ok ? ok([summary.value]) : summary);
-
-// Each site is summarised as it lands, so a run over many of them reports along the way. A site that
-// fails stops the run there rather than burying the reason under the ones after it; every site
-// finished before it keeps what it wrote, and a re-run resumes from its own checkpoint.
-// `alone` decides whether a site is asked about its libraries and a team about its channels.
-const runMany = async (deps: RunSyncDeps, input: RunSyncInput, chosen: Sources, alone = countOf(chosen) === 1): Promise<RunOutcome> =>
-  runInTurn([
-    ...chosen.sites.map((site) => () => siteWithLibraries(deps, input, site, alone)),
-    ...chosen.groups.map((group) => () => syncTheGroup(deps, input, group)),
-    ...chosen.todoLists.map((list) => () => syncTheTodoList(deps, input, list)),
-    ...chosen.teams.map((team) => () => teamWithChannels(deps, input, team, alone)),
-    ...chosen.notebooks.map((notebook) => () => syncTheNotebook(deps, input, notebook)),
-    ...chosen.lists.map((site) => listsStep(deps, input, site)),
-    ...chosen.plans.map((plan) => () => syncThePlan(deps, input, plan)),
-    ...standingSteps(deps, input, chosen.standing),
-  ]);
-
-// The lists of every site are taken the way `update` takes every source: a site whose lists fail is
-// passed over, since the sites after it have nothing to do with it.
-const listsStep = (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef): Step => {
-  const step: Step = async () => syncTheLists(deps, input, site);
-  return input.every?.includes('lists') === true ? passingOver(deps, { kind: 'lists', id: site.id, name: site.name }, step) : step;
+// Each site is summarised as it lands, so a run over many of them reports along the way.
+// `alone` decides whether a site is asked about its libraries and a team about its channels. What is
+// chosen is written down before anything is read, and the question still to be answered with it.
+const runMany = async (
+  deps: RunSyncDeps,
+  input: RunSyncInput,
+  copy: FirstCopy,
+  chosen: Sources,
+  { asks, alone, before = [] }: { readonly asks: boolean; readonly alone: boolean; readonly before?: ReadonlyArray<SourceRun> }
+): Promise<RunOutcome> => {
+  const entries = entriesOf(chosen, input);
+  const kept = await copy.change((now) => entries.map((entry) => withQuestion(entry, asks)).reduce(withSource, now));
+  return kept.ok
+    ? runInTurn(
+        deps,
+        copy,
+        entries.flatMap((entry) => chosenItem(deps, input, copy, entry, asks)),
+        alone,
+        before
+      )
+    : kept;
 };
 
-// The mailbox, the calendar and the people that were taken, after the numbered rows, as the picker
-// draws them.
-const standingSteps = (deps: RunSyncDeps, input: RunSyncInput, taken: ReadonlyArray<SourceKind>): ReadonlyArray<Step> =>
-  STANDING.filter(({ kind }) => taken.includes(kind)).map((source) => async () => source.refresh(deps, input));
+const isHolder = (source: ChosenSource): boolean => source.kind === 'site' || source.kind === 'team';
 
-const siteWithLibraries = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, alone: boolean): Promise<Result<SourceRun, StepError>> => {
-  const drives = await librariesFor(deps, site, input.driveIds, alone);
+const withQuestion = (entry: ChosenSource, asks: boolean): ChosenSource => (asks && isHolder(entry) ? { ...entry, open: true } : entry);
+
+const chosenItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource, asks: boolean): ReadonlyArray<Item> => {
+  const [item] = itemOf(deps, input, copy, source, false);
+  if (item === undefined) return [];
+  if (source.kind === 'site') return [{ ...item, step: async () => siteWithLibraries(deps, input, copy, source, asks) }];
+  return [source.kind === 'team' ? { ...item, step: async () => teamWithChannels(deps, input, copy, source, asks) } : item];
+};
+
+const siteWithLibraries = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource, asks: boolean): Promise<Result<SourceRun, StepError>> => {
+  const site = siteOf(source);
+  const drives = await keptParts(copy, source, await librariesFor(deps, site, input.driveIds, asks));
   return drives.ok ? syncOne(deps, input, site, drives.value) : drives;
 };
 
-const teamWithChannels = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSummary, alone: boolean): Promise<Result<SourceRun, StepError>> => {
-  const channels = await channelsFor(deps, team, alone);
+const teamWithChannels = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource, asks: boolean): Promise<Result<SourceRun, StepError>> => {
+  const team = { id: source.id, name: source.name };
+  const channels = await keptParts(copy, source, await channelsFor(deps, team, asks));
   return channels.ok ? syncOneTeam(deps, input, team, channels.value) : channels;
 };
 
@@ -843,16 +832,18 @@ const keepAllTodoLists = async (deps: RunSyncDeps, input: RunSyncInput): Promise
   if (!input.dryRun) await deps.allTodoLists?.keep();
 };
 
-const syncChosen = async (deps: RunSyncDeps, input: RunSyncInput, chosen: Exclude<Chosen, 'quit'>): Promise<Result<ReadonlyArray<SourceRun>, RunFailure>> => {
-  if (chosen === 'update-all') return updateEverything(deps, input);
-  if (chosen === 'mailbox') return oneSummary(await syncTheMailbox(deps, input));
-  if (chosen === 'people') return oneSummary(await syncThePeople(deps, input));
-  if (chosen === 'calendar') return oneSummary(await syncTheCalendar(deps, input));
+const syncChosen = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, chosen: Exclude<Chosen, 'quit'>, short: ReadonlyArray<Short>): Promise<RunOutcome> => {
+  if (chosen === 'update-all') return updateEverything(deps, input, copy);
   // The picker offers the chats as one row, which is every chat.
-  if (chosen === 'chats') return oneSummary(await syncTheChats(deps, { ...input, chats: true }));
-  // `all` is the one answer that takes the standing sources beside the numbered rows.
-  if (chosen.standing.length > 0) await keepAllTodoLists(deps, input);
-  return runMany(deps, { ...input, chats: true }, chosen);
+  const every = { ...input, chats: true };
+  if (typeof chosen === 'string') return runMany(deps, every, copy, { ...NOTHING, standing: [chosen] }, { asks: false, alone: true });
+  const one = countOf(chosen) === 1;
+  if (chosen.standing.length === 0) return runMany(deps, every, copy, chosen, { asks: one, alone: one });
+  // `all` is the one answer that takes the standing sources beside the numbered rows, and every source of
+  // a kind whose list was refused.
+  await keepAllTodoLists(deps, input);
+  const kept = await copy.change((now) => mergedShort(short).map(askedOfShort).reduce(withAsked, now));
+  return kept.ok ? runMany(deps, every, copy, chosen, { asks: false, alone: false }) : kept;
 };
 
 // What a run left behind, across every source it touched: the two numbers a reader wants before
@@ -868,9 +859,6 @@ const namedNotebook = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Re
   if (!listing.ok) return listing;
   return notebookFromOptions(deps, input, listing.value);
 };
-
-// A run `update` settles on its own.
-const updateRun = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome | undefined> => (input.command === 'update' ? updateEverything(deps, input) : undefined);
 
 // What looking up sources the command line names came to: nothing named, a refusal, or the part of
 // the run they add.
@@ -1021,31 +1009,37 @@ const gathered = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<
 
 // Only a site named by itself is asked which libraries to take. A team named on the command line is
 // a team meant for a script, and a kind taken whole is taken whole, so neither asks.
-const namedRun = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome | undefined> => {
+const namedRun = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome | undefined> => {
   const sources = await gathered(deps, input);
   if (sources === undefined || !sources.ok) return sources;
-  const alone = countOf(sources.value) === 1 && (input.siteId !== undefined || input.siteUrl !== undefined);
-  return runMany(deps, input, sources.value, alone);
+  const alone = countOf(sources.value) === 1;
+  const asks = alone && (input.siteId !== undefined || input.siteUrl !== undefined);
+  return runMany(deps, input, copy, sources.value, { asks, alone });
 };
 
-const pickAndSync = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
+// What a run that quit at the picker answers with: it did nothing, so it says nothing.
+const QUIT: ReadonlyArray<SourceRun> = [];
+
+const pickAndSync = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome> => {
   const picked = await chooseSite(deps, input);
   if (!picked.ok) return picked;
-  const { chosen, fromCache } = picked.value;
+  const { chosen, fromCache, short } = picked.value;
   // Quitting asks for nothing, so it pays for nothing: the stored list stands until a run that
   // actually works, where the listing rides alongside a sync that takes far longer than it does.
-  if (chosen === 'quit') return ok([]);
+  if (chosen === 'quit') return ok(QUIT);
   const since = input.since === undefined ? await askSince(deps, input) : ok(input.since);
   if (!since.ok) return since;
   const refreshing = fromCache ? refreshInBackground(deps) : Promise.resolve();
-  const chosenSummaries = await syncChosen(deps, { ...input, since: since.value }, chosen);
+  const chosenSummaries = await syncChosen(deps, { ...input, since: since.value }, copy, chosen, short);
   await refreshing;
   return chosenSummaries;
 };
 
 // `update` first, then the sources the command line names, then the picker.
-const chooseAndSync = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> =>
-  (await updateRun(deps, input)) ?? (await namedRun(deps, input)) ?? pickAndSync(deps, input);
+const chooseAndSync = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome> => {
+  if (input.command === 'update') return updateEverything(deps, input, copy);
+  return (await namedRun(deps, input, copy)) ?? pickAndSync(deps, input, copy);
+};
 
 // `--since` first, kept for the runs after it unless this is a dry run, which keeps nothing; then
 // whatever an earlier run kept. Neither leaves the reach undefined: the picker answers that by
@@ -1088,7 +1082,7 @@ export const createRunSync =
   async (input) => {
     const known = await knownSince(deps, input);
     if (known.ok && input.every?.includes('todo') === true) await keepAllTodoLists(deps, input);
-    const summaries: Result<ReadonlyArray<SourceRun>, RunFailure> = known.ok ? await chooseAndSync(deps, { ...input, since: known.value }) : known;
+    const summaries: Result<ReadonlyArray<SourceRun>, RunFailure> = known.ok ? await chooseAndSync(deps, { ...input, since: known.value }, NO_FIRST_COPY) : known;
     // A stopped run still reports: the sources it got through wrote their documents, and the file
     // says where it stopped so a short report is not read as a complete one.
     const ran = summaries.ok ? summaries.value : (summaries.error.ran ?? []);
