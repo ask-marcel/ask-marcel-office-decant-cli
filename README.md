@@ -960,11 +960,25 @@ password, the stubs Office leaves beside an open document, files that could not 
 moved aside because the source no longer has them.
 
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
-in all. This applies to each source, except to the messages of a chat, which each run asks for again. After the third run, the report of the source names the item
-one time, in a list of its own. ask-marcel-office-sync does not try the item again until it changes at the source.
-The report of the whole run names each item that ask-marcel-office-sync gave up on, on each run. Attachments and
-linked files in the mailbox and in group inboxes are different: the report names such a file one
-time, when ask-marcel-office-sync gives up on it.
+in all. This applies to each source, except to the messages of a chat, which each run asks for again.
+After the third run, the report of the source names the item one time, in a list of its own. Then
+ask-marcel-office-sync tries the item again when it changes at the source, and some items one time a day. If the try
+of a day fails, the report of the source names the item again. The report of the whole run names each item that
+ask-marcel-office-sync gave up on, on each run.
+
+- A document is tried one time a day when the cause can pass: Microsoft
+  365 was busy or did not answer, the sign-in was not valid, or the disk refused the write.
+  A file that ask-marcel-office-sync cannot convert is not tried again until it changes. A damaged Word or
+  PowerPoint file is different: for it, the program that converts files gives the same answer as when Microsoft
+  365 does not answer. Thus ask-marcel-office-sync tries such a file one time a day.
+- The try of a day is one question for each item, with no wait. When Microsoft 365 is busy or does not answer for
+  three such items in a row, the run stops these tries. The next run goes on with the items that wait longest.
+- A document that version 0.3.0 gave up is tried again by the first run of a later version, and then
+  one time a day when Microsoft 365 was busy or did not answer, the sign-in was not valid, or the disk refused
+  the write.
+- Each other item waits until it changes.
+
+The report names a file of a mail or of a group inbox thread one time when ask-marcel-office-sync gives up on it.
 
 A line of the report gives the cause that Microsoft 365 or ask-marcel-office-sync gave, for example
 `invalidRequest`. ask-marcel-office-sync tries each failed item again, so the line does not say that an error is
@@ -1855,7 +1869,7 @@ in all, whatever the dates say. It has to be remembered rather than found again:
 failed records nothing, so a newer thread that did land carries that stopping point past it, and
 no reading of the dates alone would ever reach it. The same holds for a thread that lands while one
 of the files it carried does not. After the third try the thread is named once under the heading
-that says it will not be tried again, by its topic rather than its id.
+that starts with `Failed 3 times.`, by its topic rather than its id.
 
 A thread folder is self-contained: everything a conversation carried or pointed at sits inside
 it, beside a card that says how it arrived. The one exception is a picture pasted into a message,

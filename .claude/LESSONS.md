@@ -513,3 +513,13 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   works", but a throttle of three hours says nothing of the chat, and a quiet chat has no new
   message that starts its count again: its messages were lost. The cap stays for a file or a picture.
   The load is kept low in another way: after two refused runs, one call without waits (`refusedRead`).
+- [decision] An item out of tries that can still arrive is asked for once a day, with the day of its last
+  try in the ledger (`asked`). This replaces "left alone until it changes" from 2026-09-08. A cursor
+  that moved past the item does not name it again, so the use case has to ask by itself: the calendar
+  by id, a channel by one read from the start, the others from their ledger or their whole listing.
+  Entries of 0.3.0 have no day: `given-up-again.ts` gives them one when a state is read, so the
+  syncs and their tests stay as they are.
+- [decision] The one try a day of all items out of tries shares one count (`last-tries.ts`): each call is made
+  without waits, and three busy answers in a row end these tries for the run. With the waits, 2,000 such
+  documents held the run for hours. An item that is not asked for keeps its day, and the work puts what waits
+  longest first (`lastTriesLast`), so each run goes on where the one before stopped.
