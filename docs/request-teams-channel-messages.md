@@ -6,7 +6,7 @@
 > `list-team-channel-message-replies` and `get-team-channel-message`, plus two the request did not
 > ask for, `convert-team-channel-message-to-markdown` and `convert-team-channel-messages-to-markdown`,
 > which render a post with its replies the way `convert-mail-to-markdown` renders a message.
-> `decant` took the dependency on 2026-09-11 and syncs the channels of every Team the user belongs
+> `ask-marcel-office-sync` took the dependency on 2026-09-11 and syncs the channels of every Team the user belongs
 > to, one adapter and one category entry as predicted, plus a use-case of its own because a channel
 > keeps a delta cursor where a group inbox keeps none. Kept as the record of what was asked for.
 
@@ -17,7 +17,7 @@ said in one cannot be read at all.
 
 ## Context
 
-`decant` mirrors Microsoft 365 into markdown for local agents. It already covers SharePoint
+`ask-marcel-office-sync` mirrors Microsoft 365 into markdown for local agents. It already covers SharePoint
 libraries, Loop workspaces, OneDrive, the Outlook mailbox, Microsoft 365 group inboxes and
 Microsoft To Do. The conversations people actually have during a working day are the gap, and they
 are in two places: Teams chats and Teams channels.
@@ -75,7 +75,7 @@ Two things would still help a consumer, in descending order of usefulness:
 
 ## What the consumer does meanwhile
 
-`decant` syncs Teams chats and does not offer Teams channels at all, rather than offering them and
+`ask-marcel-office-sync` syncs Teams chats and does not offer Teams channels at all, rather than offering them and
 failing per channel. The picker shows what can be read; a category that could never work would be a
 row that always errors.
 

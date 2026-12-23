@@ -7,12 +7,12 @@ In each gap, a part of a file does not arrive, and the other parts of the file a
 
 ## Context
 
-`decant` mirrors Microsoft 365 into markdown for local agents. `request-conversion-fidelity.md`
+`ask-marcel-office-sync` mirrors Microsoft 365 into markdown for local agents. `request-conversion-fidelity.md`
 asked for the structure of each converted document. Batches 10 to 12 of the same audit found three
 more gaps. In each gap, a part of a file is not in the answer that a consumer reads. A different
 command gives two of these parts, but with a cost that each section names.
 
-`decant` does not edit the text that the package returns: a gap goes upstream, not into a local
+`ask-marcel-office-sync` does not edit the text that the package returns: a gap goes upstream, not into a local
 workaround. Thus this request names each gap, the function that causes it, and what the consumer
 needs.
 
@@ -30,7 +30,7 @@ this function:
 - `convert-mail-attachment-zip-to-markdown` (line 16936)
 
 No option changes the limit. Thus no command gives the text of file 101 or of a file after it. A
-report saved as web pages, or a folder of scans, can hold more than 100 files. `decant` names the
+report saved as web pages, or a folder of scans, can hold more than 100 files. `ask-marcel-office-sync` names the
 files that stay in the zip in its report, for example `Contracts.zip, files 101 to 150`, but it
 cannot give their text.
 
@@ -50,7 +50,7 @@ The error text of the converter names one command that gives the bytes:
 attachments of the event. A consumer that needs one file reads all of them, and an event with large
 attachments gives one very large answer.
 
-Thus `decant` writes an event attachment as markdown only. It keeps no original file, and it does
+Thus `ask-marcel-office-sync` writes an event attachment as markdown only. It keeps no original file, and it does
 not keep a picture, because the converter cannot convert a picture to markdown.
 
 We ask for `get-calendar-event-attachment` on `/me/events/{event-id}/attachments/{attachment-id}`,
@@ -64,7 +64,7 @@ position in the text (line 7302). mammoth does not read headers and footers. Wit
 and footer part, but it ignores the pictures in these parts. Thus a logo or a stamp in a header does
 not arrive.
 
-Before batch 12, `decant` got all the pictures of a Word document from `extract-drive-item-images`,
+Before batch 12, `ask-marcel-office-sync` got all the pictures of a Word document from `extract-drive-item-images`,
 also the pictures of the headers. Since batch 12, it uses `inlineImages`, because each picture then
 keeps its position in the text. It does not call that command for a Word document: that command
 gives each picture part again, also the pictures of the body, which then arrive two times.
@@ -74,7 +74,7 @@ footers" part of the metadata block can give each one as a `data:` picture link,
 
 ## What the consumer does meanwhile
 
-`decant` names each file that stays in a large zip in its report. It writes each event attachment
+`ask-marcel-office-sync` names each file that stays in a large zip in its report. It writes each event attachment
 as markdown, and its report names each picture that it does not keep. It does not keep a picture in
 a header or a footer of a Word document.
 
@@ -86,9 +86,9 @@ because the pictures of headers and footers are usually logos.
 
 ## What changes in the consumer when this lands
 
-- Item 1: `decant` reads each zip in steps of 100, and unpacks all of its files. The report then
+- Item 1: `ask-marcel-office-sync` reads each zip in steps of 100, and unpacks all of its files. The report then
   names no file that stays in a zip.
-- Item 2: `decant` can do the same steps for an event attachment as for a mail attachment: it keeps
+- Item 2: `ask-marcel-office-sync` can do the same steps for an event attachment as for a mail attachment: it keeps
   the original file, keeps a picture as a file and unpacks a zip.
-- Item 3: no change in `decant`. It cuts each `data:` picture of the text to a file, also in the
+- Item 3: no change in `ask-marcel-office-sync`. It cuts each `data:` picture of the text to a file, also in the
   metadata block.

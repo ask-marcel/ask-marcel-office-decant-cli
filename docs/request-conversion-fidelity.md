@@ -7,11 +7,11 @@ Its structure does not: tables, lists, lines and the place of each picture.
 
 ## Context
 
-`decant` mirrors Microsoft 365 into markdown for local agents. On 2026-10-13 an audit examined one
+`ask-marcel-office-sync` mirrors Microsoft 365 into markdown for local agents. On 2026-10-13 an audit examined one
 real export, made on Windows: 1,334 files, 854 of them markdown. Most of the format faults that it
 found come from the conversions in this package.
 
-`decant` does not edit the text that the package returns: a gap goes upstream, not into a local
+`ask-marcel-office-sync` does not edit the text that the package returns: a gap goes upstream, not into a local
 workaround. Thus this request names each fault, the function that causes it, and what the consumer
 needs.
 
@@ -47,7 +47,7 @@ the parts that a reader uses.
 
 ## 3. Pictures in mail attachments
 
-`download-drive-item-as-markdown` accepts `inlineImages`, so `decant` can put each picture of a
+`download-drive-item-as-markdown` accepts `inlineImages`, so `ask-marcel-office-sync` can put each picture of a
 library document where it is in the text. `convert-mail-attachment-to-markdown` does not accept it
 (schema at lines 15378-15385), so a Word file attached to a mail keeps its pictures in a list at the
 end. Also, `extract-drive-item-images` sorts the picture parts by name (line 9784), so `image10`
@@ -103,20 +103,20 @@ The turndown rules give these faults in the mail notes:
 | Fault | Count in the export |
 |---|---|
 | Bold that starts on one line and ends on another (`**Jane Doe  \nManaging Director  \n**`) | 93 notes, mail and Word |
-| Link text on two lines | 8 of the 140 cases (the other 132 come from decant's own calendar text) |
+| Link text on two lines | 8 of the 140 cases (the other 132 come from ask-marcel-office-sync's own calendar text) |
 | Text such as `<font color=red>` written as raw HTML, because `<` is not escaped | 1 note |
 
 We ask to close and open bold and links again at each `<br>`, and to escape `<` in text. Also, an
 event or a contact attached to a mail keeps its `cid:` pictures (lines 15233-15240). We ask for the
 same `[inline image: name]` placeholder that a mail body gets.
 
-The export also has links with no text, such as `[](https://www.pepco.pl)`. decant makes most of
+The export also has links with no text, such as `[](https://www.pepco.pl)`. ask-marcel-office-sync makes most of
 them: it removes a picture placeholder that was the only text of a link. Thus they are not part of
 this request.
 
 ## 8. Message ids that do not change
 
-When a mail moves to another folder, Graph gives it a new id. `decant` then sees a new message and
+When a mail moves to another folder, Graph gives it a new id. `ask-marcel-office-sync` then sees a new message and
 writes the whole conversation again. The Graph client (lines 1610-1622) sends no
 `Prefer: IdType="ImmutableId"` header, and the string `ImmutableId` does not occur in the package.
 
@@ -125,7 +125,7 @@ message keeps its id when it moves.
 
 ## What the consumer does meanwhile
 
-`decant` does not edit the text that the package returns, so the faults above stay visible. It
+`ask-marcel-office-sync` does not edit the text that the package returns, so the faults above stay visible. It
 repairs the faults that are its own: picture links with spaces, paths on Windows, and the place of
 the pictures in library documents, with the `inlineImages` option that exists today.
 
@@ -137,9 +137,9 @@ each of them the text is there.
 
 ## What changes in the consumer when this lands
 
-- Items 1, 4, 5, 6 and 7: nothing. `decant` takes the new version, and the next conversion of each
+- Items 1, 4, 5, 6 and 7: nothing. `ask-marcel-office-sync` takes the new version, and the next conversion of each
   file gets the better text.
-- Item 2: `decant` passes the compact option, if the compact form is an option.
-- Item 3: `decant` asks for `inlineImages` on mail attachments too, as it does for library documents.
-- Item 8: `decant` passes the option on its mail calls. A move to another folder then changes only
+- Item 2: `ask-marcel-office-sync` passes the compact option, if the compact form is an option.
+- Item 3: `ask-marcel-office-sync` asks for `inlineImages` on mail attachments too, as it does for library documents.
+- Item 8: `ask-marcel-office-sync` passes the option on its mail calls. A move to another folder then changes only
   the folder of the message, not the whole conversation.

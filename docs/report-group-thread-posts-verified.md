@@ -23,7 +23,7 @@ converter would match how the mail commands are shaped. 2.5.0 ships six commands
 
 A second tenant, unrelated to the one the commands were built against: 3 unified groups, 13 threads,
 14 posts. Read-only, through the CLI binary and again through the library entry point
-(`commands['list-group-thread-posts'].execute(graph, params)`), which is the route `decant` uses.
+(`commands['list-group-thread-posts'].execute(graph, params)`), which is the route `ask-marcel-office-sync` uses.
 
 `list-group-thread-posts` returns the full HTML `body.content` where `list-group-threads` returns a
 truncated `preview`. The `from` / `sender` split the summary documents is exactly what arrives:
@@ -67,7 +67,7 @@ same applies to a post whose only images are inline, which is the case the chang
 
 ## The one thing outstanding
 
-npm serves 2.4.0. A consumer pinning `^2.4.0`, which is what `decant` does today, resolves the
+npm serves 2.4.0. A consumer pinning `^2.4.0`, which is what `ask-marcel-office-sync` does today, resolves the
 registry copy and cannot call any of the six commands, whatever is linked globally on the machine.
 Publishing 2.5.0 is the whole of what is left.
 
@@ -86,7 +86,7 @@ right answer: the group route was tested here and it works.
 
 ## Where the ball is now
 
-For `decant` the remaining work is entirely local. The library gives it posts, bodies, authors,
+For `ask-marcel-office-sync` the remaining work is entirely local. The library gives it posts, bodies, authors,
 dates and a markdown renderer; what does not exist yet is a group source: a reader port over these
 commands, a picker entry beside `m) My mailbox`, and a per-group state file. Thread identity is free
 here, since Graph hands out a stable thread id and none of the RFC `References` reconstruction the

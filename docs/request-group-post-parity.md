@@ -3,7 +3,7 @@
 > **Resolved in `ask-marcel-office-cli` 2.6.0.** All three commands landed, named as the mail
 > siblings: `convert-group-post-attachment-to-pdf`, `extract-group-post-attachment-images` and
 > `extract-sharepoint-links-in-group-post`, each taking `--group-id`, `--thread-id`, `--post-id`
-> and, for the first two, `--attachment-id`. `decant` took the dependency and wired all three on
+> and, for the first two, `--attachment-id`. `ask-marcel-office-sync` took the dependency and wired all three on
 > 2026-09-09; the prediction below held exactly, three methods in one adapter and nothing else.
 > Kept as the record of what was asked for and why.
 
@@ -15,7 +15,7 @@ does not arrive the way the same file would if it had been attached to an ordina
 ## Context
 
 2.5.0 closed the gap `request-group-thread-posts.md` asked about, and closed it well: a consumer can
-now read a group inbox thread by thread and post by post, with the full HTML body. `decant` was
+now read a group inbox thread by thread and post by post, with the full HTML body. `ask-marcel-office-sync` was
 built on it the same day and mirrors a group inbox into markdown, one document per thread, through
 exactly the same rendering path its mailbox sync uses.
 
@@ -39,7 +39,7 @@ conversions and the link scan are what is not.
 
 ## What the consumer does meanwhile
 
-`decant`'s group adapter answers each honestly rather than approximately, which is the behaviour a
+`ask-marcel-office-sync`'s group adapter answers each honestly rather than approximately, which is the behaviour a
 missing command should produce:
 
 - the PDF render returns `unrenderable` with the reason, so the thread records that no PDF exists
