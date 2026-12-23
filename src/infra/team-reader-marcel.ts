@@ -1,7 +1,8 @@
 import { parsePostsDelta, withOwner } from '../domain/channel-post.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
-import { ok } from '../domain/result.ts';
-import type { TeamReader } from '../use-cases/ports/team-reader.ts';
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import type { CutPost, TeamReader, TeamReaderError } from '../use-cases/ports/team-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
 import { everyPage, everyEntry } from './every-page.ts';
 import { readString } from './mail-reader-marcel.ts';
@@ -24,6 +25,21 @@ const named = (raw: unknown): { readonly id: string; readonly name: string } | u
 // changed on or after a day. The last instant before the day says the same thing to Graph.
 const changedFrom = (since: string | undefined): { readonly since?: string } => (since === undefined ? {} : { since: new Date(Date.parse(since) - 1).toISOString() });
 
+// The library gives a post whose replies were refused, or were too many, as a success, and says so in
+// its `note` only. A post filed from the first would stand in the copy without its replies for good.
+const REPLIES_REFUSED = /\breplies fetch failed\b/;
+const REPLIES_CUT = /\breplies truncated after \d+ pages \((\d+) replies rendered\)/;
+
+const noteOf = (answer: unknown): string => readString(answer, 'note') ?? '';
+
+const textOf = (answer: unknown): string | CutPost => {
+  const text = readString(answer, 'text') ?? '';
+  const held = REPLIES_CUT.exec(noteOf(answer))?.[1];
+  return held === undefined ? text : { text, newestReplies: Number(held) };
+};
+
+const withoutReplies = (error: TeamReaderError): Result<never, TeamReaderError> => err({ ...error, message: `its replies could not be read: ${error.message}` });
+
 export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
   // Who is signed in, asked of Graph once for the reader, and only when a post carries its replies.
   let signedIn: Promise<string | undefined> | undefined;
@@ -39,6 +55,8 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
     const own = await ownId();
     return own === undefined ? posts : withOwner(posts, own);
   };
+
+  const rendered = async (post: Record<string, string>): Promise<Result<unknown, TeamReaderError>> => call('convert-team-channel-message-to-markdown', post);
 
   return {
     listTeams: () => everyEntry(call, { name: 'list-joined-teams', params: {} }, named),
@@ -58,9 +76,18 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
       const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
       return ok(deltaLink === undefined ? { posts } : { posts, deltaLink });
     },
+    // Refused replies are asked for by themselves, one of them: the call waits out a busy Graph, and its
+    // error tells a refusal that can pass from one that cannot, which the note of the library does not.
     postMarkdown: async (teamId, channelId, postId) => {
-      const raw = await call('convert-team-channel-message-to-markdown', { teamId, channelId, messageId: postId });
-      return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+      const post = { teamId, channelId, messageId: postId };
+      const first = await rendered(post);
+      if (!first.ok || !REPLIES_REFUSED.test(noteOf(first.value))) return first.ok ? ok(textOf(first.value)) : first;
+      const replies = await call('list-team-channel-message-replies', { ...post, top: '1' });
+      if (!replies.ok) return withoutReplies(replies.error);
+      const second = await rendered(post);
+      if (!second.ok) return second;
+      const note = noteOf(second.value);
+      return REPLIES_REFUSED.test(note) ? withoutReplies({ kind: 'transient', message: note }) : ok(textOf(second.value));
     },
   };
 };

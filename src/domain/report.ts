@@ -51,6 +51,9 @@ export const PROTECTED_REASON = 'locked with a password, so nothing could be rea
 // changes that, only its owner can. So it is left in place with this reason, and not tried again.
 export const NO_ACCESS_REASON = 'no access: you cannot open it at the source, ask its owner to share it with you';
 
+// The file a link led to is no longer there: deleted, moved, or no longer shared by that link.
+export const GONE_REASON = 'the link leads to no file: it was deleted or moved at the source, or the link was withdrawn';
+
 // The library reads the first members of a larger archive and leaves the rest in it; no run reads
 // more, so the archive is said once, with what it left, rather than tried again.
 export const cutArchiveReason = (read: number, total: number): string =>
@@ -67,6 +70,13 @@ const keptBack = (cut: ArchiveCut): string => (cut.total === cut.read + 1 ? `fil
 export const cutArchiveEntry = (path: string, cut: ArchiveCut): ReportEntry => ({
   path: `${path}, ${keptBack(cut)}`,
   reason: `the converter reads the first ${cut.read} files of an archive`,
+});
+
+// The line of a Teams post with more replies than the library reads, named the same way: by what is not
+// in the note. A read that did not count them says so with no number.
+export const cutPostEntry = (path: string, newest: number, older: number): ReportEntry => ({
+  path: older === 0 ? `${path}, older replies` : `${path}, older replies (${older})`,
+  reason: `the note holds the ${newest} newest replies of a post`,
 });
 
 export const LOCK_FILE_REASON = 'a file Office leaves beside a document while it is open, holding no content of its own';
