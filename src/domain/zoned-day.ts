@@ -70,8 +70,13 @@ export const markedDayIn = (instantIso: string, zone: string): string => {
 const DAY_MS = 86_400_000;
 const DAY_LENGTH = 'YYYY-MM-DD'.length;
 
-// The day before, and none for a day nobody lived, which is where a message with no time is filed.
-export const dayBefore = (day: string): string | undefined => {
+const daysOn = (day: string, count: number): string | undefined => {
   const at = Date.parse(`${day}T00:00:00Z`);
-  return Number.isNaN(at) ? undefined : new Date(at - DAY_MS).toISOString().slice(0, DAY_LENGTH);
+  return Number.isNaN(at) ? undefined : new Date(at + count * DAY_MS).toISOString().slice(0, DAY_LENGTH);
 };
+
+// The day before and the day after, and none for a day nobody lived, which is where a message with no
+// time is filed.
+export const dayBefore = (day: string): string | undefined => daysOn(day, -1);
+
+export const dayAfter = (day: string): string | undefined => daysOn(day, 1);

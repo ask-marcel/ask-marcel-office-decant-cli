@@ -5,20 +5,23 @@ import { renderFrontMatter, withFrontMatter } from './front-matter.ts';
 import type { FrontMatterField } from './front-matter.ts';
 import { linkDestination } from './markdown-link.ts';
 import { compareText } from './utilities/compare-text.ts';
-import { dayIn, timeIn } from './zoned-day.ts';
+import { filedDay } from './zone-cuts.ts';
+import type { ZoneCut } from './zone-cuts.ts';
+import { UNDATED_TIME, timeIn } from './zoned-day.ts';
 
 // The messages of one chat that fall on one day, where the knowledge base counts its days.
 export type DayMessages = { readonly day: string; readonly messages: ReadonlyArray<ChatMessage> };
 
 // A chat is read page by page and can be read twice over one stretch, so a message can come more than
 // once: the one read last stands. Within a day the messages go in the order they were written, two of
-// one instant in the order of their ids, so a day reads the same on every run.
-export const byDay = (messages: ReadonlyArray<ChatMessage>, zone: string): ReadonlyArray<DayMessages> => {
+// one instant in the order of their ids, so a day reads the same on every run. `cuts` are the changes of
+// the zone since the chat was first filed.
+export const byDay = (messages: ReadonlyArray<ChatMessage>, zone: string, cuts: ReadonlyArray<ZoneCut> = []): ReadonlyArray<DayMessages> => {
   const latest = [...new Map(messages.map((message) => [message.id, message])).values()];
   const ordered = latest.toSorted((left, right) => compareText(left.sent, right.sent) || compareText(left.id, right.id));
   const days = new Map<string, ChatMessage[]>();
   for (const message of ordered) {
-    const day = dayIn(message.sent, zone);
+    const day = filedDay(message.sent, zone, cuts);
     days.set(day, [...(days.get(day) ?? []), message]);
   }
   return [...days.entries()].toSorted(([left], [right]) => compareText(left, right)).map(([day, held]) => ({ day, messages: held }));
@@ -82,19 +85,23 @@ const fileLine = (file: FileLine): string => {
 
 const TIME_START = 'YYYY-MM-DD '.length;
 
-// The hour is told where the knowledge base counts its days, the day being the note itself.
-const heading = (message: ChatMessage, zone: string): string => `### ${timeIn(message.sent, zone).slice(TIME_START)} · ${message.author}`;
+// The hour is told where the knowledge base counts its days, the day being the note itself. After a change
+// of the zone a note can hold a message of the day beside it, which gives its day too.
+const heading = (message: ChatMessage, day: string, zone: string): string => {
+  const time = timeIn(message.sent, zone);
+  return `### ${time.startsWith(day) || time === UNDATED_TIME ? time.slice(TIME_START) : time} · ${message.author}`;
+};
 
 // The id the rows of the change file name the message by.
 const idLine = (message: ChatMessage): string => `message_id \`${message.id}\``;
 
-const messageBlock = (noted: NotedMessage, zone: string): string => {
+const messageBlock = (noted: NotedMessage, day: string, zone: string): string => {
   const text = withPictures(noted);
   const files = noted.files.map(fileLine).join('\n');
-  return [heading(noted.message, zone), idLine(noted.message), text, files].filter((part) => part.length > 0).join('\n\n');
+  return [heading(noted.message, day, zone), idLine(noted.message), text, files].filter((part) => part.length > 0).join('\n\n');
 };
 
 // One day of one chat: who was in it, then each message under the hour it was written and who wrote
 // it, with its pictures in their place and its files listed under it.
 export const renderDayNote = (input: DayNoteInput): string =>
-  withFrontMatter(renderFrontMatter(fieldsOf(input)), [`# ${input.chat}, ${input.day}`, ...input.messages.map((noted) => messageBlock(noted, input.zone))].join('\n\n'));
+  withFrontMatter(renderFrontMatter(fieldsOf(input)), [`# ${input.chat}, ${input.day}`, ...input.messages.map((noted) => messageBlock(noted, input.day, input.zone))].join('\n\n'));
