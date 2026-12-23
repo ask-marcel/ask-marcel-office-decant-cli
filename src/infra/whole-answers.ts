@@ -40,6 +40,15 @@ const fileOf = (size: number | undefined): string => (size === undefined ? 'a fi
 
 const refuseEmpty = (answer: GraphAnswer, what: string): GraphAnswer => (sizeOf(answer) === 0 ? nothingFor(what) : answer);
 
+// A short file is no proof of a cut one: SharePoint writes properties into an Office file and lists
+// another size than it sends. A cut falls at another place each time, so the file is asked for once
+// more, and the same length two times is the length it has.
+const settleShort = async (first: number, size: number, again: () => Promise<GraphAnswer>): Promise<GraphAnswer> => {
+  const second = await again();
+  const length = sizeOf(second);
+  return length === undefined || length === first || length >= size ? second : failedRead(`Microsoft answered with ${first} and then ${length} bytes for ${fileOf(size)}`);
+};
+
 // The graph for one call of a command. The library reads the metadata of a file just before its
 // content, so the size kept here is the one of now, not the one of the listing. An empty answer asks
 // for it once more: a file emptied between the two reads is really empty.
@@ -57,17 +66,21 @@ export const withWholeAnswers = (graph: unknown): unknown => {
 
   // Only a file of a drive can really be empty, and its size says so. Even an empty notebook page
   // comes as the HTML around it, and a picture or an attached email of 0 bytes is none.
-  const wholeFile = async (item: string, answer: GraphAnswer): Promise<GraphAnswer> => {
-    if (sizeOf(answer) !== 0) return answer;
-    const asked = await get(item);
-    if (!asked.ok) return asked;
+  const wholeFile = async (item: string, rendered: boolean, answer: GraphAnswer, again: () => Promise<GraphAnswer>): Promise<GraphAnswer> => {
+    const length = sizeOf(answer);
+    if (length === 0) {
+      const asked = await get(item);
+      if (!asked.ok) return asked;
+      const size = sizes.get(item);
+      return size === 0 ? answer : nothingFor(fileOf(size));
+    }
     const size = sizes.get(item);
-    return size === 0 ? answer : nothingFor(fileOf(size));
+    return length === undefined || size === undefined || rendered || length >= size ? answer : settleShort(length, size, again);
   };
 
-  const whole = (path: string, answer: GraphAnswer): GraphAnswer | Promise<GraphAnswer> => {
+  const whole = (path: string, answer: GraphAnswer, again: () => Promise<GraphAnswer>): GraphAnswer | Promise<GraphAnswer> => {
     const file = DRIVE_CONTENT.exec(path);
-    if (file?.[1] !== undefined) return wholeFile(file[1], answer);
+    if (file?.[1] !== undefined) return wholeFile(file[1], file[2] !== undefined, answer, again);
     return refuseEmpty(answer, NOTEBOOK_PAGE.test(path) ? 'a page of a notebook' : 'an item');
   };
 
@@ -75,13 +88,13 @@ export const withWholeAnswers = (graph: unknown): unknown => {
     const answer = await graph.getBinary(path, ...rest);
     const redirect = redirectOf(answer);
     if (redirect !== undefined) redirects.set(redirect, path);
-    return whole(path, answer);
+    return whole(path, answer, () => graph.getBinary(path, ...rest));
   };
 
   const fetchUrl: Ask = async (url, ...rest) => {
     const answer = await graph.fetchUrl(url, ...rest);
     const path = redirects.get(url);
-    return path === undefined ? answer : whole(path, answer);
+    return path === undefined ? answer : whole(path, answer, () => graph.fetchUrl(url, ...rest));
   };
 
   const media = graph.teamsChatMedia;
