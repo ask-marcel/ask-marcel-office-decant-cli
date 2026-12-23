@@ -44,6 +44,10 @@ const lineOf = (run: string, source: ProblemSource, list: ProblemList, entry: Re
     message: readableReason(entry.reason),
     message_id: entry.messageId ?? null,
     url: entry.url ?? null,
+    // Left out of the line when the entry has none.
+    chat_id: entry.chatId,
+    team_id: entry.teamId,
+    channel_id: entry.channelId,
   });
 
 // The lines of the problem file, in the order the sources ran. Equal lines go in one time, as the

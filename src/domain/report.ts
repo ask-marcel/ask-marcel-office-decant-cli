@@ -11,6 +11,10 @@ export type ReportEntry = {
   readonly item?: string;
   readonly messageId?: string;
   readonly url?: string;
+  // The full chat, or the full channel, that the line is about: two chats can have one name.
+  readonly chatId?: string;
+  readonly teamId?: string;
+  readonly channelId?: string;
 };
 
 // What one source left behind. Named here rather than beside the use-case that fills it, so both the
