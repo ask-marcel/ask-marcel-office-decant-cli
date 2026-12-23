@@ -1,5 +1,6 @@
 import { SETTINGS_FILE, parseKeptZone, parseSettings, serializeSettings } from '../domain/sync-window.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
+import { isSameZone } from '../domain/zone-names.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { rememberChatsZone } from '../use-cases/chats-zone.ts';
@@ -27,7 +28,7 @@ export const keepZone = async (files: Files, logger: Logger, kbRoot: string, zon
   const text = await files.readText(path);
   if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err({ step: 'readSince', cause: text.error.kind, message: text.error.message });
   const kept = parseKeptZone(text.value);
-  if (kept === zone) return ok(undefined);
+  if (kept !== undefined && isSameZone(kept, zone)) return ok(undefined);
   const remembered = kept === undefined ? ok(undefined) : await rememberChatsZone(files, kbRoot, kept);
   if (!remembered.ok) return remembered;
   const since = parseSettings(text.value);

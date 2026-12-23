@@ -30,4 +30,14 @@ describe('the zone a knowledge base keeps', () => {
 
     expect(await readKeptConfig(INPUT, files)).toMatchObject({ timezone: 'Asia/Shanghai' });
   });
+
+  it('the other name of the same zone, as another system gives it, leaves the settings as they are', async () => {
+    const settings = '{ "sinceDays": 7, "timezone": "Asia/Calcutta" }';
+    const files = createFilesFake({ texts: { 'kb/.sync-settings.json': settings } });
+
+    await keepZone(files, createLoggerFake(), 'kb', 'Asia/Kolkata');
+
+    expect(await readKeptConfig(INPUT, files)).toMatchObject({ timezone: 'Asia/Calcutta' });
+    expect(files.written.get('kb/.sync-settings.json')).toBe(settings);
+  });
 });
