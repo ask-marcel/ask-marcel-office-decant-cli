@@ -137,6 +137,82 @@ describe('an answer of Microsoft that carries no bytes', () => {
   });
 });
 
+describe('an answer of Microsoft that carries fewer bytes than the file has', () => {
+  it('is asked for again, and the whole file is what counts', async () => {
+    const { graph, asked } = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(400), bytes(900)],
+    });
+
+    expect(await download(graph)).toEqual(bytes(900));
+    expect(asked).toEqual([FILE, CONTENT, REDIRECT, REDIRECT]);
+  });
+
+  it('is a read that failed when the second answer has another length and is short too', async () => {
+    const { graph } = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(400), bytes(500)],
+    });
+
+    expect(await download(graph)).toEqual(
+      err({
+        type: 'network_error',
+        message: 'Microsoft answered with 400 and then 500 bytes for a file of 900 bytes',
+      })
+    );
+  });
+
+  it('stands when Microsoft gives the same length two times: SharePoint lists some Office files larger than it sends them', async () => {
+    const { graph } = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(880), bytes(880)],
+    });
+
+    expect(await download(graph)).toEqual(bytes(880));
+  });
+
+  it('is a read that failed when the second answer is a refusal', async () => {
+    const refused = err({
+      type: 'api_error' as const,
+      status: 503,
+      message: 'busy',
+    });
+    const { graph } = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(400), refused],
+    });
+
+    expect(await download(graph)).toEqual(refused);
+  });
+
+  it('is not measured for what Microsoft renders of the file, nor for a file as long as its size or longer', async () => {
+    const rendered = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(400), bytes(1)],
+    });
+    const whole = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(900), bytes(1)],
+    });
+    const longer = readerOf({
+      meta: ok({ size: 900 }),
+      content: TO_REDIRECT,
+      followed: [bytes(950), bytes(1)],
+    });
+
+    expect(await download(rendered.graph, `${CONTENT}?format=pdf`)).toEqual(bytes(400));
+    expect(await download(whole.graph)).toEqual(bytes(900));
+    expect(await download(longer.graph)).toEqual(bytes(950));
+    expect(whole.asked).toEqual([FILE, CONTENT, REDIRECT]);
+  });
+});
+
 describe('every other answer', () => {
   it('passes as it came: a refusal, an address nobody was sent to, and an answer without a size', async () => {
     const refused = err({
