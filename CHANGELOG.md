@@ -28,11 +28,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
   failed, with exit code 3, until its messages come. If you used 0.3.0, you have nothing to do: the first run of
   this version reads the chats that 0.3.0 gave up.
-- **A document, a mail thread, a thread of a group inbox or an event that failed three times is tried again one time a day.** Before, one that Microsoft 365 did not
-  give in three runs was missing until it changed at the source. Now a run asks for it one time a day until it arrives.
-  A file that cannot be converted still waits for a change. If you used 0.3.0, you have nothing to do: the first run
-  asks again for what 0.3.0 gave up. When Microsoft 365 is busy for three such items in a row, the run stops these
-  tries, and the next run goes on.
+- **An item that failed three times is tried again one time a day.** Before, a document, a mail thread, a post, a
+  notebook page or an event that Microsoft 365 did not give in three runs was missing until it changed at the source.
+  Now a run asks for it one time a day until it arrives. A file that cannot be converted still waits for a change.
+  If you used 0.3.0, you have nothing to do: the first run asks again for what 0.3.0 gave up. Two cases do not
+  come back by themselves. A file of a mail or of a group inbox thread waits until the thread gets a new message; for
+  a mail, `ask-marcel-office-sync get` with its address gets the mail with its files. A document waits until somebody
+  changes it, if ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items in a row, the run
+  stops these tries, and the next run goes on.
 - **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
   deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
   does not have it.

@@ -193,7 +193,7 @@ const TODO = {
 const JANE = { id: 'jane', name: 'Jane Doe', title: '', department: '', email: '', phones: [], office: '', enabled: true, member: true, manager: undefined };
 const LIST = { id: 'l1', name: 'Issues', description: '', webUrl: '', template: 'genericList', hidden: false };
 
-const ALL_SOURCES: ReadonlyArray<AskedSource> = [
+export const ASKED_SOURCES: ReadonlyArray<AskedSource> = [
   { name: 'a document of a library', run: (turn) => libraryRun(turn, ITEM, { failItems: { '01ABC': { kind: 'transient', message: 'timeout' } } }), landed: 'Plan.pdf.md' },
   { name: 'an event that cannot be read', run: (turn) => calendarRun(turn, { failEvents: ['a'] }), landed: 'Offsite.md' },
   { name: 'an event whose attachments cannot be listed', run: (turn) => calendarRun(turn, { failListing: ['a'] }), landed: 'Venues.xlsx.md' },
@@ -283,6 +283,3 @@ const ALL_SOURCES: ReadonlyArray<AskedSource> = [
     },
   },
 ];
-
-// The sources that ask for an item one time a day.
-export const ASKED_SOURCES: ReadonlyArray<AskedSource> = ALL_SOURCES.filter(({ name }) => /^(?:a document|an event|a mail|a thread|a file of)/.test(name));
