@@ -1,4 +1,3 @@
-import { dayBefore } from './zoned-day.ts';
 import { chatFolderName, chatName } from './chat.ts';
 import type { Chat, ChatKind } from './chat.ts';
 import type { DayMessages } from './chat-document.ts';
@@ -13,6 +12,9 @@ import { isGivenUp, parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { parseCuts } from './zone-cuts.ts';
+import type { ZoneCut } from './zone-cuts.ts';
+import { dayBefore } from './zoned-day.ts';
 
 export const CHATS_STATE_VERSION = 1;
 
@@ -44,6 +46,8 @@ export type ChatRecord = {
   readonly kind: ChatKind;
   readonly lastMessageAt: string;
   readonly since?: string;
+  // The changes of the zone since the chat was first filed, absent when there was none.
+  readonly cuts?: ReadonlyArray<ZoneCut>;
   readonly days: Readonly<Record<string, DayRecord>>;
 };
 
@@ -55,6 +59,9 @@ export type ChatsState = {
   readonly source: typeof CHATS_SOURCE;
   readonly lastRun: string;
   readonly follow: Follow;
+  // The zone that the days are counted in before the first cut of each chat. Absent from a state of an
+  // earlier version, which counted in the zone that the knowledge base kept.
+  readonly zone?: string;
   readonly chats: Readonly<Record<string, ChatRecord>>;
   // The chats a read left unfinished, by chat id, three runs at most on the same last message.
   readonly retry?: Attempts;
@@ -97,12 +104,14 @@ const kindOf = (raw: string | undefined): ChatKind => KINDS.find((kind) => kind 
 
 const chatOf = (entry: Record<string, unknown>): ChatRecord => {
   const since = readString(entry, 'since');
+  const cuts = parseCuts(entry['cuts']);
   return {
     name: readString(entry, 'name') ?? '',
     folder: readString(entry, 'folder') ?? '',
     kind: kindOf(readString(entry, 'kind')),
     lastMessageAt: readString(entry, 'lastMessageAt') ?? '',
     ...(since === undefined ? {} : { since }),
+    ...(cuts.length === 0 ? {} : { cuts }),
     days: recordsOf(entry['days'], dayOf),
   };
 };
@@ -112,11 +121,13 @@ const chatOf = (entry: Record<string, unknown>): ChatRecord => {
 export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateError> => {
   if (!isRecord(raw) || raw['version'] !== CHATS_STATE_VERSION) return err({ kind: 'malformed', message: 'not a chats state of this version' });
   const retry = parseAttempts(raw['retry']);
+  const zone = readString(raw, 'zone');
   return ok({
     version: CHATS_STATE_VERSION,
     source: CHATS_SOURCE,
     lastRun: readString(raw, 'lastRun') ?? '',
     follow: raw['follow'] === 'all' ? 'all' : stringsOf(raw['follow']),
+    ...(zone === undefined ? {} : { zone }),
     chats: recordsOf(raw['chats'], chatOf),
     ...(retry === undefined ? {} : { retry }),
     ...pruneMarkOf(raw),
@@ -221,12 +232,13 @@ export const dayWork = (record: ChatRecord | undefined, readFromDay: string | un
 };
 
 // The record of a chat as this run found it: the name follows the chat, the folder stays.
-export const chatRecord = (read: ChatRead, before: ChatRecord | undefined, since: string | undefined): ChatRecord => ({
+export const chatRecord = (read: ChatRead, before: ChatRecord | undefined, since: string | undefined, cuts: ReadonlyArray<ZoneCut> = []): ChatRecord => ({
   name: chatName(read.chat),
   folder: read.folder,
   kind: read.chat.kind,
   lastMessageAt: read.chat.lastMessageAt,
   ...(since === undefined ? {} : { since }),
+  ...(cuts.length === 0 ? {} : { cuts }),
   days: before?.days ?? {},
 });
 
