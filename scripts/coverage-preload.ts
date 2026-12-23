@@ -39,6 +39,7 @@ import '../src/infra/prune-disk.ts';
 import '../src/infra/remove-file.ts';
 import '../src/infra/team-reader-marcel.ts';
 import '../src/infra/todo-reader-marcel.ts';
+import '../src/infra/without-waits.ts';
 
 // --- src/composition/ ---
 import '../src/composition/build-deps.ts';
