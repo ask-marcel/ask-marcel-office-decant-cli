@@ -52,6 +52,15 @@ const groupOf = (raw: unknown): Pick<SiteMembers, 'group'> => {
   return name === '' ? {} : { group: { name, mail: textOf(group, 'mail') } };
 };
 
+// The grants on the library of a site, as Graph lists them: one names a SharePoint group, or holds a link.
+export const siteAccessOf = (grants: ReadonlyArray<unknown>): Readonly<Record<'sharePointGroups' | 'sharingLinks', ReadonlyArray<unknown>>> => {
+  const within = (value: unknown, key: string): unknown => (isRecord(value) ? value[key] : undefined);
+  return {
+    sharePointGroups: grants.map((grant) => ({ name: within(within(within(grant, 'grantedToV2'), 'siteGroup'), 'displayName'), roles: within(grant, 'roles') })),
+    sharingLinks: grants.map((grant) => ({ scope: within(within(grant, 'link'), 'scope'), roles: within(grant, 'roles') })),
+  };
+};
+
 export const parseSiteMembers = (raw: unknown): SiteMembers => ({
   ...groupOf(raw),
   owners: listOf(raw, 'owners').flatMap(personOf),
