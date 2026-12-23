@@ -5,7 +5,7 @@ import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLockFileFake } from '../test-helpers/lock-file-fake.ts';
 import type { LockFileFake } from '../test-helpers/lock-file-fake.ts';
 import type { OldFilesRefused } from './old-names.ts';
-import { takeOverOldFiles } from './old-names.ts';
+import { readSettings, takeOverOldFiles } from './old-names.ts';
 import type { Result } from '../domain/result.ts';
 
 const OLD = 'kb/.decant.json';
@@ -65,5 +65,22 @@ describe('a knowledge base from before the program had its name of today', () =>
     expect(outcome).toEqual(ok(undefined));
     expect(oldLock.text).toBeUndefined();
     expect(files.written.get(NEW)).toBe(SETTINGS);
+  });
+});
+
+// A run that writes moves the settings first. A dry run moves nothing, so it reads them where they are.
+describe('the settings of a knowledge base', () => {
+  it.each([
+    ['at the new name', { [NEW]: '{ "since": "all" }', [OLD]: SETTINGS }, { path: NEW, text: '{ "since": "all" }' }],
+    ['at the old name when there are none at the new one', { [OLD]: SETTINGS }, { path: OLD, text: SETTINGS }],
+  ])('are read %s', async (_where, texts, read) => {
+    expect(await readSettings(createFilesFake({ texts }), 'kb')).toEqual(ok(read));
+  });
+
+  it('that are at neither name are not found at the new one, and a file that cannot be read is no reason to look at the old one', async () => {
+    const denied = { kind: 'read-failed', path: NEW, message: 'permission denied' } as const;
+
+    expect(await readSettings(createFilesFake(), 'kb')).toMatchObject({ ok: false, error: { kind: 'not-found', path: NEW } });
+    expect(await readSettings(createFilesFake({ failReadWith: denied }), 'kb')).toEqual(err(denied));
   });
 });

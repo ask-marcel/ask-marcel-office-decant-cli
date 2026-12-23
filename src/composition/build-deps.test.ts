@@ -20,6 +20,7 @@ import { emptyNotebookState, notebookRootName, serializeNotebookState } from '..
 import { emptyPlanState, serializePlanState } from '../domain/plan-state.ts';
 import { emptyMailboxState, serializeMailboxState, withConversation, withThread } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
+import { OLD_SETTINGS_FILE } from './old-names.ts';
 import { buildDeps } from './build-deps.ts';
 import { readConfig } from './config.ts';
 
@@ -549,6 +550,24 @@ describe('keeping how far back the runs reach', () => {
     await wired(files, next).runSync(RUN);
 
     expect(next.asked).toEqual(['Source:']);
+  });
+
+  it('a dry run reaches back as far as the settings of a version under the old name say, and names their file when they say nothing', async () => {
+    const files = createFilesFake({ directories: { kb: [] }, texts: { [`kb/${OLD_SETTINGS_FILE}`]: '{ "since": "2025-01-01" }' } });
+    const prompt = createPromptFake(['m']);
+
+    await wired(files, prompt).runSync({ ...RUN, dryRun: true });
+
+    expect(prompt.asked).toEqual(['Source:']);
+    expect([...files.written.keys()].filter((path) => path.endsWith('settings.json'))).toStrictEqual([]);
+    expect(files.moves).toStrictEqual([]);
+
+    const mistyped = createFilesFake({ directories: { kb: [] }, texts: { [`kb/${OLD_SETTINGS_FILE}`]: '{}' } });
+
+    expect(await wired(mistyped, createPromptFake()).runSync({ ...RUN, command: 'update', dryRun: true })).toMatchObject({
+      ok: false,
+      error: { cause: 'bad-since', message: expect.stringContaining(`kb/${OLD_SETTINGS_FILE} does not say`) as unknown },
+    });
   });
 
   it('a kept reach that cannot be read stops the run and names the file to mend, and a file that cannot be opened says why', async () => {

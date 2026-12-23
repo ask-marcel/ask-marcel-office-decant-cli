@@ -1,9 +1,9 @@
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { heldMessage, parseLock } from '../domain/store-lock.ts';
-import type { Files } from '../use-cases/ports/files.ts';
+import { SETTINGS_FILE } from '../domain/sync-window.ts';
+import type { Files, FilesError } from '../use-cases/ports/files.ts';
 import type { LockFile, ProcessAlive } from '../use-cases/ports/lock-file.ts';
-import { SETTINGS_FILE } from './kept-zone.ts';
 
 // The two files a knowledge base holds from before the program had its name of today. This module and
 // its test are the only code that knows the old name; both go one version after the change.
@@ -13,6 +13,18 @@ export const OLD_LOCK_FILE = '.decant.lock';
 export type OldFilesDeps = { readonly files: Files; readonly oldLock: LockFile; readonly alive: ProcessAlive; readonly kbRoot: string };
 
 export type OldFilesRefused = { readonly kind: 'held' | 'move-failed'; readonly message: string };
+
+// The settings, and the file they are in. A run that writes gives an old file its new name first; a dry
+// run writes nothing, so it finds the old file and reads it there.
+export const readSettings = async (files: Pick<Files, 'readText'>, kbRoot: string): Promise<Result<{ readonly path: string; readonly text: string }, FilesError>> => {
+  const path = `${kbRoot}/${SETTINGS_FILE}`;
+  const text = await files.readText(path);
+  if (text.ok) return ok({ path, text: text.value });
+  if (text.error.kind !== 'not-found') return text;
+  const oldPath = `${kbRoot}/${OLD_SETTINGS_FILE}`;
+  const old = await files.readText(oldPath);
+  return old.ok ? ok({ path: oldPath, text: old.value }) : text;
+};
 
 const isThere = async (files: Files, path: string): Promise<boolean> => {
   const there = await files.exists(path);
