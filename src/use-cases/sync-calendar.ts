@@ -38,6 +38,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
+import { refusedStep } from './refused-step.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import {
@@ -722,7 +723,7 @@ export const createSyncCalendar =
     // A day given by hand that reaches further back than the cursor gets the old events again.
     const state = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
     const delta = await deltaFor(deps, state, input.since);
-    if (!delta.ok) return failed('eventsDelta', delta.error.kind, delta.error.message);
+    if (!delta.ok) return refusedStep('eventsDelta', delta.error);
     const removed = new Set(delta.value.changes.flatMap((change) => (change.removed ? [change.id] : [])));
     const changed = new Set(changedIds(delta.value.changes));
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));

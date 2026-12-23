@@ -507,7 +507,7 @@ describe('running a mailbox sync again', () => {
     });
 
     expect(succeeded).toBe(false);
-    expect(error).toEqual({ step: 'sweepFolder', cause: 'permanent', message: 'Forbidden' });
+    expect(error).toEqual({ step: 'sweepFolder', cause: 'permanent', message: 'Forbidden', status: 403 });
   });
 
   it('a conversation that gained a reply is written again, in place', async () => {
