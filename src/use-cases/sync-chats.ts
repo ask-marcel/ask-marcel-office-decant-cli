@@ -168,9 +168,9 @@ const NOTHING_DONE: ChatDone = { written: 0, failed: [], skipped: [], archived: 
 // has no access to: left in place, and asked once more by the next run, at the cost of one call.
 // Any other cause is a failure, tried again by the next run.
 const unreadChat = (deps: SyncChatsDeps, place: DayPlace, error: ChatReaderError): ChatDone => {
-  if (refusedAccess(error)) return { ...NOTHING_DONE, skipped: [{ path: place.name, reason: NO_ACCESS_REASON, place: place.name }] };
+  if (refusedAccess(error)) return { ...NOTHING_DONE, skipped: [{ path: place.name, reason: NO_ACCESS_REASON, place: place.name, chatId: place.chatId }] };
   deps.logger.warn('chat.unread', { chat: place.chatId, cause: error.kind });
-  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `${CHAT_UNREAD}${error.message}` }], busy: isBusyKind(error.kind) };
+  return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `${CHAT_UNREAD}${error.message}`, chatId: place.chatId }], busy: isBusyKind(error.kind) };
 };
 
 // The messages of a chat by day, where the notes that the chat has already leave off.
@@ -252,6 +252,10 @@ const readOrLeave = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Ch
     async () => readChat(deps, input, state, read),
     (done) => done.busy === true
   );
+
+// The chats this run gave up on, each with its id: the ledger holds one entry for each chat.
+const gaveUpChats = (before: ChatsState['retry'], after: ChatsState['retry']): ReadonlyArray<ReportEntry> =>
+  Object.entries(after ?? {}).flatMap(([chatId, attempt]) => gaveUpNotes(before, { [chatId]: attempt }).map((note) => ({ ...note, chatId })));
 
 type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ChatsState };
 
@@ -375,7 +379,7 @@ export const createSyncChats =
     if (!stamped.ok) return stamped;
     await writePage(deps, `${chatsRoot(deps.kbRoot)}/${INDEX_FILE}`, chatsIndexPage(progressing.state, deps.timezone));
     const after = progressing.state.retry;
-    const notes = withGaveUp({ ...progressing.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
+    const notes = withGaveUp({ ...progressing.notes, givenUp: givenUpNotes(after) }, gaveUpChats(loaded.retry, after));
     await writeReport(deps, input, chatsRoot(deps.kbRoot), CHATS_SOURCE.name, progressing.summary, notes);
     return ok({ id: CHATS_SOURCE.id, kind: 'chats', source: CHATS_SOURCE.name, summary: progressing.summary, notes });
   };

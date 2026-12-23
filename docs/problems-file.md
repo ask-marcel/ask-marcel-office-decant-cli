@@ -15,6 +15,9 @@ retention are in [change-file.md](change-file.md).
 - A run that stopped with an error also writes the file. The file then has the problems of the
   sources that ran before the run stopped.
 - A killed run writes no file.
+- ask-marcel-office-sync writes the file in one step. Thus a file that is there is whole, also after a stop or
+  with a full disk. When it cannot write the file, there is no file and no `problems: ` line, stderr
+  has the event `problems.unwritten`, and the run ends as it ran.
 - A run with no problem writes no file.
 - A dry run writes no file.
 - `ask-marcel-office-sync prune` and `ask-marcel-office-sync get` write no problem file.
@@ -39,8 +42,8 @@ days (default 7). Refer to [change-file.md](change-file.md).
 ## The row
 
 The file has one JSON object on each line, and a line break after the last line. The rows of a
-source come in the order that the sources ran. Each row has all these fields. A field with no
-value is `null`. Two equal rows of one run go in the file one time.
+source come in the order that the sources ran. Each row has all the fields of the first table. A
+field with no value is `null`. Two equal rows of one run go in the file one time.
 
 | Field | Type | Value |
 |---|---|---|
@@ -56,6 +59,19 @@ value is `null`. Two equal rows of one run go in the file one time.
 | `message` | text | The cause, with the same words as the report. |
 | `message_id` | text or `null` | The Graph id of the chat message or the mail that shared or linked the file. `null` when the item did not come from a message. |
 | `url` | text or `null` | The link of the file, as the message gave it. `null` when the source gave no link. |
+
+A row about a full Teams chat or a full Teams channel also has the ids of it. The names of the fields
+are the names in the change file. Two chats can have the same name: then each one gives its own row,
+and only `chat_id` is different. All other rows do not have these fields. A caller reads a missing
+field as `null`.
+
+| Field | Rows | Value |
+|---|---|---|
+| `chat_id` | `chats`: a full chat, in each value of `list` | The id of the Teams chat. |
+| `team_id` | `team`: a full channel, in `failed` and `no-access` | The Graph id of the team. |
+| `channel_id` | `team`: a full channel, in `failed` and `no-access` | The Graph id of the channel. |
+
+Version 0.3.0 and older do not write these three fields.
 
 Example (one line, made-up values):
 
@@ -88,9 +104,15 @@ it.
 ## Which sources fill which fields
 
 - The Teams chats fill `place` (the chat), `day`, `message_id` and `url` for a shared file. For
-  a full chat that you cannot open, they fill only `place` (the chat), and `item` is the chat.
-- The Teams channels fill `place` (the channel) for a full channel that you cannot open, and
-  `item` is the channel.
+  a full chat that you cannot open, they fill only `place` (the chat) and `chat_id`, and `item` is
+  the chat. For a full chat that failed, they fill only `chat_id`, and `item` is the chat.
+- A chat gives one `given-up` row, with `chat_id`, when a file or a picture of it did not come in 3
+  runs. `item` is the chat, and `message` is the first cause.
+- The Teams channels fill `place` (the channel), `team_id` and `channel_id` for a full channel that
+  you cannot open, and `item` is the channel. For a full channel whose posts could not be listed,
+  they fill only `team_id` and `channel_id`, and `item` is the channel.
+- A post of a channel that failed has no `team_id` and no `channel_id`: `item` is the channel and
+  the title of the post.
 - The mailbox and the group inboxes fill `place` (the thread note) for an attachment and a linked
   file. For a linked file, they also fill `message_id` and `url`.
 - The other sources fill the fields that each row has. `place`, `day`, `message_id` and `url`
@@ -101,4 +123,4 @@ it.
 `src/domain/problem-row.ts` makes the rows from the lists that each source reports
 (`ReportNotes`). `src/use-cases/problem-file.ts` writes the file, and
 `src/use-cases/update-when-stale.ts` calls it at the end of the run. A source adds `place`, `day`,
-`item`, `messageId` or `url` to a `ReportEntry`. The reports do not show these fields.
+`item`, `messageId`, `url`, `chatId`, `teamId` or `channelId` to a `ReportEntry`. The reports do not show these fields.

@@ -376,7 +376,9 @@ describe('syncing the channels of a Microsoft Team', () => {
     const outcome = await syncTeam({ team: TEAM, channels: [PLANNING, GENERAL], dryRun: false, concurrency: 4 });
 
     expect(outcome.ok && outcome.value.summary).toMatchObject({ converted: 1, failed: 1 });
-    expect(outcome.ok && outcome.value.notes.failed).toEqual([{ path: 'Planning', reason: `its posts could not be listed: ${refused.message}` }]);
+    expect(outcome.ok && outcome.value.notes.failed).toEqual([
+      { path: 'Planning', reason: `its posts could not be listed: ${refused.message}`, teamId: TEAM.id, channelId: PLANNING.id },
+    ]);
     expect(logger.calls).toContainEqual({ level: 'warn', event: 'team.channel-unread', meta: { channel: PLANNING.id, cause: 'permanent' } });
     const saved = JSON.parse(files.written.get(STATE_PATH) ?? '{}');
     expect(saved.channels[PLANNING.id]).toBeUndefined();
@@ -404,7 +406,7 @@ describe('syncing the channels of a Microsoft Team', () => {
     const outcome = await syncTeam({ team: TEAM, channels: [PLANNING, GENERAL], dryRun: false, concurrency: 4 });
 
     expect(outcome.ok && outcome.value.summary).toMatchObject({ converted: 1, skipped: 1, failed: 0 });
-    expect(outcome.ok && outcome.value.notes.skipped).toEqual([{ path: 'Planning', reason: NO_ACCESS_REASON, place: 'Planning' }]);
+    expect(outcome.ok && outcome.value.notes.skipped).toEqual([{ path: 'Planning', reason: NO_ACCESS_REASON, place: 'Planning', teamId: TEAM.id, channelId: PLANNING.id }]);
     expect(outcome.ok && outcome.value.notes.failed).toStrictEqual([]);
     expect(JSON.parse(files.written.get(STATE_PATH) ?? '{}').channels[PLANNING.id]).toBeUndefined();
   });
