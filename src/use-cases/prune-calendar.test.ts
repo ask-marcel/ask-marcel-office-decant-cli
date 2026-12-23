@@ -65,7 +65,7 @@ describe('pruning the events of the calendar', () => {
     ]);
   });
 
-  it('an old exception of a live series goes, a single event that ends in the future stays, and an event with no end decant trusts stays', async () => {
+  it('an old exception of a live series goes, a single event that ends in the future stays, and an event with no end ask-marcel-office-sync trusts stays', async () => {
     const files = diskOf(
       stateOf(
         {

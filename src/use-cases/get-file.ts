@@ -22,7 +22,7 @@ export type GetFileDeps = {
   readonly drive: Pick<DriveReader, 'fromLink' | 'filesNamed' | 'item'>;
   readonly convertFile: ConvertFile;
   readonly kbRoot: string;
-  // How long a path may be as decant writes it. Absent, a file keeps its folders whatever their depth.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, a file keeps its folders whatever their depth.
   readonly pathBudget?: number;
 };
 

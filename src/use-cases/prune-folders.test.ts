@@ -58,7 +58,7 @@ describe('pruning the archive', () => {
   });
 });
 
-describe('pruning what decant get fetched', () => {
+describe('pruning what ask-marcel-office-sync get fetched', () => {
   const THREAD = 'kb/Picked/Mailbox/threads/2026-09-01-a3f9c1e0d2-budget';
   const DECK = 'kb/Picked/Files/Espace Contoso/Documents/QBR.pptx';
 
@@ -107,7 +107,7 @@ describe('pruning what decant get fetched', () => {
   });
 });
 
-describe('pruning the local files that decant get fetched', () => {
+describe('pruning the local files that ask-marcel-office-sync get fetched', () => {
   it('a file of Picked/Local written before the limit goes with its copies, and one written after the limit stays', async () => {
     const files = createFilesFake({
       texts: {

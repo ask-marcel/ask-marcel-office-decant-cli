@@ -5,7 +5,7 @@ import type { GetLocal } from './get-local.ts';
 import type { GetMail } from './get-mail.ts';
 import type { StepError } from './ports/step-error.ts';
 
-// `decant get`: one file of a library, one file of the disk or one mail conversation, by the one
+// `ask-marcel-office-sync get`: one file of a library, one file of the disk or one mail conversation, by the one
 // value that names it, where a sync takes a whole source. What kind of thing the value names was settled when it was read.
 export type GetOneInput = { readonly target: GetTarget; readonly maxBytes: number };
 
