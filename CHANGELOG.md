@@ -12,7 +12,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changes for callers
 
-None.
+- **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
+  The first update writes the notes with a wrong day again, with no row in the change file.
 
 ## 0.3.0 (2026-12-23)
 

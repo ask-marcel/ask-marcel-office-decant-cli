@@ -1583,7 +1583,10 @@ Three rooms, one with a projector.
 The id of a task stays the same when the task moves to a different bucket.
 
 Progress is Planner's three words, priority its four bands (`medium` left unsaid, being the
-default), dates are days, and assignees are named through one directory read per person per run.
+default), dates are days, and assignees are named through one directory read per person per run. The
+`start` and `due` days are the days that Planner shows. The `completed` day is the day on which the task
+was completed in the zone of the knowledge base (see Time zone). The next update of a knowledge base that
+holds a wrong day corrects the note.
 Labels are named from the plan's details, read once a plan per run, on the page and in the board's
 last column; a label nobody named is a colour in Planner and is left out rather than shown as
 `category3`, and renaming one rewrites the pages that carry it. The details come through

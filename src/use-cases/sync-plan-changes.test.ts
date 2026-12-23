@@ -210,3 +210,78 @@ describe('the change rows of a Planner plan', () => {
     expect(seen.stateAtRecord).toStrictEqual([]);
   });
 });
+
+// A version before this one cut each day out of the UTC text. The card did not change in Planner, so its
+// etag is the same, and the note is only put right.
+describe('a day that an earlier run read wrong', () => {
+  const twice = async (before: Partial<PlanTask>, now: Partial<PlanTask>): Promise<{ rows: ReadonlyArray<Change>; note: string; writes: number }> => {
+    const files = createFilesFake();
+    await sync(files, [{ task: task(before), details: details() }], { at: '2026-09-11T14:00:00Z' });
+    const seen = recorder(files);
+    const board = [{ task: task(now), details: details() }];
+    await sync(files, board, { record: seen.record });
+    await sync(files, board, { record: seen.record, at: '2026-09-13T14:00:00Z' });
+    return { rows: seen.rows, note: files.written.get(`kb/${NOTE}`) ?? '', writes: files.writeLog.filter((path) => path === `kb/${NOTE}`).length };
+  };
+
+  it('is put right in the note by the next run, one time and with no row', async () => {
+    const due = await twice({ due: '2026-12-23' }, { due: '2026-12-24' });
+    const start = await twice({ start: '2026-12-23' }, { start: '2026-12-24' });
+    const done = { percentComplete: 100 };
+    const completed = await twice({ ...done, completed: '2026-12-23' }, { ...done, completed: '2026-12-24' });
+
+    expect([due, start, completed].map((ran) => [ran.rows, ran.writes])).toEqual([
+      [[], 2],
+      [[], 2],
+      [[], 2],
+    ]);
+    expect([due.note, start.note, completed.note].map((note) => note.includes('"2026-12-24"'))).toEqual([true, true, true]);
+  });
+
+  it('stays owed when the note cannot be written', async () => {
+    const files = createFilesFake();
+    await sync(files, [{ task: task({ percentComplete: 100, completed: '2026-12-23' }), details: details() }], { at: '2026-09-11T14:00:00Z' });
+    const board = [{ task: task({ percentComplete: 100, completed: '2026-12-24' }), details: details() }];
+    const stuck = createFilesFake({ texts: Object.fromEntries(files.written), failWritesMatching: 'Book the venue' });
+    await sync(stuck, board);
+    const free = createFilesFake({ texts: Object.fromEntries(stuck.written) });
+
+    await sync(free, board, { at: '2026-09-13T14:00:00Z' });
+
+    expect(free.written.get(`kb/${NOTE}`)).toContain('completed: "2026-12-24"');
+  });
+
+  it('is written one time when the run is killed on its way', async () => {
+    const board = (day: string): ReadonlyArray<Board> =>
+      ['a', 'b', 'c', 'd', 'e'].map((id) => ({ task: task({ id, title: `Task ${id}`, percentComplete: 100, completed: day }), details: details() }));
+    const files = createFilesFake();
+    await sync(files, board('2026-12-23'), { at: '2026-09-11T14:00:00Z' });
+    const states: string[] = [];
+    const watched: FilesFake = {
+      ...files,
+      writeText: async (path, text) => {
+        if (path === STATE_PATH) states.push(text);
+        return files.writeText(path, text);
+      },
+    };
+    await sync(watched, board('2026-12-24'));
+    // The state after the first window of four is all that a killed run leaves.
+    const resumed = createFilesFake({ texts: { ...Object.fromEntries(files.written), [STATE_PATH]: states[0] ?? '' } });
+
+    await sync(resumed, board('2026-12-24'), { at: '2026-09-13T14:00:00Z' });
+
+    expect(resumed.writeLog.filter((path) => path.includes('/Task '))).toEqual([`${ROOT}/To do/Task e.md`]);
+  });
+
+  it('is not what a task with an unread description of the last run shows, so its note stays', async () => {
+    const files = createFilesFake();
+    await sync(files, [VENUE], { at: '2026-09-11T14:00:00Z' });
+    const state: unknown = JSON.parse(files.written.get(STATE_PATH) ?? '{}');
+    const unread = { ...(state as object), retry: { 't-venue': { attempts: 1, version: 'unread', name: 'Book the venue', reason: 'busy' } } };
+    const again = createFilesFake({ texts: { ...Object.fromEntries(files.written), [STATE_PATH]: JSON.stringify(unread) } });
+
+    await sync(again, [VENUE]);
+
+    expect(again.writeLog).not.toContain(`kb/${NOTE}`);
+  });
+});

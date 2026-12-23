@@ -10,6 +10,7 @@ import { parseAttempts } from './retry-ledger.ts';
 import type { Attempts } from './retry-ledger.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
+import { dayBefore } from './zoned-day.ts';
 
 export const PLAN_STATE_VERSION = 1;
 
@@ -29,6 +30,17 @@ export const planTaskMarks = (task: PlanTask, details: TaskDetails, labels: Read
   bucket: task.bucketId,
   content: contentMark([task.title, task.priority, task.start, task.assigneeIds, labels, task.createdBy, details.description, details.checklist, details.references]),
 });
+
+// Whether the note of a task that did not change in Planner shows a day read wrong. An earlier version cut
+// each day out of the UTC text, which can give the day before. The start day is kept in the content mark
+// alone, so the mark of the day before tells it: any other difference there is not about a day.
+export const showsWrongDay = (state: PlanState, task: PlanTask, marksOf: (task: PlanTask) => Marks): boolean => {
+  const marks = state.tasks[task.id]?.marks;
+  const completed = state.ages?.[task.id]?.completed;
+  if (marks?.['due'] !== task.due || (completed !== undefined && completed !== task.completed)) return true;
+  const start = dayBefore(task.start);
+  return start !== undefined && marks?.['content'] === marksOf({ ...task, start })['content'];
+};
 
 // The plan travels whole in its own state, so `update` can reach it without listing every plan
 // again, the way a notebook does.
