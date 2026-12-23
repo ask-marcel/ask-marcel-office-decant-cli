@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { err } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -74,5 +75,53 @@ describe('the wired run, when Microsoft is busy', () => {
     await deps.runSync(UPDATE);
 
     expect(converted).toEqual(['a', 'b', 'c']);
+  });
+});
+
+const siteState = (name: string, retry: Readonly<Record<string, object>>): object => ({
+  ...SITE,
+  source: { kind: 'site', id: name, name, webUrl: `https://${name}` },
+  drives: { [name]: { name: 'Documents', deltaLink: 'cursor', items: {}, retry } },
+});
+
+// Two sites and the ledger of each. Only `good` comes; every other document fails with `message`.
+const twoSites = async (first: Readonly<Record<string, object>>, message: string, days: number): Promise<ReadonlyArray<string>> => {
+  const asked: string[] = [];
+  const states = {
+    'kb/SharePoint sites/Alpha/.sync-state.json': siteState('Alpha', first),
+    'kb/SharePoint sites/Beta/.sync-state.json': siteState('Beta', { good: documentOf('good') }),
+  };
+  const shared = parts(states, { kb: ['SharePoint sites'], 'kb/SharePoint sites': ['Alpha', 'Beta'] });
+  for (let day = 1; day <= days; day += 1) {
+    const fake = createDriveReaderFake({ pages: [{ items: [], skipped: 0, deltaLink: 'cursor' }] });
+    const reader: typeof fake = {
+      ...fake,
+      deltaFrom: async () => ok({ items: [], skipped: 0, deltaLink: 'cursor' }),
+      markdown: async (ref) => {
+        asked.push(ref.itemId);
+        return ref.itemId === 'good' ? ok('the words') : err({ kind: 'transient', message });
+      },
+    };
+    const clock = createClockFake(`2026-09-0${day}T08:00:00Z`);
+    await buildDeps(CONFIG, { ...shared, clock, reader, team: createTeamReaderFake(), calendar: createCalendarReaderFake() }).runSync(UPDATE);
+  }
+  return asked;
+};
+
+describe('the wired run, when documents of one site fail every day', () => {
+  it('still asks for the document of the next site, which lands', async () => {
+    expect(await twoSites({ a: documentOf('a'), b: documentOf('b'), c: documentOf('c') }, 'timeout', 2)).toEqual(['a', 'b', 'c', 'good', 'a', 'b', 'c']);
+  });
+
+  it('asks for each damaged document of a site, since none of them says that Microsoft is busy', async () => {
+    const damaged = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((id) => [id, documentOf(id)]));
+
+    expect(await twoSites(damaged, `${NOT_CONVERTED}docx conversion failed: no zip`, 1)).toEqual(['a', 'b', 'c', 'd', 'e', 'good']);
+  });
+
+  it('asks again for a document that version 0.3.0 gave up, whose entry holds no day', async () => {
+    const older = Object.fromEntries(Object.entries(documentOf('old')).filter(([key]) => key !== 'asked'));
+
+    expect(await twoSites({ old: { ...older, reason: 'write-failed: disk full' } }, 'timeout', 1)).toEqual(['old', 'good']);
   });
 });
