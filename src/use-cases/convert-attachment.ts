@@ -10,7 +10,7 @@ import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
-import { NO_TEXT_NOTE, PDF_TEXT_REFUSED_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import { NO_TEXT_NOTE, PDF_TEXT_REFUSED_NOTE, PICTURE_NOTE, PROTECTED_PDF_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeSegment } from '../domain/kb-path.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import type { Result } from '../domain/result.ts';
@@ -179,25 +179,24 @@ const pdfText = async (context: Context, extracted: string): Promise<Result<PdfT
   return ok({ body: SCANNED_PDF_NOTE });
 };
 
-// `unrenderable` is the source saying that the PDF has no text layer. Any other refusal says nothing
-// about the PDF: it lands to be opened, its text is named as missing, and a later write asks again.
+// `unrenderable` is the source saying that the PDF has no text layer, and `protected` that a password
+// closes it, which no later try changes: the PDF lands, its note says so, and it is no failure. Any other
+// refusal says nothing about the PDF: it lands to be opened, its text is named as missing, and a later
+// write asks again.
 const readPdf = async (context: Context, text: Result<string, MailReaderError>): Promise<Result<PdfText, FilesError>> => {
   if (text.ok) return pdfText(context, text.value);
   if (text.error.kind === 'unrenderable') return pdfText(context, '');
+  if (text.error.kind === 'protected') return ok({ body: PROTECTED_PDF_NOTE });
   context.lost.push(`the text could not be read: ${text.error.kind}: ${text.error.message}`);
   return ok({ body: PDF_TEXT_REFUSED_NOTE });
 };
 
-// The text is asked for before the file is written, so a PDF closed by a password leaves nothing on
-// disk, as a workbook does.
-const asPdf = async (context: Context): Promise<AttachmentOutcome> => {
-  const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
-  if (!text.ok && text.error.kind === 'protected') return failure(text.error);
-  return rawAndMarkdown(context, async () => {
+const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
+  rawAndMarkdown(context, async () => {
+    const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
     const read = await readPdf(context, text);
     return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media }) : read;
   });
-};
 
 // A picture is kept as it came, with a note in place of text.
 const asImage = async (context: Context): Promise<AttachmentOutcome> =>
