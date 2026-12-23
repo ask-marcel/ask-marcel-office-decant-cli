@@ -6,7 +6,8 @@ import { MAX_CONVERSION_ATTEMPTS, askedOn, dueAgain } from './retry-policy.ts';
 // is a different thing to fail on, so its count starts over. The libraries and the inboxes keep
 // ledgers of their own, shaped by what they hold; this one serves the sources whose items are whole
 // documents written from one read.
-// `asked` is the day of the last try of an item out of tries. `refused` counts the runs in a row that the source refused, from the second one on.
+// `asked` is the day of the last try of an item out of tries. `place` is the id of the channel of a post,
+// since the name of a channel can change; an entry of version 0.3.0 has none. `refused` counts the runs in a row that the source refused, from the second one on.
 export type Attempt = {
   readonly attempts: number;
   readonly version: string;
@@ -14,6 +15,7 @@ export type Attempt = {
   readonly reason: string;
   readonly refused?: number;
   readonly asked?: string;
+  readonly place?: string;
 };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
@@ -84,7 +86,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const attemptOf = (raw: unknown): Attempt | undefined => {
   if (!isRecord(raw)) return undefined;
-  const { attempts, version, name, reason, refused, asked } = raw;
+  const { attempts, version, name, reason, refused, asked, place } = raw;
   if (typeof attempts !== 'number' || typeof version !== 'string' || typeof name !== 'string' || typeof reason !== 'string') return undefined;
   return {
     attempts,
@@ -93,6 +95,7 @@ const attemptOf = (raw: unknown): Attempt | undefined => {
     reason,
     ...(typeof refused === 'number' ? { refused } : {}),
     ...(typeof asked === 'string' ? { asked } : {}),
+    ...(typeof place === 'string' ? { place } : {}),
   };
 };
 
