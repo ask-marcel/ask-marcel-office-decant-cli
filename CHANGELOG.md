@@ -65,9 +65,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
   does not have it.
 - **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
   with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
-  conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A conversation that
-  0.3.0 lost in this way does not come back by itself: 0.3.0 did not write down which one it was. It comes back
-  with its next message.
+  conversation as failed, with exit code 3, and each next run asks for it again until it is filed.
+- **The first update after 0.3.0 looks one time for mail that 0.3.0 did not copy.** It reads the list of the whole
+  mailbox, with one question to Microsoft 365 for 100 messages, and files each conversation that is missing. It does
+  not write again the mail that is there. A line on the screen says how many conversations were missing. A run that is
+  stopped goes on in the next one, and a folder that Microsoft 365 refuses is named as failed and read again.
 - **An attachment that Microsoft 365 gives only in part is named, and is asked for again.** Before, a refused text of a
   PDF gave a card with the false sentence "This PDF carries no text layer", and refused pictures of a Word or Excel
   file, or pages of a scanned PDF, were missing with no word in the report. Now the report names the file as failed, its
