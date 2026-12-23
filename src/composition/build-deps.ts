@@ -374,8 +374,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       kbRoot: config.kbRoot,
     }),
   });
+  // What asks again, on two later days, for a linked file that the source refused.
+  const refusedLinks = { probe: reader, files, clock, logger };
   const syncMailbox = lastTries.fromZero(
-    createSyncMailbox({ lastTries, reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+    createSyncMailbox({ lastTries, reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown, refusedLinks })
   );
   // A group inbox reads through its own commands but renders through the same path, so it gets the
   // same converters with the group reader underneath them, and a renderer per group because each
@@ -399,7 +401,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       kbRoot: config.kbRoot,
     });
   const syncGroup = lastTries.fromZero(
-    createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown })
+    createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown, refusedLinks })
   );
   // A task is text with nothing hanging off it, so it needs none of the conversion machinery the
   // other sources are built out of: the reader, somewhere to write, and a clock to stamp it.
@@ -436,6 +438,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       timezone: config.timezone,
       pathBudget,
       writeDown,
+      refusedLinks,
     })
   );
   const pruneDisk = createPruneDisk(removeFile);
