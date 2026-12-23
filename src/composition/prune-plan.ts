@@ -2,11 +2,11 @@ import { parseKeptPrune, windowRefusal, withKeptPrune } from '../domain/prune-se
 import { parseKeepList } from '../domain/prune-rule.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { PruneRequest } from '../use-cases/run-prune.ts';
-import { SETTINGS_FILE } from './kept-zone.ts';
+import { readSettings } from './old-names.ts';
 import type { KeptPrune } from '../domain/prune-settings.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { parseSettings } from '../domain/sync-window.ts';
+import { SETTINGS_FILE, parseSettings } from '../domain/sync-window.ts';
 import type { Options } from './options.ts';
 
 // What a run does about prune: the prune of this run, if any, and the settings file to write, when the
@@ -76,8 +76,8 @@ const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefin
 // Read and checked before the lock and before any Graph call, so a refusal costs nothing.
 export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
-  const text = await files.readText(path);
-  const planned = prunePlanOf(options, text.ok ? text.value : undefined, today, path);
+  const kept = await readSettings(files, kbRoot);
+  const planned = kept.ok ? prunePlanOf(options, kept.value.text, today, kept.value.path) : prunePlanOf(options, undefined, today, path);
   if (!planned.ok) return planned;
   const keepList = await keepListOf(files, options.pruneKeepList);
   if (!keepList.ok) return keepList;

@@ -3,6 +3,10 @@ import { err, ok } from './result.ts';
 import { parseJson } from './utilities/parse-json.ts';
 import { isKnownZone } from './zoned-day.ts';
 
+// What a knowledge base keeps beside it for the runs after: how far back they reach, and the zone
+// they count their days in.
+export const SETTINGS_FILE = '.sync-settings.json';
+
 // How far back a run reaches: everything, or what happened on or after one day. Asked once, on the
 // first run that has work to do, and kept beside the knowledge base, so every run after reaches back
 // to the same place without anyone repeating it; `--since` is the one way to move it.

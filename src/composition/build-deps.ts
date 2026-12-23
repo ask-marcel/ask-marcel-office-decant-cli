@@ -85,7 +85,7 @@ import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
 import { parseSiteCache, serializeSiteCache } from '../domain/site-cache.ts';
-import { REACH_SHAPE, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { REACH_SHAPE, SETTINGS_FILE, parseSettings, serializeSettings } from '../domain/sync-window.ts';
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps } from '../use-cases/run-sync.ts';
@@ -95,7 +95,8 @@ import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
-import { SETTINGS_FILE, keepZone } from './kept-zone.ts';
+import { keepZone } from './kept-zone.ts';
+import { readSettings } from './old-names.ts';
 import { pickerView } from './picker-view.ts';
 
 export type BuiltDeps = {
@@ -222,12 +223,12 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
   const path = `${kbRoot}/${SETTINGS_FILE}`;
   return {
     storedSince: async () => {
-      const text = await files.readText(path);
-      if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err({ step: 'readSince', cause: text.error.kind, message: text.error.message });
-      const since = parseSettings(text.value);
+      const kept = await readSettings(files, kbRoot);
+      if (!kept.ok) return kept.error.kind === 'not-found' ? ok(undefined) : err({ step: 'readSince', cause: kept.error.kind, message: kept.error.message });
+      const since = parseSettings(kept.value.text);
       return since.ok
         ? since
-        : err({ step: 'readSince', cause: since.error.kind, message: `${path} does not say ${REACH_SHAPE}; run with --since or --since-days to set it again` });
+        : err({ step: 'readSince', cause: since.error.kind, message: `${kept.value.path} does not say ${REACH_SHAPE}; run with --since or --since-days to set it again` });
     },
     // A reach that cannot be kept is asked for again next run, so the run itself goes on.
     rememberSince: async (since) => {

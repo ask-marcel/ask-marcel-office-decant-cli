@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { OLD_SETTINGS_FILE } from './old-names.ts';
 import { keepZone, readKeptConfig } from './kept-zone.ts';
 
 const INPUT = { env: {}, interactive: false, timezone: '', machineTimezone: 'Europe/Berlin' };
@@ -22,5 +23,11 @@ describe('the zone a knowledge base keeps', () => {
     await keepZone(files, createLoggerFake(), 'kb', 'Europe/Paris');
 
     expect(files.written.get('kb/.sync-settings.json')).toBe('{\n  "sinceDays": 7,\n  "timezone": "Europe/Paris"\n}\n');
+  });
+
+  it('a run counts in the zone that the settings of a version under the old name keep, as a dry run finds them', async () => {
+    const files = createFilesFake({ texts: { [`kb/${OLD_SETTINGS_FILE}`]: '{ "since": "2026-10-12", "timezone": "Asia/Shanghai" }' } });
+
+    expect(await readKeptConfig(INPUT, files)).toMatchObject({ timezone: 'Asia/Shanghai' });
   });
 });

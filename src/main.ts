@@ -22,8 +22,10 @@ import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { printLine } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
 
-// The exit code of a run that the files under the old name stop, or nothing when the run can go on.
-const refusedByOldFiles = async (input: ConfigInput): Promise<number | undefined> => {
+// The exit code of a run that the files under the old name stop, or nothing when the run can go on. A dry
+// run writes nothing, so it moves no file and no lock stops it.
+const refusedByOldFiles = async (input: ConfigInput, dryRun: boolean): Promise<number | undefined> => {
+  if (dryRun) return undefined;
   const { kbRoot } = readConfig(input);
   const taken = await takeOverOldFiles({ files: createBunFiles(), oldLock: createLockFileAt(`${kbRoot}/${OLD_LOCK_FILE}`), alive: processAlive, kbRoot });
   if (taken.ok) return undefined;
@@ -58,7 +60,7 @@ const run = async (): Promise<number> => {
     convertTimeoutSeconds: options.value.convertTimeoutSeconds,
     machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
-  const refused = await refusedByOldFiles(input);
+  const refused = await refusedByOldFiles(input, options.value.dryRun);
   if (refused !== undefined) return refused;
   const config = await readKeptConfig(input, createBunFiles());
   if (config.rootRefusal !== undefined) {
