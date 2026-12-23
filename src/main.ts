@@ -19,18 +19,27 @@ import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
 import { createBunFiles } from './infra/files-bun.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
+import { moveToNew } from './infra/move-new.ts';
 import { printLine } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
 
-// The exit code of a run that the files under the old name stop, or nothing when the run can go on. A dry
-// run writes nothing, so it moves no file and no lock stops it.
-const refusedByOldFiles = async (input: ConfigInput, dryRun: boolean): Promise<number | undefined> => {
-  if (dryRun) return undefined;
-  const { kbRoot } = readConfig(input);
-  const taken = await takeOverOldFiles({ files: createBunFiles(), oldLock: createLockFileAt(`${kbRoot}/${OLD_LOCK_FILE}`), alive: processAlive, kbRoot });
+// The exit code of a run that the files under the old name stop, or nothing when the run can go on. Only
+// a run that holds the knowledge base asks: of two starts, the second could take what the first one left
+// at the old name for the settings.
+const refusedByOldFiles = async (kbRoot: string): Promise<number | undefined> => {
+  const taken = await takeOverOldFiles({ files: { ...createBunFiles(), move: moveToNew }, oldLock: createLockFileAt(`${kbRoot}/${OLD_LOCK_FILE}`), alive: processAlive, kbRoot });
   if (taken.ok) return undefined;
   printLine(taken.error.message);
   return taken.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
+};
+
+// The settings are read here, after a run that writes gave them their new name.
+const start = async (options: { readonly value: Options }, input: ConfigInput): Promise<number> => {
+  const config = await readKeptConfig(input, createBunFiles());
+  const pruning = await preparePrune(options.value, config.kbRoot, createBunFiles(), dayIn(new Date().toISOString(), config.timezone));
+  if (pruning.ok) return work(options, config, pruning.value);
+  printLine(pruning.error);
+  return EXIT_BAD_OPTIONS;
 };
 
 const run = async (): Promise<number> => {
@@ -60,25 +69,18 @@ const run = async (): Promise<number> => {
     convertTimeoutSeconds: options.value.convertTimeoutSeconds,
     machineTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
-  const refused = await refusedByOldFiles(input, options.value.dryRun);
-  if (refused !== undefined) return refused;
-  const config = await readKeptConfig(input, createBunFiles());
-  if (config.rootRefusal !== undefined) {
-    printLine(config.rootRefusal);
+  const { kbRoot, rootRefusal } = readConfig(input);
+  if (rootRefusal !== undefined) {
+    printLine(rootRefusal);
     return EXIT_BAD_OPTIONS;
   }
-  // A window a prune number refuses, or a keep list that does not read, stops the run before its lock.
-  const pruning = await preparePrune(options.value, config.kbRoot, createBunFiles(), dayIn(new Date().toISOString(), config.timezone));
-  if (!pruning.ok) {
-    printLine(pruning.error);
-    return EXIT_BAD_OPTIONS;
-  }
+  // A dry run writes nothing, so it moves no file and no lock stops it.
   const command = lockCommand(options.value);
-  if (command === undefined) return work(options, config, pruning.value);
+  if (command === undefined) return start(options, input);
   // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
-  const lock = createLockFileAt(`${config.kbRoot}/${LOCK_FILE}`);
-  const hold = createHoldStore({ lock, alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot: config.kbRoot });
-  const held = await hold(command, async () => work(options, config, pruning.value));
+  const lock = createLockFileAt(`${kbRoot}/${LOCK_FILE}`);
+  const hold = createHoldStore({ lock, alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot });
+  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input));
   if (held.ok) return held.value;
   printLine(held.error.message);
   return held.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;

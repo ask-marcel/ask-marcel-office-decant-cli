@@ -28,6 +28,7 @@ import '../src/infra/local-file-reader.ts';
 import '../src/infra/lock-file.ts';
 import '../src/infra/logger.ts';
 import '../src/infra/mail-reader-marcel.ts';
+import '../src/infra/move-new.ts';
 import '../src/infra/notebook-reader-marcel.ts';
 import '../src/infra/output.ts';
 import '../src/infra/people-reader-marcel.ts';

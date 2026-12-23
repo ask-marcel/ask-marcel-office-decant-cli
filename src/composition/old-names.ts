@@ -58,7 +58,7 @@ const moveSettings = async (files: Files, kbRoot: string): Promise<Result<void, 
   return err({ kind: 'move-failed', message: `cannot rename ${from} to ${to}: ${moved.error.message}` });
 };
 
-// Before anything of the knowledge base is read: a version under the old name that writes now is
+// Before anything of the knowledge base is read, and only while this run holds its lock: a version under the old name that writes now is
 // waited for as any other process is, and the settings go to their new name one time. Settings already
 // at the new name win, and the old file then stays as it is. A move that fails stops the run: without
 // its settings a run would ask again how far back to reach.

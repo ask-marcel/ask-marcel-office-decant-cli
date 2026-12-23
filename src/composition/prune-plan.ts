@@ -73,7 +73,7 @@ const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefin
   return list.ok ? list : err(`--prune-keep-list: line ${list.error.line} of ${file} is not "<source_kind> <source> <key>"`);
 };
 
-// Read and checked before the lock and before any Graph call, so a refusal costs nothing.
+// Read and checked before any Graph call, so a refusal costs nothing.
 export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
   const kept = await readSettings(files, kbRoot);
