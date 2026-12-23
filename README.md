@@ -966,16 +966,21 @@ ask-marcel-office-sync tries the item again when it changes at the source, and s
 of a day fails, the report of the source names the item again. The report of the whole run names each item that
 ask-marcel-office-sync gave up on, on each run.
 
-- A document is tried one time a day when the cause can pass: Microsoft
+- A document, or a file of a mail or of a group inbox thread, is tried one time a day when the cause can pass: Microsoft
   365 was busy or did not answer, the sign-in was not valid, or the disk refused the write.
   A file that ask-marcel-office-sync cannot convert is not tried again until it changes. A damaged Word or
   PowerPoint file is different: for it, the program that converts files gives the same answer as when Microsoft
   365 does not answer. Thus ask-marcel-office-sync tries such a file one time a day.
+- A mail thread, a thread of a group inbox or an event is tried one time a day, whatever the cause. An event
+  that is not in the calendar any more, or that is before the kept day, is not tried again.
 - The try of a day is one question for each item, with no wait. When Microsoft 365 is busy or does not answer for
   three such items in a row, the run stops these tries. The next run goes on with the items that wait longest.
-- A document that version 0.3.0 gave up is tried again by the first run of a later version, and then
-  one time a day when Microsoft 365 was busy or did not answer, the sign-in was not valid, or the disk refused
+- An item of these kinds that version 0.3.0 gave up is tried again by the first run of a later version, and then
+  one time a day. For a document, this is only so when Microsoft 365 was busy or did not answer, the sign-in was not valid, or the disk refused
   the write.
+  Version 0.3.0 did not keep which file of a mail or of a group inbox thread it gave up. Such a file comes
+  back when the thread gets a new message. To get a mail with its files before that, use `ask-marcel-office-sync get`
+  with the address of the mail in Outlook on the web.
 - Each other item waits until it changes.
 
 The report names a file of a mail or of a group inbox thread one time when ask-marcel-office-sync gives up on it.
