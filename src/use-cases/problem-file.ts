@@ -17,14 +17,20 @@ export type WriteProblemFileInput = { readonly startedAt: string; readonly dryRu
 // Answers with the path of the file, or nothing when it wrote none.
 export type WriteProblemFile = (input: WriteProblemFileInput) => Promise<string | undefined>;
 
+// What the file of a run has to hold: nothing for a run with no problem and for a dry run.
+const linesOf = ({ startedAt, dryRun, ran }: WriteProblemFileInput): ReadonlyArray<string> => (dryRun ? [] : problemLines(startedAt, ran));
+
+// Whether a run owes a problem file. One that owes it and got no path could not write it.
+export const owesProblemFile = (input: WriteProblemFileInput): boolean => linesOf(input).length > 0;
+
 // Written one time, at the end of the run: a killed run writes none. A run with no problem and a dry
-// run write no file. A file that cannot be written is logged, and the run ends as it ran.
+// run write no file. A file that cannot be written is logged and answered with no path.
 export const createWriteProblemFile =
   (deps: WriteProblemFileDeps): WriteProblemFile =>
-  async ({ startedAt, dryRun, ran }) => {
-    const lines = problemLines(startedAt, ran);
-    if (dryRun || lines.length === 0) return undefined;
-    const path = `${deps.kbRoot}/${RUNS_FOLDER}/${runFolderName(startedAt)}/${PROBLEM_FILE}`;
+  async (input) => {
+    const lines = linesOf(input);
+    if (lines.length === 0) return undefined;
+    const path = `${deps.kbRoot}/${RUNS_FOLDER}/${runFolderName(input.startedAt)}/${PROBLEM_FILE}`;
     const written = await deps.files.writeText(path, lines.map((line) => `${line}\n`).join(''));
     if (written.ok) return path;
     deps.logger.warn('problems.unwritten', { cause: written.error.kind });

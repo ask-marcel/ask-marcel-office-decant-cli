@@ -13,7 +13,7 @@ const VERSION = 1;
 export type ProblemList = 'failed' | 'given-up' | 'no-access';
 
 // What one source left behind, as it reports it.
-export type ProblemSource = { readonly kind: SourceKind | 'prune'; readonly source: string; readonly notes: ReportNotes };
+export type ProblemSource = { readonly kind: SourceKind | 'prune' | 'problems'; readonly source: string; readonly notes: ReportNotes };
 
 // Graph's code for a 403, which is what a no-access entry stands for.
 const NO_ACCESS_KIND = 'accessDenied';

@@ -17,6 +17,10 @@ retention are in [change-file.md](change-file.md).
 - A killed run writes no file.
 - A run with no problem writes no file.
 - A dry run writes no file.
+- If the file cannot be written (for example, the disk is full), there is no file and no `problems:`
+  line. A run that got to the end then ends with exit code 3, also when no item failed, and
+  `problems.unwritten` is in the logs on stderr. `last_run` changes all the same, because the change file
+  is complete. A later run does not give a `given-up` row or the `no-access` row of a file again.
 - `ask-marcel-office-sync prune` and `ask-marcel-office-sync get` write no problem file.
 
 At the end of the run, ask-marcel-office-sync prints one line on stdout when it wrote the file. This line comes
