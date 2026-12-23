@@ -28,6 +28,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
   failed, with exit code 3, until its messages come. If you used 0.3.0, you have nothing to do: the first run of
   this version reads the chats that 0.3.0 gave up.
+- A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
+  left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
   `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
   goes on.

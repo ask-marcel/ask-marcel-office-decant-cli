@@ -261,6 +261,24 @@ export const dayWork = (record: ChatRecord | undefined, readFromDay: string | un
   return { write, gone };
 };
 
+// The day to read a chat from again, when the read holds a message that the note of its first day does
+// not: Teams handed it over late, with its own, earlier time. The read holds only a part of that day, so
+// it starts one day earlier, but never before the kept day. A day filed before ask-marcel-office-sync
+// kept the ids of its messages cannot say what it holds, and is read again.
+const holdsLate = (filed: DayRecord, part: DayMessages): boolean => {
+  const known = filed.ids;
+  return known === undefined || part.messages.some((message) => known[message.id] === undefined);
+};
+
+export const lateFrom = (record: ChatRecord | undefined, from: string | undefined, days: ReadonlyArray<DayMessages>, since: string | undefined): string | undefined => {
+  if (from === undefined) return undefined;
+  const filed = record?.days[from];
+  const part = days.find(({ day }) => day === from);
+  if (filed === undefined || part === undefined || !holdsLate(filed, part)) return undefined;
+  const earlier = dayBefore(from);
+  return laterOf(earlier, since) === earlier ? earlier : undefined;
+};
+
 // The record of a chat as this run found it: the name follows the chat, the folder stays.
 export const chatRecord = (read: ChatRead, before: ChatRecord | undefined, since: string | undefined, cuts: ReadonlyArray<ZoneCut> = []): ChatRecord => ({
   name: chatName(read.chat),

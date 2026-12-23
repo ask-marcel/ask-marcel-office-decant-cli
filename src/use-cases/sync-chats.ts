@@ -16,6 +16,7 @@ import {
   dayWork,
   emptyChatsState,
   following,
+  lateFrom,
   parseChatsState,
   refusedRead,
   serializeChatsState,
@@ -172,14 +173,29 @@ const daysOf = (
   return { cuts, days: byDay(messages, first, cuts) };
 };
 
+type DaysRead = ReturnType<typeof daysOf> & { readonly from: string | undefined };
+
+// What the chat holds from its day on, by day. A message that came late to the first day, of which the
+// read holds only a part, has the chat read once more from the day before, which holds that day whole.
+const readDays = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<Result<DaysRead, ChatReaderError>> => {
+  const before = state.chats[read.chat.id];
+  const messages = await deps.reader.messages(read.chat.id, read.from, read.once);
+  if (!messages.ok) return messages;
+  const days = daysOf(deps, state, before, messages.value);
+  const earlier = lateFrom(before, read.from, days.days, input.since);
+  if (earlier === undefined) return ok({ ...days, from: read.from });
+  const again = await deps.reader.messages(read.chat.id, earlier, read.once);
+  return again.ok ? ok({ ...daysOf(deps, state, before, again.value), from: earlier }) : again;
+};
+
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
   const place = placeOf(deps, input, read);
   deps.progress.begin(place.name);
   const before = state.chats[read.chat.id];
-  const messages = await deps.reader.messages(read.chat.id, read.from, read.once);
-  if (!messages.ok) return unreadChat(deps, place, messages.error);
-  const { cuts, days } = daysOf(deps, state, before, messages.value);
-  const work = dayWork(before, read.from, days, state.prunedBefore);
+  const held = await readDays(deps, input, state, read);
+  if (!held.ok) return unreadChat(deps, place, held.error);
+  const { cuts, days } = held.value;
+  const work = dayWork(before, held.value.from, days, state.prunedBefore);
   let record = chatRecord(read, before, input.since, cuts);
   const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[] } = {
     written: 0,
