@@ -39,11 +39,27 @@ import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
-import { clearAttempt, forgetAttempts, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import {
+  UNREAD,
+  clearAttempt,
+  dueAttempts,
+  forgetAttempts,
+  gaveUpNotes,
+  givenUpNotes,
+  isGivenUp,
+  isLeftAlone,
+  lastAsked,
+  nextAttempt,
+  recordAttempt,
+  triedReads,
+} from '../domain/retry-ledger.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Attempts } from '../domain/retry-ledger.ts';
-import { expiredCursor } from './graph-status.ts';
+import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import { tried } from './last-tries.ts';
+import type { LastTries } from './last-tries.ts';
+import { expiredCursor, notFound } from './graph-status.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
@@ -54,6 +70,8 @@ const KIND = 'calendar' as const;
 export const CALENDAR_STATE_FILE = '.sync-state.json';
 
 export type SyncCalendarDeps = {
+  // How the one try a day of an item out of tries is made. Absent, it is made like any other.
+  readonly lastTries?: LastTries;
   readonly reader: CalendarReader;
   readonly files: Files;
   readonly clock: Clock;
@@ -102,6 +120,8 @@ type Done = {
   readonly counted: Partial<RunSummary>;
   readonly notes: Partial<RunNotes>;
   readonly rows?: ReadonlyArray<Change>;
+  // Microsoft was busy or did not answer.
+  readonly busy?: boolean;
 };
 
 const NOTHING: Done = { apply: (carried) => carried, counted: {}, notes: {} };
@@ -164,6 +184,7 @@ type Attached = {
   readonly outputs: ReadonlyArray<string>;
   readonly failed: RunNotes['failed'];
   readonly skipped: RunNotes['skipped'];
+  readonly busy?: boolean;
 };
 
 const attachmentName = (attachment: EventAttachment, taken: Set<string>, folder: string, budget: number | undefined): string => {
@@ -178,7 +199,7 @@ const NONE: Attached = { links: [], outputs: [], failed: [], skipped: [] };
 // One attachment, written beside the event. One that fails for any reason but a picture the library
 // will not render keeps the file the event held for it before, when it held one at this path: the
 // failure says nothing about that file. A picture never had one.
-type OneAttached = { readonly kept: boolean; readonly failed?: ReportEntry; readonly skipped?: ReportEntry };
+type OneAttached = { readonly kept: boolean; readonly failed?: ReportEntry; readonly skipped?: ReportEntry; readonly busy?: boolean };
 
 const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachment: EventAttachment, path: string, earlier: ReadonlyArray<string>): Promise<OneAttached> => {
   const text = await deps.reader.attachmentMarkdown(event.id, attachment.id);
@@ -190,7 +211,7 @@ const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachmen
     : text;
   if (written.ok) return { kept: true };
   const note = { path: `${event.subject}/${attachment.name}`, reason: written.error.message };
-  return written.error.kind === 'unrenderable' ? { kept: false, skipped: note } : { kept: earlier.includes(path), failed: note };
+  return written.error.kind === 'unrenderable' ? { kept: false, skipped: note } : { kept: earlier.includes(path), failed: note, busy: isBusyKind(written.error.kind) };
 };
 
 // The attachment files the event held before, past its own note: all kept when the list will not
@@ -215,12 +236,16 @@ const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file:
   const earlier = earlierAttachments(before);
   const listed = await deps.reader.attachments(event.id);
   const folder = attachmentFolder(file);
-  if (!listed.ok) return { ...NONE, links: keptLinks(earlier, folder), outputs: earlier, failed: [{ path: `${event.subject}/attachments`, reason: listed.error.message }] };
+  if (!listed.ok) {
+    const failed = [{ path: `${event.subject}/attachments`, reason: listed.error.message }];
+    return { links: keptLinks(earlier, folder), outputs: earlier, failed, skipped: [], busy: isBusyKind(listed.error.kind) };
+  }
   const taken = new Set<string>();
   const links: EventAttachmentLink[] = [];
   const outputs: string[] = [];
   const failures: ReportEntry[] = [];
   const leftOut: ReportEntry[] = [];
+  let busy = false;
   for (const attachment of listed.value) {
     const name = attachmentName(attachment, taken, folder, deps.pathBudget);
     const one = await attachOne(deps, event, attachment, `${folder}/${name}`, earlier);
@@ -229,9 +254,10 @@ const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file:
       outputs.push(`${folder}/${name}`);
     }
     if (one.failed !== undefined) failures.push(one.failed);
+    busy ||= one.busy === true;
     if (one.skipped !== undefined) leftOut.push(one.skipped);
   }
-  return { links, outputs, failed: failures, skipped: leftOut };
+  return { links, outputs, failed: failures, skipped: leftOut, busy };
 };
 
 // The files an event holds for its attachments, linked again as they are.
@@ -242,16 +268,14 @@ const reusedAttachments = (before: EventRecord, file: string): Attached => {
 
 type Planned = { readonly event: CalendarEvent; readonly file: string };
 
-const RELINK_NONE: ReadonlySet<string> = new Set();
-
 // An event that landed with an attachment that failed is written again on the next run, three runs in
 // all, as one that failed whole is: named as failed until it is out of tries, then once as given up.
 type Owing = { readonly retry: (ledger: Attempts | undefined) => Attempts | undefined; readonly failed: ReadonlyArray<ReportEntry> };
 
-const owingFor = (state: CalendarState, event: CalendarEvent, failed: ReadonlyArray<ReportEntry>): Owing => {
+const owingFor = (deps: SyncCalendarDeps, state: CalendarState, event: CalendarEvent, failed: ReadonlyArray<ReportEntry>): Owing => {
   const first = failed[0];
   if (first === undefined) return { retry: (ledger) => clearAttempt(ledger, event.id), failed };
-  const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, first.path, first.reason);
+  const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, first.path, first.reason, dayOfRun(deps.clock.nowIso()));
   return { retry: (ledger) => recordAttempt(ledger, event.id, attempt), failed: isGivenUp(attempt, event.lastModified) ? [] : failed };
 };
 
@@ -298,7 +322,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
   const written = await deps.files.writeText(file, document);
   if (!written.ok) {
     deps.logger.warn('event.failed', { event: event.id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, event.id, written.error.message);
+    const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, event.id, written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
     const own = isGivenUp(attempt, event.lastModified) ? [] : [{ path: event.id, reason: written.error.message }];
     return {
@@ -318,7 +342,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     ...seriesNoteFor(event, links),
     marks: eventMarks(event),
   };
-  const owing = owingFor(state, event, attached.failed);
+  const owing = owingFor(deps, state, event, attached.failed);
   const row = writtenChange({
     item: itemOf(deps, event.id),
     before: before === undefined ? undefined : { file: before.file, version: before.lastModified, marks: before.marks },
@@ -331,16 +355,38 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     counted: { converted: 1, failed: attached.failed.length, skipped: attached.skipped.length },
     notes: { failed: owing.failed, skipped: attached.skipped },
     rows: row === undefined ? [] : [row],
+    busy: attached.busy,
   };
 };
 
-type Fetched = { readonly id: string; readonly event?: CalendarEvent; readonly failed?: string };
+// `busy` says that Microsoft was busy or did not answer, `gone` that it has no such event, and `left` that
+// the event was not asked for in this run.
+type Fetched = {
+  readonly id: string;
+  readonly event?: CalendarEvent;
+  readonly failed?: string;
+  readonly busy?: boolean;
+  readonly gone?: boolean;
+  readonly left?: true;
+};
 
 const fetchOne = async (deps: SyncCalendarDeps, id: string): Promise<Fetched> => {
   const answer = await deps.reader.event(id);
   if (answer.ok) return { id, event: answer.value };
   deps.logger.warn('event.unread', { event: id, cause: answer.error.kind });
-  return { id, failed: answer.error.message };
+  return { id, failed: answer.error.message, busy: isBusyKind(answer.error.kind), gone: notFound(answer.error) };
+};
+
+// An event out of tries has its one try a day, which the run can leave for the next one. One that arrives
+// says nothing yet: its attachments are still to come.
+const fetchLast = async (deps: SyncCalendarDeps, id: string): Promise<Fetched> => {
+  const fetched = await tried(
+    deps.lastTries,
+    true,
+    async () => fetchOne(deps, id),
+    (entry) => (entry.failed === undefined ? undefined : entry.busy)
+  );
+  return fetched ?? { id, left: true };
 };
 
 // Whether a fetched event is written this run: not when it starts before `since`, not when the
@@ -361,7 +407,7 @@ const wanted = (deps: SyncCalendarDeps, input: SyncCalendarInput, state: Calenda
   inReach(deps, input, event) &&
   !prunedEvent(state, event) &&
   (changedSince(state, event) || relink.has(event.id) || unlinked(state, event)) &&
-  !isGivenUp(state.retry?.[event.id], event.lastModified);
+  !isLeftAlone(state.retry?.[event.id], event.lastModified, dayOfRun(deps.clock.nowIso()));
 
 const changedSince = (state: CalendarState, event: CalendarEvent): boolean => state.events[event.id]?.lastModified !== event.lastModified || state.events[event.id]?.owed === true;
 
@@ -406,13 +452,14 @@ const planWindow = (
 
 // The cursor holds while an event fails, so the delta names it again on every run, and it is fetched
 // again, nothing else saying whether it changed. It is named as a failure for three runs, then
-// given up on, and then it no longer holds the cursor.
-const unread = (state: CalendarState, fetched: ReadonlyArray<Fetched>): Done => {
+// given up on, and then it no longer holds the cursor: it is fetched by its id once a day (`dueAttempts`).
+const unread = (deps: SyncCalendarDeps, state: CalendarState, fetched: ReadonlyArray<Fetched>): Done => {
   const failures = fetched.flatMap((entry) => (entry.failed === undefined ? [] : [{ id: entry.id, name: entry.id, reason: entry.failed }]));
   const tried = triedReads(
     state.retry,
     fetched.filter((entry) => entry.failed === undefined).map((entry) => entry.id),
-    failures
+    failures,
+    dayOfRun(deps.clock.nowIso())
   );
   // The ledger as it was when nothing moved in it, so a window with nothing to write saves nothing.
   const apply = tried.retry === state.retry ? (carried: CalendarState): CalendarState => carried : (carried: CalendarState): CalendarState => ({ ...carried, retry: tried.retry });
@@ -470,18 +517,51 @@ const shownAs = (entry: Fetched): string => {
   return entry.event.subject.length > 0 ? entry.event.subject : '(no subject)';
 };
 
-const writeWindow = async (
-  deps: SyncCalendarDeps,
-  input: SyncCalendarInput,
-  carried: Progressing,
-  ids: ReadonlyArray<string>,
-  relink: ReadonlySet<string>
-): Promise<ReadonlyArray<Done>> => {
-  const fetched = await Promise.all(ids.map((id) => fetchOne(deps, id)));
-  const planned = planWindow(deps, input, carried.state, fetched, relink);
-  const written = await Promise.all(planned.map((entry) => writeOne(deps, carried.state, entry)));
+// The events a run asks for by itself, since the delta does not name them: `due` are all of them, `last`
+// those out of tries. `relink` are the events to write although they did not change.
+type Asked = { readonly due: ReadonlySet<string>; readonly last: ReadonlySet<string>; readonly relink: ReadonlySet<string> };
+
+// An event the run asks for by itself that is before the kept day, or that a prune deleted, is never
+// written, so it has nothing left to try. Kept, it would be asked for on every run.
+const outOfPlace = (deps: SyncCalendarDeps, input: SyncCalendarInput, state: CalendarState, fetched: ReadonlyArray<Fetched>, asked: Asked): ReadonlyArray<string> =>
+  fetched.filter(({ id, event }) => event !== undefined && asked.due.has(id) && (!inReach(deps, input, event) || prunedEvent(state, event))).map(({ id }) => id);
+
+// One that could not be read in three runs and that the calendar, asked again on a later day, does not
+// hold was deleted at a time the delta did not tell of. It goes as one the delta says is deleted. A
+// mailbox that is not there answers the same for each of its events, so the calendar itself has to answer
+// in this run first.
+const notHeld = async (deps: SyncCalendarDeps, state: CalendarState, fetched: ReadonlyArray<Fetched>, asked: Asked): Promise<ReadonlyArray<string>> => {
+  const ids = fetched.filter(({ id, gone }) => gone === true && asked.last.has(id) && isGivenUp(state.retry?.[id], UNREAD)).map(({ id }) => id);
+  if (ids.length === 0) return ids;
+  const { start, end } = agendaRange(deps.clock.nowIso());
+  const answered = await deps.reader.occurrences(start, end);
+  return answered.ok ? ids : [];
+};
+
+const forgetting = (ids: ReadonlyArray<string>): Done => ({ apply: (carried) => ({ ...carried, retry: forgetAttempts(carried.retry, ids) }), counted: {}, notes: {} });
+
+const writeWindow = async (deps: SyncCalendarDeps, input: SyncCalendarInput, carried: Progressing, ids: ReadonlyArray<string>, asked: Asked): Promise<ReadonlyArray<Done>> => {
+  const { state } = carried;
+  const fetched = await Promise.all(ids.map((id) => (asked.last.has(id) ? fetchLast(deps, id) : fetchOne(deps, id))));
+  const planned = planWindow(deps, input, state, fetched, asked.relink);
+  const written = await Promise.all(
+    planned.map((entry) =>
+      tried(
+        deps.lastTries,
+        asked.last.has(entry.event.id),
+        async () => writeOne(deps, state, entry),
+        (done) => done.busy === true
+      )
+    )
+  );
   for (const entry of fetched) deps.progress.step(shownAs(entry));
-  return [unread(carried.state, fetched), ...written];
+  // An event left for the next run keeps its entry as it is, whether it was fetched or not.
+  const left = new Set(planned.filter((_entry, at) => written[at] === undefined).map(({ event }) => event.id));
+  const gone = await notHeld(deps, state, fetched, asked);
+  const beyond = outOfPlace(deps, input, state, fetched, asked);
+  const settled = fetched.filter((entry) => entry.left !== true && !left.has(entry.id) && !gone.includes(entry.id));
+  const archived = await Promise.all(gone.map((id) => archiveGone(deps, state, id)));
+  return [unread(deps, state, settled), ...archived, ...(beyond.length === 0 ? [] : [forgetting(beyond)]), ...written.filter((done) => done !== undefined)];
 };
 
 // Saved once per window that changed the ledger, so a stopped run resumes without rewriting what
@@ -491,17 +571,19 @@ const writeChanged = async (
   input: SyncCalendarInput,
   carried: Progressing,
   ids: ReadonlyArray<string>,
-  relink: ReadonlySet<string>
+  asked: Asked
 ): Promise<Result<Progressing, StepError>> => {
   let progressing = carried;
   for (let at = 0; at < ids.length; at += input.concurrency) {
-    const next = fold(progressing, await writeWindow(deps, input, progressing, ids.slice(at, at + input.concurrency), relink));
+    const next = fold(progressing, await writeWindow(deps, input, progressing, ids.slice(at, at + input.concurrency), asked));
     const saved = next.state === progressing.state ? ok(next) : await save(deps, input, next);
     if (!saved.ok) return saved;
     progressing = saved.value;
   }
   return ok(progressing);
 };
+
+const ASKED_NONE: Asked = { due: new Set(), last: new Set(), relink: new Set() };
 
 // A ledger entry holds a stale note back when the run recorded it, a new entry, since a second try in
 // this run would spend one of the event's three, and when it is out of tries at any version, read or
@@ -534,7 +616,7 @@ const relinked = async (deps: SyncCalendarDeps, input: SyncCalendarInput, before
     .map(([id]) => id);
   if (relink.length === 0) return ok(carried);
   deps.progress.start(relink.length, CALENDAR_NAME);
-  return writeChanged(deps, input, carried, relink, new Set(relink));
+  return writeChanged(deps, input, carried, relink, { ...ASKED_NONE, relink: new Set(relink) });
 };
 
 // The cursor moves only once everything the delta reported has landed: an event that could not be
@@ -607,6 +689,18 @@ const deltaFor = async (deps: SyncCalendarDeps, state: CalendarState, since: str
 // a second fetch of the same event would only find it unchanged.
 const changedIds = (changes: ReadonlyArray<EventChange>): ReadonlyArray<string> => [...new Set(changes.filter((change) => !change.removed).map((change) => change.id))];
 
+// The events to ask for although the delta may not name them, those out of tries at the end.
+const dueEvents = (deps: SyncCalendarDeps, state: CalendarState): ReadonlyArray<string> =>
+  lastTriesLast(dueAttempts(state.retry, dayOfRun(deps.clock.nowIso())), (id) => lastAsked(state.retry?.[id], state.retry?.[id]?.version ?? ''));
+
+// One that was read and not written is written also when the calendar says nothing new of it: its entry
+// stands for that write, and would have it fetched on every run.
+const askedFor = (state: CalendarState, due: ReadonlyArray<string>): Asked => ({
+  due: new Set(due),
+  last: new Set(due.filter((id) => isGivenUp(state.retry?.[id], state.retry?.[id]?.version ?? ''))),
+  relink: new Set(due.filter((id) => state.retry?.[id]?.version !== UNREAD)),
+});
+
 export const createSyncCalendar =
   (deps: SyncCalendarDeps): SyncCalendar =>
   async (input) => {
@@ -615,12 +709,15 @@ export const createSyncCalendar =
     const state = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
     const delta = await deltaFor(deps, state, input.since);
     if (!delta.ok) return failed('eventsDelta', delta.error.kind, delta.error.message);
-    const ids = changedIds(delta.value.changes);
+    const removed = new Set(delta.value.changes.flatMap((change) => (change.removed ? [change.id] : [])));
+    const changed = new Set(changedIds(delta.value.changes));
+    const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
+    const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
-    deps.logger.info('calendar.delta', { changed: ids.length, removed: delta.value.changes.length - ids.length });
+    deps.logger.info('calendar.delta', { changed: ids.length, removed: removed.size });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     deps.progress.start(ids.length, CALENDAR_NAME);
-    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), ids, RELINK_NONE);
+    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), ids, askedFor(state, due));
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;
