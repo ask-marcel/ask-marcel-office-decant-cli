@@ -1,6 +1,7 @@
-import { SETTINGS_FILE, parseKeptZone, parseSettings, serializeSettings } from '../domain/sync-window.ts';
+import { SETTINGS_FILE, parseKeptZone, parseSettings, serializeSettings, unknownKeptZone } from '../domain/sync-window.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
 import { isSameZone } from '../domain/zone-names.ts';
+import { renderUnknownZone } from '../presenter/render-zone.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { rememberChatsZone } from '../use-cases/chats-zone.ts';
@@ -15,7 +16,10 @@ import { readSettings } from './old-names.ts';
 // folder comes first: the file sits in whichever knowledge base this run writes to.
 export const readKeptConfig = async (input: ConfigInput, files: Files): Promise<Config> => {
   const kept = await readSettings(files, readConfig(input).kbRoot);
-  return readConfig({ ...input, storedTimezone: kept.ok ? parseKeptZone(kept.value.text) : undefined });
+  const config = readConfig({ ...input, storedTimezone: kept.ok ? parseKeptZone(kept.value.text) : undefined });
+  // A zone named for the run takes the place of the one in the settings, so there is nothing to warn of.
+  const unknown = kept.ok && input.timezone === '' ? unknownKeptZone(kept.value.text) : undefined;
+  return unknown === undefined ? config : { ...config, zoneWarning: renderUnknownZone(unknown, config.timezone) };
 };
 
 // A knowledge base that keeps a reach keeps its zone beside it: written when none is kept yet, as in
