@@ -114,6 +114,8 @@ export type SourceRun = {
   readonly source: string;
   readonly summary: RunSummary;
   readonly notes: RunNotes;
+  // A line for the reader that no count says, shown under the counts of the source.
+  readonly remark?: string;
 };
 
 export type SyncSite = (input: SyncSiteInput) => Promise<Result<SourceRun, StepError>>;

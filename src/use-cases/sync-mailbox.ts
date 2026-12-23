@@ -51,6 +51,7 @@ import {
   keptTitles,
   withTitles,
 } from '../domain/mail-state.ts';
+import { searchRemark } from '../domain/lost-mail.ts';
 import { unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
@@ -64,11 +65,14 @@ import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
+import { FILTERED_CEILING } from './filtered-ceiling.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { busyThread } from './render-thread.ts';
+import { searchLostMail } from './search-lost-mail.ts';
+import type { Searched } from './search-lost-mail.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
 import type { FoldersOnDisk } from './thread-folders.ts';
@@ -87,6 +91,8 @@ import { MAILBOX_SOURCE, threadChanges, threadRemoved } from '../domain/mail-cha
 const KIND = 'mailbox' as const;
 
 export const MAIL_STATE_FILE = '.sync-state.json';
+
+export { FILTERED_CEILING } from './filtered-ceiling.ts';
 
 export type SyncMailboxDeps = {
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
@@ -254,11 +260,6 @@ const pagedOut = async (deps: SyncMailboxDeps, folder: MailFolder, first: MailDe
   }
   return ok({ messages, deltaLink: page.deltaLink });
 };
-
-// Graph answers a delta filtered by day with 5,000 messages at most, and does not say when it has
-// left some out. A cursor taken under a day is followed only while it has returned fewer than this:
-// past it, the folder is read whole, and the cursor that closes that read reaches everything.
-export const FILTERED_CEILING = 4000;
 
 // What the cursor had returned before this read: nothing yet for a sweep from a day, the count kept
 // with a cursor taken under one, and no count at all for a read that reaches everything.
@@ -437,16 +438,23 @@ const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, fou
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you
 // have seen everything up to here", so storing one before its messages are queued would lose them
 // for good. A sweep stopped halfway therefore costs a full re-sweep, which is the safe direction.
-const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<MailboxState, StepError>> => {
+const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<Searched, StepError>> => {
   if (state.pending.length > 0) {
     deps.logger.info('mail.resuming', { pending: state.pending.length });
-    return ok(state);
+    return ok({ state, refused: [] });
   }
   const folders = await folderTree(deps);
   if (!folders.ok) return stepFailure('listFolders', folders.error);
   const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value.parents);
+  const reached = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
+  // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
+  // follows asks for it.
+  const searched = input.dryRun
+    ? ok<Searched>({ state: reached, refused: [] })
+    : await searchLostMail(deps, { folders: folders.value.swept, since: input.since, save: async (kept) => save(deps.files, statePath, kept, false) }, reached);
+  if (!searched.ok) return searched;
+  const named = searched.value.state;
   deps.progress.start(folders.value.swept.length, SWEEPING);
-  const named = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   const swept = await sweepFolders(deps, named, folders.value.swept, input.since);
   deps.progress.done();
   if (!swept.ok) return stepFailure('sweepFolder', swept.error);
@@ -461,7 +469,12 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     swept.value.state,
     swept.value.messages.filter((message) => message.isDeleted).map((message) => message.id)
   );
-  return finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, { messages: swept.value.messages, extra: [...renamed, ...older], removed });
+  const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, {
+    messages: swept.value.messages,
+    extra: [...renamed, ...older],
+    removed,
+  });
+  return queued.ok ? ok({ ...searched.value, state: queued.value }) : queued;
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held
@@ -751,7 +764,7 @@ export const createSyncMailbox =
     const loaded = await loadMailboxState(deps.files, statePath, deps.logger);
     const queued = await queueWork(deps, input, loaded, statePath);
     if (!queued.ok) return queued;
-    if (input.dryRun) return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary: { ...EMPTY, queued: queued.value.pending.length }, notes: NO_NOTES });
+    if (input.dryRun) return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary: { ...EMPTY, queued: queued.value.state.pending.length }, notes: NO_NOTES });
     return drainQueue(deps, input, queued.value, statePath);
   };
 
@@ -801,11 +814,20 @@ const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): Readonl
 const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> | undefined): Promise<Result<void, StepError>> =>
   changes === undefined || changes.length === 0 || input.recordChanges === undefined ? ok(undefined) : input.recordChanges(changes);
 
-const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string): Promise<Result<SourceRun, StepError>> => {
+// What the one search for lost mail came to, once its conversations are written.
+const remarkOf = (found: ReadonlyArray<string> | undefined, state: MailboxState): { readonly remark?: string } =>
+  found === undefined ? {} : { remark: searchRemark(found.length, found.filter((conversationId) => recorded(state, conversationId)).length) };
+
+const drainQueue = async (
+  deps: SyncMailboxDeps,
+  input: SyncMailboxInput,
+  { state, found, refused: folders }: Searched,
+  statePath: string
+): Promise<Result<SourceRun, StepError>> => {
   let current = state;
-  const unresolved = unresolvedNotes(state.unresolved);
-  let summary: RunSummary = { ...EMPTY, failed: unresolved.length };
-  let notes: RunNotes = { ...NO_NOTES, failed: unresolved };
+  const refused = [...folders, ...unresolvedNotes(state.unresolved)];
+  let summary: RunSummary = { ...EMPTY, failed: refused.length };
+  let notes: RunNotes = { ...NO_NOTES, failed: refused };
   let unsaved: Result<never, StepError> | undefined;
   const onDisk = await threadFoldersOn(deps.files, mailboxRoot(deps.kbRoot));
   deps.progress.start(current.pending.length, MAILBOX_NAME);
@@ -849,5 +871,5 @@ const drainQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state:
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned });
+  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf(found, finished) });
 };

@@ -106,6 +106,7 @@ import type { RunSyncDeps } from '../use-cases/run-sync.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
 import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
+import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -295,7 +296,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // base is read, written or moved.
   const onDisk = given(overrides.files, () => createBunFiles());
   const disk = withinKb(onDisk, config.kbRoot);
-  const kept = withKbRoot(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger)), config.kbRoot);
+  const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger))), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
   const ledger = createAsideLedger(kept, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
