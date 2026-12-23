@@ -126,6 +126,15 @@ export const parseChannelPost = (raw: unknown): ChannelPost | undefined => {
 export const withOwner = (posts: ReadonlyArray<ChannelPost>, ownId: string): ReadonlyArray<ChannelPost> =>
   posts.map((post) => (post.messages === undefined ? post : { ...post, messages: post.messages.map((message) => ({ ...message, mine: message.writerId === ownId })) }));
 
+// A post as a note with only its newest replies shows it: the older ones are neither in its front matter
+// nor in a row, since the note does not hold them. `older` counts them, as far as the read knows.
+export const withNewestReplies = (post: ChannelPost, newest: number): { readonly post: ChannelPost; readonly older: number } => {
+  if (post.messages === undefined) return { post, older: 0 };
+  const replies = post.messages.slice(1);
+  const older = Math.max(replies.length - newest, 0);
+  return { post: { ...post, messages: [...post.messages.slice(0, 1), ...replies.slice(older)] }, older };
+};
+
 // A post with a subject is found by it; most have none, and are found by what they open with.
 export const postTitle = (post: ChannelPost): string => {
   if (post.subject.length > 0) return post.subject;

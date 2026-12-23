@@ -1,7 +1,7 @@
-import { renderPostDocument } from '../domain/channel-document.ts';
+import { newestRepliesLine, renderPostDocument } from '../domain/channel-document.ts';
 import { channelIndexPage } from '../domain/channel-index.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
-import { postTitle } from '../domain/channel-post.ts';
+import { postTitle, withNewestReplies } from '../domain/channel-post.ts';
 import { safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
@@ -33,7 +33,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
-import type { ChannelSummary, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
+import type { ChannelSummary, CutPost, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
 import type { RefusedPart, RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import {
@@ -54,7 +54,8 @@ import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
-import { NO_ACCESS_REASON, withGaveUp } from '../domain/report.ts';
+import { NO_ACCESS_REASON, cutPostEntry, withGaveUp } from '../domain/report.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
@@ -173,18 +174,35 @@ const notPosted = async (context: ChannelContext, state: TeamState, post: Channe
   return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, post.id, attempt) }), counted: { failed: 1 }, notes };
 };
 
-type Landed = { readonly post: ChannelPost; readonly file: string; readonly title: string; readonly before: PostRecord | undefined; readonly archived: string | undefined };
+// What the library made of a post, and the post as its note shows it: with all of its replies, or with
+// the newest ones and the line of the report that says so.
+type Shown = { readonly post: ChannelPost; readonly markdown: string; readonly left: ReadonlyArray<ReportEntry> };
+
+const shownPost = (post: ChannelPost, read: string | CutPost, name: string): Shown => {
+  if (typeof read === 'string') return { post, markdown: read, left: [] };
+  const held = withNewestReplies(post, read.newestReplies);
+  return { post: held.post, markdown: `${read.text}\n\n${newestRepliesLine(read.newestReplies)}`, left: [cutPostEntry(name, read.newestReplies, held.older)] };
+};
+
+type Landed = {
+  readonly left: ReadonlyArray<ReportEntry>;
+  readonly post: ChannelPost;
+  readonly file: string;
+  readonly title: string;
+  readonly before: PostRecord | undefined;
+  readonly archived: string | undefined;
+};
 
 // A post whose note landed: its record, with the marks of its messages, and its row.
 const posted = (context: ChannelContext, landed: Landed): Done => {
-  const { post, file, title, before, archived } = landed;
+  const { post, file, title, before, archived, left } = landed;
   const { channel } = context;
   const record: PostRecord = { file, lastModified: post.lastModified, title, from: post.author, ...(post.messages === undefined ? {} : { messages: messageMarks(post.messages) }) };
   const change = postWritten({ of: postOf(context), post, before, after: record, archived });
   return {
     apply: (carried) => ({ ...withPost(carried, channel.id, channel.name, post.id, record), retry: clearAttempt(carried.retry, post.id) }),
-    counted: { converted: 1 },
-    notes: {},
+    counted: { converted: 1, skipped: left.length },
+    notes: { skipped: left },
     changes: change === undefined ? [] : [change],
   };
 };
@@ -208,15 +226,16 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   const aside = await setAsideBefore(deps, before);
   const held = sameIgnoringCase(before?.file ?? '', file) ? await heldInPlace(deps, aside) : undefined;
   if (held !== undefined) return notPosted(context, state, post, title, aside, held);
+  const shown = shownPost(post, markdown.value, reportName(channel, title));
   const written = await deps.files.writeText(
     file,
     renderPostDocument({
-      post,
+      post: shown.post,
       team: input.team.name,
       teamId: input.team.id,
       channel: channel.name,
       channelId: channel.id,
-      markdown: markdown.value,
+      markdown: shown.markdown,
       syncedAt: deps.clock.nowIso(),
     })
   );
@@ -226,7 +245,7 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   }
   // Landed: a file of the version before that would not move is no longer the post's.
   await letGo(deps, aside);
-  return posted(context, { post, file, title, before, archived: aside.moved[0]?.to });
+  return posted(context, { post: shown.post, left: shown.left, file, title, before, archived: aside.moved[0]?.to });
 };
 
 // A post out of tries has its one try a day, which the run can leave for the next one.
@@ -266,12 +285,14 @@ const counted = (summary: RunSummary, results: ReadonlyArray<Done>): RunSummary 
       converted: carried.converted + (done.counted.converted ?? 0),
       archived: carried.archived + (done.counted.archived ?? 0),
       failed: carried.failed + (done.counted.failed ?? 0),
+      skipped: carried.skipped + (done.counted.skipped ?? 0),
     }),
     summary
   );
 
 const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   ...notes,
+  skipped: [...notes.skipped, ...results.flatMap((done) => done.notes.skipped ?? [])],
   failed: [...notes.failed, ...results.flatMap((done) => done.notes.failed ?? [])],
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });

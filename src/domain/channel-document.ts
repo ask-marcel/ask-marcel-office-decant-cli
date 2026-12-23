@@ -42,6 +42,9 @@ const fieldsOf = (input: RenderPostInput): ReadonlyArray<FrontMatterField> => [
   ['synced_at', input.syncedAt],
 ];
 
+// The last line of a note that holds only the newest replies of its post.
+export const newestRepliesLine = (newest: number): string => `_This note holds the ${newest} newest replies. Open the post in Teams to read the older ones._`;
+
 // The body is the library's own rendering of the post and its replies, carried through untouched:
 // the heading, the quoted replies, the edit and reaction markers are its, and a second rendering
 // here would only drift from it.
