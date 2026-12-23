@@ -28,7 +28,11 @@ export const MAX_CONVERSION_ATTEMPTS = 3;
 const PASSING_READ = /(?:^|: )(?:throttled|transient|auth): /;
 const PASSING_WRITE = /(?:^|: )write-failed(?:: |$)/;
 
-const BUSY_READ = /(?:^|: )(?:throttled|transient): /;
+// How the message of an error starts when the file came and its content could not be converted: a damaged
+// file. It says nothing of Microsoft, and the same file can say it on every day.
+export const NOT_CONVERTED = 'the file arrived, but it could not be converted: ';
+
+const BUSY_READ = new RegExp(`(?:^|: )(?:throttled|transient): (?!${NOT_CONVERTED})`);
 
 export const canPass = (reason: string): boolean => PASSING_READ.test(reason) || PASSING_WRITE.test(reason);
 

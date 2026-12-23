@@ -4,6 +4,7 @@ import type { Result } from '../domain/result.ts';
 import { unlistedSiteUrls } from '../domain/shared-site.ts';
 import { parseSiteMembers } from '../domain/site-members.ts';
 import { err, ok } from '../domain/result.ts';
+import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, EmbeddedImage, ItemRef, MarkdownOptions, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
@@ -56,10 +57,14 @@ const isProtected = (error: GraphErrorShape): boolean => /password/i.test(error.
 // so with a status of 500. The same file fails the same way on each try, so it is not a server
 // having a bad minute: no retry in this run. Only this text of the library is matched, so a real
 // server error of Graph is still tried again.
-const serverError = (error: GraphErrorShape): DriveReaderError =>
-  error.message.includes('unexpected envelope')
-    ? { kind: 'permanent', status: error.status, message: `the library cannot read this file: ${error.message}` }
-    : { kind: 'transient', message: error.message };
+const serverError = (error: GraphErrorShape): DriveReaderError => {
+  if (error.message.includes('unexpected envelope')) return { kind: 'permanent', status: error.status, message: `the library cannot read this file: ${error.message}` };
+  return { kind: 'transient', message: CONVERTER_FAILED.test(error.message) ? `${NOT_CONVERTED}${error.message}` : error.message };
+};
+
+// What the converters of the library say of a file they hold and cannot take apart: `xlsx parse failed: …`,
+// `pdf image extraction failed: …`. They give it the status of a server error.
+const CONVERTER_FAILED = /^[a-z]+(?: [a-z]+)? (?:conversion|extraction|parse) failed: /;
 
 // The two answers of the token helper that a new sign-in cures: no sign-in at all, or a sign-in that
 // lapsed. A helper that is not installed, or a token in the environment that is wrong, says its own
