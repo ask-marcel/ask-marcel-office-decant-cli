@@ -1777,6 +1777,10 @@ shows the day of that activity, the title as a link, and the author.
 `post_id` and `reply_ids` are the ids that the rows of the change file name. `reply_ids` lists the
 replies that a reader sees, oldest first, and leaves out a deleted reply.
 
+A post whose replies Microsoft 365 refused is not written: the report names it as failed, the next run asks for it
+again, and the note from before stays as it is. A note holds the 500 newest replies of a post at most. When there are
+more, its last line says so, the report names the post, and `reply_ids` has only the replies of the note.
+
 Each channel keeps a delta cursor of its own, so a re-run asks Graph only for what changed. The delta
 holds the replies of each post. The first run after an upgrade from a version that read the delta
 without the replies reads each channel again from the start, one time. It writes no post that did
@@ -2015,6 +2019,11 @@ not only to its name. A linked deck arrives as a PDF as well as its text, and a 
 the size cap is left where it is with a card saying so. What somebody shares is as often a folder
 as a file: a folder gets a card that says a folder was shared, and no entry in the report, since
 nothing went wrong.
+
+When Microsoft 365 refuses a link for now, because it is busy or the sign-in lapsed, the report names the link as
+failed, and the next run asks for it again. A link that no run can open is named with the reason, under the
+files that were left in place: no access, deleted at the source, or a file of another organization.
+ask-marcel-office-sync opens the first 25 links of a message, and the report says how many it did not open.
 
 A share link that is attached to a message has no bytes in Microsoft 365. ask-marcel-office-sync gives it a card and
 does not try to get its bytes. The card tells that it is a link to a shared file. When the text of
