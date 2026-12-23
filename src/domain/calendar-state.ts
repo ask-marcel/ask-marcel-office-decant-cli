@@ -6,7 +6,7 @@ import { stringList } from './mail-state.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { compareText } from './utilities/compare-text.ts';
-import { dayIn } from './zoned-day.ts';
+import { dayIn, markedDayIn } from './zoned-day.ts';
 import { parseAttempts } from './retry-ledger.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
@@ -150,7 +150,8 @@ const nameOf = (event: CalendarEvent): string => (event.subject.length > 0 ? eve
 // `own` is the file the event already has.
 export const eventFileFor = (root: string, event: CalendarEvent, zone: string, taken: ReadonlySet<string>, own?: string, budget?: number): string => {
   const name = `${safeSegment(nameOf(event))}${MARKDOWN}`;
-  return freePath(`${root}/${dayIn(event.start, zone)}`, name, event.id, taken, own, budget);
+  const day = event.allDay ? markedDayIn(event.start, zone) : dayIn(event.start, zone);
+  return freePath(`${root}/${day}`, name, event.id, taken, own, budget);
 };
 
 // What an event's note links to, as the state holds its series now: a series master the notes of its

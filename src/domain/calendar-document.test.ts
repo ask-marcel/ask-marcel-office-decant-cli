@@ -254,3 +254,13 @@ describe('writing what an event carried as a document of its own', () => {
     );
   });
 });
+
+// Microsoft 365 answers for the days of an all-day event with midnight in UTC, whatever zone it is read in.
+describe('the days of an all-day event', () => {
+  it('are the same days in a zone west of UTC, where midnight in UTC is still the evening before', () => {
+    const days = { ...event, allDay: true, start: '2026-12-24T00:00:00Z', end: '2026-12-25T00:00:00Z' };
+    const written = renderEventDocument({ event: days, zone: 'America/New_York', attachments: [], syncedAt: '2026-12-20T14:00:00Z' });
+
+    expect(written).toContain('start: "2026-12-24"\nend: "2026-12-25"');
+  });
+});
