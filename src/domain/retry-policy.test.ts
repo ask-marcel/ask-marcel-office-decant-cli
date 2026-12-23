@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { DriveItem } from './drive-item.ts';
 import type { RetryEntry } from './retry-policy.ts';
-import { forgetSwept, nextFailure } from './retry-policy.ts';
+import { NOT_CONVERTED, canPass, forgetSwept, isBusy, nextFailure } from './retry-policy.ts';
 
 const file = (over: Partial<DriveItem> = {}): DriveItem => ({
   id: '01ABC',
@@ -61,5 +61,21 @@ describe('what the sweep settles for itself', () => {
     const ledger = { '01ABC': failed() };
 
     expect(forgetSwept(ledger, [file({ id: 'other', path: 'other.docx' })])).toEqual(ledger);
+  });
+});
+
+describe('an answer that says Microsoft is busy', () => {
+  it('is a refusal that can pass, alone or as the cause of a lost part', () => {
+    for (const reason of ['transient: timeout', 'throttled: 429', 'the pictures could not be read: transient: timeout']) expect(isBusy(reason)).toBe(true);
+    for (const reason of ['auth: expired', 'permanent: gone', 'write-failed: disk full', 'nontransient: x']) expect(isBusy(reason)).toBe(false);
+  });
+
+  it('is not a file that arrived and could not be converted, unless another part of it was refused', () => {
+    const damaged = `transient: ${NOT_CONVERTED}docx conversion failed: no zip`;
+
+    expect(isBusy(damaged)).toBe(false);
+    expect(isBusy(`the pictures could not be read: ${damaged}`)).toBe(false);
+    expect(isBusy(`${damaged}; the pages could not be read: transient: timeout`)).toBe(true);
+    expect(canPass(damaged)).toBe(true);
   });
 });

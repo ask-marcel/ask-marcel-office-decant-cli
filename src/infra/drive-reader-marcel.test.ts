@@ -671,6 +671,25 @@ describe('reacting to the ways Graph fails', () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it('a damaged file says that it arrived, which a server that failed does not', async () => {
+    const saidOf = async (message: string): Promise<unknown> => {
+      const { reader } = readerFor({ 'download-drive-item-as-markdown': Array.from({ length: 4 }, () => err({ type: 'api_error', status: 500, message })) });
+      return reader.markdown({ driveId: 'b!one', itemId: '01A' });
+    };
+
+    for (const message of [
+      'docx conversion failed: no zip',
+      'xlsx parse failed: bad cell',
+      'ooxml zip parse failed: x',
+      'pdf image extraction failed: x',
+      'doc text extraction failed: x',
+      'ooxml media extraction failed: x',
+    ])
+      expect(await saidOf(message)).toEqual({ ok: false, error: { kind: 'transient', message: `the file arrived, but it could not be converted: ${message}` } });
+    for (const message of ['generalException', 'the request: docx conversion failed: x', 'conversion failed: x'])
+      expect(await saidOf(message)).toEqual({ ok: false, error: { kind: 'transient', message } });
+  });
+
   it('a lapsed sign-in is reported as such, so the run can stop and say so', async () => {
     const { reader } = readerFor({ 'download-drive-item-as-markdown': [err({ type: 'auth_failed', message: 'not authenticated' })] });
 
