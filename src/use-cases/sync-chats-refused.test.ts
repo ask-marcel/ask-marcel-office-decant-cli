@@ -35,6 +35,7 @@ const message = (id: string, sent: string, over: Partial<ChatMessage> = {}): Cha
 
 const M1 = message('m1', '2026-11-12T10:00:00.0000000Z');
 const M2 = message('m2', '2026-11-13T09:00:00.0000000Z');
+const M3 = message('m3', '2026-11-13T10:00:00.0000000Z');
 
 const THROTTLED: ChatReaderError = { kind: 'throttled', message: 'TooManyRequests' };
 
@@ -175,5 +176,82 @@ describe('a picture that a refused chat still waits for', () => {
 
     expect(refused.summary.failed).toBe(0);
     expect(noteOf(files, DAY_13)).toContain('_inline/m2-1.png');
+  });
+});
+
+describe('a message that Teams hands over late', () => {
+  const LATE = message('late', '2026-11-12T11:00:00.0000000Z');
+
+  it('a late message on the day before the last filed day is filed, and the whole day stays in its note', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]));
+
+    const { days } = await run(files, holding([M1, LATE, M2, M3]));
+
+    expect(days).toEqual([`${BUDGET}:2026-11-12`, `${BUDGET}:2026-11-11`]);
+    expect(noteOf(files, DAY_12)).toContain('message m1');
+    expect(noteOf(files, DAY_12)).toContain('message late');
+    expect(noteOf(files, DAY_13)).toContain('message m3');
+  });
+
+  it('a chat with no late message is read one time only', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]));
+
+    expect((await run(files, holding([M1, M2, M3]))).days).toEqual([`${BUDGET}:2026-11-12`]);
+  });
+
+  it('a day that version 0.3.0 filed, which kept no ids of its messages, takes its late message too', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]));
+    const state = stateOf(files);
+    const chat = state.chats[BUDGET];
+    const days = Object.fromEntries(Object.entries(chat?.days ?? {}).map(([day, { file, hash, messages }]) => [day, { file, hash, messages }]));
+    files.written.set(STATE_PATH, JSON.stringify({ ...state, chats: { [BUDGET]: { ...chat, days } } }));
+
+    await run(files, holding([M1, LATE, M2, M3]));
+
+    expect(noteOf(files, DAY_12)).toContain('message late');
+  });
+
+  it('no message before the kept day is read for it', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]), '2026-11-12');
+
+    const { days } = await run(files, holding([M1, LATE, M2, M3]), '2026-11-12');
+
+    expect(days).toEqual([`${BUDGET}:2026-11-12`]);
+  });
+
+  it('the day before the late day is the kept day itself: it is read, and the late message is filed', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]), '2026-11-11');
+
+    await run(files, holding([M1, LATE, M2, M3]), '2026-11-11');
+
+    expect(noteOf(files, DAY_12)).toContain('message late');
+  });
+
+  it('a chat refused at the second read stays as it was, and the next run files the late message', async () => {
+    const files = createFilesFake();
+    await run(files, holding([M1, M2]));
+    const before = noteOf(files, DAY_13);
+    let reads = 0;
+    const seed = holding([M1, LATE, M2, M3]);
+    const failMessagesOf = {
+      get [BUDGET](): ChatReaderError | undefined {
+        reads += 1;
+        return reads === 2 ? THROTTLED : undefined;
+      },
+    } as unknown as ChatReaderSeed['failMessagesOf'];
+
+    const { run: refused } = await run(files, { ...seed, failMessagesOf });
+
+    expect(refused.notes.failed).toEqual(UNREAD);
+    expect(noteOf(files, DAY_13)).toBe(before);
+
+    await run(files, seed);
+
+    expect(noteOf(files, DAY_12)).toContain('message late');
   });
 });
