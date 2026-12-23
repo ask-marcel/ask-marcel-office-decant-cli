@@ -472,7 +472,7 @@ export const USAGE = [
   '  --onedrive          sync your OneDrive',
   '  --teams all         sync every Team with all its channels',
   '  --groups all        sync every group inbox',
-  '  --todo-lists all    sync every To Do list',
+  '  --todo-lists all    sync every To Do list, and with each later update the lists made since',
   '  --notebooks all     sync every OneNote notebook',
   '  --plans all         sync every Planner plan',
   '  --chats all         sync every Teams chat: one-to-one, group and meeting chats',
