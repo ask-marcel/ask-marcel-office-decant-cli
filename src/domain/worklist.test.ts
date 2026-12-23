@@ -139,6 +139,14 @@ describe('bringing back a file whose conversion failed', () => {
     expect(buildWorklist([], {}, { '01ABC': failed({}, 3) })).toStrictEqual([]);
   });
 
+  it('a file out of tries comes after all other work, the one that waits longest first', () => {
+    const over = (id: string, asked: string): RetryEntry => ({ ...failed({ id, path: `${id}.docx`, lastModified: '2026-01-01T00:00:00Z' }, 3), asked });
+    const ledger = { yesterday: over('yesterday', '2026-06-02'), longer: over('longer', '2026-06-01') };
+    const work = buildWorklist([file({ id: 'new', path: 'new.docx' })], {}, ledger, undefined, undefined, '2026-06-03');
+
+    expect(work.map((one) => (one.kind === 'archive' ? one.itemId : one.item.id))).toEqual(['new', 'longer', 'yesterday']);
+  });
+
   it('a retried file takes its place in the queue by the day it last changed', () => {
     const ledger = { b: failed({ id: 'b', path: 'b.docx', lastModified: '2026-05-02T00:00:00Z' }) };
     const swept = [file({ id: 'c', path: 'c.docx', lastModified: '2026-05-03T00:00:00Z' }), file({ id: 'a', path: 'a.docx', lastModified: '2026-05-01T00:00:00Z' })];
