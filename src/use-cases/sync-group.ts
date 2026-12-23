@@ -113,7 +113,7 @@ const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary)
 // A day moved earlier than the one the threads were filed under reaches below the watermark, which
 // no reading of the dates would: every thread in reach that was neither filed nor given up on.
 //
-// A thread whose note an older decant wrote comes back too, one time.
+// A thread whose note an older ask-marcel-office-sync wrote comes back too, one time.
 const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, since: string | undefined): ReadonlyArray<GroupThread> => {
   const watermark = watermarkOf(state);
   const widened = widens(state.since, since);
@@ -121,7 +121,7 @@ const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, si
   return [...threads.filter((thread) => stillOwed(state.retry[thread.id]) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread)))].reverse();
 };
 
-// A note an older decant wrote is written again one time, whatever its date, as the mailbox does. A
+// A note an older ask-marcel-office-sync wrote is written again one time, whatever its date, as the mailbox does. A
 // thread out of tries stays given up.
 const olderNote = (state: GroupState, threadId: string): boolean => {
   const record = state.threads[threadId];

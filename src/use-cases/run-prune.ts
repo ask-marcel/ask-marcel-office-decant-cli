@@ -45,7 +45,7 @@ export type RunPruneDeps = ShowPrune & {
 
 export type RunPrune = (request: PruneRequest & { readonly keepRunsDays?: number }) => Promise<PruneOutcome>;
 
-// `decant prune`: its own change file, under its own start time. A dry run tries nothing again and
+// `ask-marcel-office-sync prune`: its own change file, under its own start time. A dry run tries nothing again and
 // writes nothing.
 export const createRunPrune =
   (deps: RunPruneDeps): RunPrune =>

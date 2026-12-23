@@ -50,7 +50,7 @@ export type RenderThreadDeps = {
   readonly timezone: string;
   // Where the file being read is named, beside the conversation's own row on the counter.
   readonly progress: Progress;
-  // How long a path may be as decant writes it. Absent, names are not cut for length.
+  // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
 };
 

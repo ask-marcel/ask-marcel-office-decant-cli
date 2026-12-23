@@ -188,7 +188,7 @@ describe('the rows the chats give for the change file', () => {
     expect(again.changes).toStrictEqual([]);
   });
 
-  it('a day filed before decant knew who wrote each message is not written again, and gives no row, when it learns it', async () => {
+  it('a day filed before ask-marcel-office-sync knew who wrote each message is not written again, and gives no row, when it learns it', async () => {
     const unknown = FIRST.map((held) => ({ ...held, mine: undefined }));
     const first = await changesOf({ messages: unknown });
     const mark = first.files.writeLog.length;

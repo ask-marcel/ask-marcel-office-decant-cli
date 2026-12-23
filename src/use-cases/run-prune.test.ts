@@ -61,7 +61,7 @@ const run = async (dryRun: boolean, prune: Prune = async (input) => (((await inp
   return { shown: prompt.shown, rows, retried, opened };
 };
 
-describe('a run of decant prune', () => {
+describe('a run of ask-marcel-office-sync prune', () => {
   it('writes its own change file, tries again the files earlier runs could not delete, and prints a line for each source, the total and the changes line', async () => {
     const { shown, rows, retried, opened } = await run(false);
 
