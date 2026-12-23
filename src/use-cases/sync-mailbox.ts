@@ -495,7 +495,7 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     extra: [...renamed, ...older],
     removed,
   });
-  return queued.ok ? ok({ ...searched.value, state: queued.value }) : queued;
+  return queued.ok ? ok({ ...searched.value, state: queued.value, refused: [...searched.value.refused, ...swept.value.refused] }) : queued;
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held
@@ -533,18 +533,50 @@ const withRoles = (state: MailboxState, answered: boolean, parents: Readonly<Rec
   return { ...state, folderRoles: { ...junk, ...found } };
 };
 
-const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, folders: ReadonlyArray<MailFolder>, since: string | undefined): Promise<Result<Swept, MailReaderError>> => {
+type SweptFolders = Swept & { readonly refused: ReadonlyArray<ReportEntry> };
+
+const folderRefused = (folder: string, reason: string): ReportEntry => ({ path: `folder ${folder}`, reason: `its new mail was not read, and the next run asks again: ${reason}` });
+
+// A folder that is refused keeps its cursor, so the next run reads what this one missed. A mail that moved
+// there is not lost meanwhile: its thread is written from the whole conversation, whatever the folder.
+const passedOver = (state: MailboxState, folder: MailFolder): MailboxState => {
+  const known = state.folders[folder.id];
+  return withFolderCursor(state, folder.id, folder.name, known?.deltaLink, known?.filtered);
+};
+
+// A folder that is refused costs only itself. When every one is, the mailbox itself is refused, and the run
+// says it one time. When Microsoft is busy for a few folders in a row, the others are not asked for.
+const sweepFolders = async (
+  deps: SyncMailboxDeps,
+  state: MailboxState,
+  folders: ReadonlyArray<MailFolder>,
+  since: string | undefined
+): Promise<Result<SweptFolders, MailReaderError>> => {
   let current = state;
   const messages: MailMessage[] = [];
+  const errors: MailReaderError[] = [];
+  const refused: ReportEntry[] = [];
+  let busy = 0;
   for (const folder of folders) {
     deps.progress.begin(folder.name);
-    const swept = await sweepFolder(deps, current, folder, since);
-    if (!swept.ok) return swept;
+    const last = errors.at(-1);
+    const swept = last !== undefined && busy >= BUSY_IN_A_ROW ? err(last) : await sweepFolder(deps, current, folder, since);
+    if (!swept.ok && swept.error.kind === 'auth') return swept;
     deps.progress.step(folder.name);
-    current = swept.value.state;
-    messages.push(...swept.value.messages);
+    if (swept.ok) {
+      busy = 0;
+      current = swept.value.state;
+      messages.push(...swept.value.messages);
+      continue;
+    }
+    deps.logger.warn('mail.folder-refused', { folderId: folder.id, cause: swept.error.kind });
+    busy = isBusyKind(swept.error.kind) ? busy + 1 : 0;
+    errors.push(swept.error);
+    refused.push(folderRefused(folder.name, swept.error.message));
+    current = passedOver(current, folder);
   }
-  return ok({ state: current, messages });
+  const [first] = errors;
+  return first !== undefined && errors.length === folders.length ? err(first) : ok({ state: current, messages, refused });
 };
 
 // A day earlier than the one the cursors were taken under: what they passed over never comes back
