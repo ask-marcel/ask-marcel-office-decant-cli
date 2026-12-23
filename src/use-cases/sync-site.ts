@@ -108,8 +108,9 @@ export type SourceRun = {
   // one for the other would drop the untouched one from its tail, reading as if it were clean.
   readonly id: string;
   // The kind of source, for the file of the problems of the run. `prune` is the line of a prune
-  // that left files on disk, which is not a source.
-  readonly kind: SourceKind | 'prune';
+  // that left files on disk, and `problems` the line of a problem file that could not be written:
+  // neither is a source.
+  readonly kind: SourceKind | 'prune' | 'problems';
   readonly source: string;
   readonly summary: RunSummary;
   readonly notes: RunNotes;
