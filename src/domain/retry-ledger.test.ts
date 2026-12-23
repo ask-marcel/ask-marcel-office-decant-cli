@@ -59,6 +59,14 @@ describe('counting the runs that tried an item and failed', () => {
     expect(parseAttempts([1])).toBeUndefined();
   });
 
+  it('an entry with any field of another kind is dropped, and a count of refused runs is read back only as a number', () => {
+    const whole = { attempts: 1, version: 'v1', name: 'A', reason: 'r' };
+
+    for (const wrong of [{ attempts: '1' }, { version: 1 }, { name: 1 }, { reason: 1 }]) expect(parseAttempts({ t1: { ...whole, ...wrong } })).toBeUndefined();
+    expect(parseAttempts({ t1: { ...whole, refused: 2 } })).toStrictEqual({ t1: { ...whole, refused: 2 } });
+    expect(parseAttempts({ t1: { ...whole, refused: '2' } })).toStrictEqual({ t1: whole });
+  });
+
   // A profile or a section listing is read on every run, so it cannot be left alone like a document:
   // after three runs it is still read, but no longer named as a failure, and its count stays put.
   it('a thing read on every run is counted while it fails, given up after three runs without moving again, and cleared once read', () => {
