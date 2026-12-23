@@ -1,6 +1,8 @@
 import { chatName } from '../domain/chat.ts';
 import type { Chat } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
+import type { DayMessages } from '../domain/chat-document.ts';
+import type { ChatMessage } from '../domain/chat-message.ts';
 import type { Change } from '../domain/change-row.ts';
 import { dayRemoved, dayWritten } from '../domain/chat-changes.ts';
 import type { DayOf } from '../domain/chat-changes.ts';
@@ -30,6 +32,8 @@ import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, nextAttempt, record
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { widens } from '../domain/sync-window.ts';
+import { cutsFor } from '../domain/zone-cuts.ts';
+import type { ZoneCut } from '../domain/zone-cuts.ts';
 import { writeDay } from './chat-day.ts';
 import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
@@ -153,14 +157,27 @@ const unreadChat = (deps: SyncChatsDeps, place: DayPlace, error: ChatReaderError
   return { ...NOTHING_DONE, failed: [{ path: place.name, reason: `its messages could not be read: ${error.message}` }] };
 };
 
+// The messages of a chat by day, where the notes that the chat has already leave off.
+const daysOf = (
+  deps: SyncChatsDeps,
+  state: ChatsState,
+  before: ChatRecord | undefined,
+  messages: ReadonlyArray<ChatMessage>
+): { readonly cuts: ReadonlyArray<ZoneCut>; readonly days: ReadonlyArray<DayMessages> } => {
+  const first = state.zone ?? deps.timezone;
+  const cuts = cutsFor(before?.cuts ?? [], first, deps.timezone, Object.keys(before?.days ?? {}));
+  return { cuts, days: byDay(messages, first, cuts) };
+};
+
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
   const place = placeOf(deps, input, read);
   deps.progress.begin(place.name);
   const messages = await deps.reader.messages(read.chat.id, read.from);
   if (!messages.ok) return unreadChat(deps, place, messages.error);
   const before = state.chats[read.chat.id];
-  const work = dayWork(before, read.from, byDay(messages.value, deps.timezone), state.prunedBefore);
-  let record = chatRecord(read, before, input.since);
+  const { cuts, days } = daysOf(deps, state, before, messages.value);
+  const work = dayWork(before, read.from, days, state.prunedBefore);
+  let record = chatRecord(read, before, input.since, cuts);
   const done: { written: number; failed: ReportEntry[]; skipped: ReportEntry[]; archived: ReportEntry[]; changes: Change[] } = {
     written: 0,
     failed: [],
@@ -277,7 +294,7 @@ export const createSyncChats =
     if (!chats.ok) return failed('listChats', chats.error.kind, chats.error.message);
     const asked = askedOf(input, chats.value);
     if (!asked.ok) return asked;
-    const state = withinReach(following(loaded, asked.value), input.since);
+    const state = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
     const reads = chatWork(state, chats.value, input.since);
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
     const { progressing, saved } = await readChats(deps, input, state, reads);
