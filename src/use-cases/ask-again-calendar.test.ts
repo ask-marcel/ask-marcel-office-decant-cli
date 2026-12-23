@@ -22,6 +22,9 @@ type Turn = {
   readonly since?: string;
   readonly refused?: CalendarReaderError;
   readonly noNote?: boolean;
+  // The events that `refused` is for. Absent, it is for each one.
+  readonly only?: ReadonlyArray<string>;
+  readonly concurrency?: number;
 };
 
 // `rows` is the kind of each row of the change file.
@@ -39,13 +42,18 @@ const calendarRun = async (files: FilesFake, turn: Turn): Promise<Ran> => {
     ...fake,
     event: async (id) => {
       calls.push(id);
-      return turn.refused === undefined ? fake.event(id) : err(turn.refused);
+      return turn.refused === undefined || turn.only?.includes(id) === false ? fake.event(id) : err(turn.refused);
     },
   };
   const writeText: FilesFake['writeText'] = async (path, text) =>
     turn.noNote === true && path.endsWith('Offsite.md') ? err({ kind: 'write-failed', path, message: 'disk full' }) : files.writeText(path, text);
   const deps = depsOf({ files: { ...files, writeText }, now: turn.now, refused: false, first: false, lastTries: createLastTries(async (work) => work()) });
-  const run = await createSyncCalendar({ ...deps, reader })({ dryRun: false, concurrency: 1, recordChanges, ...(turn.since === undefined ? {} : { since: turn.since }) });
+  const run = await createSyncCalendar({ ...deps, reader })({
+    dryRun: false,
+    concurrency: turn.concurrency ?? 1,
+    recordChanges,
+    ...(turn.since === undefined ? {} : { since: turn.since }),
+  });
   if (!run.ok) throw new Error(run.error.message);
   return { done: run.value, calls, rows };
 };
@@ -205,5 +213,17 @@ describe('many events given up while Microsoft is busy', () => {
     expect(first.calls).toEqual(['a', 'b', 'c']);
     expect(second.calls).toEqual(['d', 'e']);
     expect(Object.keys(ledger(files))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('leave one that was read when the tries stop before its write, and the next run writes it', async () => {
+    const files = await failing({ seed, refused: { kind: 'permanent', message: 'no' } });
+
+    await calendarRun(files, { now: '2026-09-11T10:00:00Z', seed: { events }, refused: busy, only: ['a', 'b', 'c'], concurrency: 4 });
+    const before = [held(files, 'Event d.md'), ledger(files)];
+    const second = await calendarRun(files, { now: '2026-09-11T11:00:00Z', seed: { events } });
+
+    expect(before).toEqual([false, expect.objectContaining({ d: expect.objectContaining({ attempts: 3, asked: '2026-09-10' }) })]);
+    expect(second.calls).toEqual(['d', 'e']);
+    expect(held(files, 'Event d.md')).toBe(true);
   });
 });
