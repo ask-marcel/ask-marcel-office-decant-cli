@@ -6,7 +6,8 @@ import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 // is a different thing to fail on, so its count starts over. The libraries and the inboxes keep
 // ledgers of their own, shaped by what they hold; this one serves the sources whose items are whole
 // documents written from one read.
-export type Attempt = { readonly attempts: number; readonly version: string; readonly name: string; readonly reason: string };
+// `refused` counts the runs in a row that the source refused, from the second one on.
+export type Attempt = { readonly attempts: number; readonly version: string; readonly name: string; readonly reason: string; readonly refused?: number };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
 export type Attempts = Readonly<Record<string, Attempt>>;
@@ -62,8 +63,9 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const attemptOf = (raw: unknown): Attempt | undefined => {
   if (!isRecord(raw)) return undefined;
-  const { attempts, version, name, reason } = raw;
-  return typeof attempts === 'number' && typeof version === 'string' && typeof name === 'string' && typeof reason === 'string' ? { attempts, version, name, reason } : undefined;
+  const { attempts, version, name, reason, refused } = raw;
+  if (typeof attempts !== 'number' || typeof version !== 'string' || typeof name !== 'string' || typeof reason !== 'string') return undefined;
+  return { attempts, version, name, reason, ...(typeof refused === 'number' ? { refused } : {}) };
 };
 
 // Read back trusting only what is whole: an entry missing a field is dropped, and the item is tried
