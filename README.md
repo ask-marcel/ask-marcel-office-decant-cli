@@ -2021,8 +2021,11 @@ as a file: a folder gets a card that says a folder was shared, and no entry in t
 nothing went wrong.
 
 When Microsoft 365 refuses a link for now, because it is busy or the sign-in lapsed, the report names the link as
-failed, and the next run asks for it again. A link that no run can open is named with the reason, under the
-files that were left in place: no access, deleted at the source, or a file of another organization.
+failed, and the next run asks for it again. A link that does not open for a reason of its own is named with the
+reason, under the files that were left in place: no access, deleted at the source, or a file of another organization.
+The first two can change: ask-marcel-office-sync asks for such a file one time on each of the next two days, and then
+only when it writes the thread again. The same is true for a file that is shared in a chat. While the file stays
+refused, no note is written again. A copy that came before stays in `_linked/`.
 ask-marcel-office-sync opens the first 25 links of a message, and the report says how many it did not open.
 
 A share link that is attached to a message has no bytes in Microsoft 365. ask-marcel-office-sync gives it a card and
