@@ -286,3 +286,28 @@ describe('the parts of a saved email, however a client writes them', () => {
     expect(readMime(shouted).parts).toStrictEqual([CARRIED]);
   });
 });
+
+describe('a text file that a saved email carried', () => {
+  const partOf = (...headers: ReadonlyArray<string>): ReturnType<typeof readMime> => readMime(multipart(TEXT, [...headers, '', 'a;b']));
+
+  it.each([
+    ['text/csv; name="Seats.csv"', 'attachment; filename="Seats.csv"', 'Seats.csv', 'text/csv'],
+    ['text/plain', 'ATTACHMENT', 'part-2.txt', 'text/plain'],
+    ['text/html', 'inline; filename="Agenda.html"', 'Agenda.html', 'text/html'],
+  ])('is one of its files, sent as %s and %s', (type, disposition, name, contentType) => {
+    const read = partOf(`Content-Type: ${type}`, `Content-Disposition: ${disposition}`);
+
+    expect(read).toEqual({ text: '**Subject:** Carried\n\nthe body', parts: [{ name, contentType, bytes: new TextEncoder().encode('a;b') }] });
+  });
+
+  it('is not taken for the text when it comes first', () => {
+    const file = ['Content-Type: text/plain', 'Content-Disposition: attachment; filename="a.txt"', '', 'the file'];
+
+    expect(readMime(multipart(file, TEXT)).text).toBe('**Subject:** Carried\n\nthe body');
+  });
+
+  it('is not what a text of the message is, inline and with no name, or when the message is that text alone', () => {
+    expect(readMime(multipart(['Content-Type: text/plain; name="body"', 'Content-Disposition: inline', '', 'the body'])).parts).toStrictEqual([]);
+    expect(readMime(lines('Subject: a', 'Content-Disposition: attachment; filename="a.txt"', '', 'words')).text).toBe('**Subject:** a\n\nwords');
+  });
+});

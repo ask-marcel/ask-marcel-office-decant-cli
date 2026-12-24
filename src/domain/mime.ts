@@ -77,7 +77,9 @@ const encodingOf = (headers: Headers): string => (headerOf(headers, 'content-tra
 
 // A map, not an object: an object also answers for `constructor` and `__proto__`, which every object
 // has, and a part of either type took that answer as its extension.
-const EXTENSION_BY_KIND: ReadonlyMap<string, string> = new Map(Object.entries({ 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' }));
+const EXTENSION_BY_KIND: ReadonlyMap<string, string> = new Map(
+  Object.entries({ 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv' })
+);
 
 // A part the message never named still has to land under something, and the kind is the only thing
 // left to name it by.
@@ -86,22 +88,35 @@ const nameOf = (headers: Headers, at: number): string => {
   return named ?? `part-${at}.${EXTENSION_BY_KIND.get(kindOf(headers)) ?? 'bin'}`;
 };
 
+// A text file that the message carried, which is no words of the message itself. A client that shows it in the message
+// names it on its disposition too.
+const isFile = (headers: Headers): boolean => {
+  const disposition = rawHeaderOf(headers, 'content-disposition') ?? '';
+  return /^attachment\b/i.test(disposition) || parameterOf(disposition, FILENAME) !== undefined;
+};
+
 type Body = { readonly text: string; readonly html: boolean };
 
 type Gathered = { readonly text: ReadonlyArray<Body>; readonly parts: ReadonlyArray<MimePart> };
 
-const gather = (section: Section, at: number): Gathered => {
+const textOf = ({ headers, body }: Section): Body => ({
+  text: decodeText(body, encodingOf(headers), CHARSET.exec(contentTypeOf(headers))?.[1]),
+  html: kindOf(headers) === 'text/html',
+});
+
+const fileOf = ({ headers, body }: Section, at: number): ReadonlyArray<MimePart> => {
+  const bytes = decodeBytes(body, encodingOf(headers));
+  if (bytes === undefined || bytes.length === 0) return [];
+  const contentId = headerOf(headers, 'content-id')?.replace(/^<|>$/g, '');
+  return [{ name: nameOf(headers, at), contentType: kindOf(headers), bytes, ...(contentId === undefined ? {} : { contentId }) }];
+};
+
+// `at` is the place of a part in its message, and absent for the message itself, whose text is never a file.
+const gather = (section: Section, at?: number): Gathered => {
   const boundary = parameterOf(contentTypeOf(section.headers), BOUNDARY);
   if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary));
-  if (kindOf(section.headers).startsWith('text/'))
-    return {
-      text: [{ text: decodeText(section.body, encodingOf(section.headers), CHARSET.exec(contentTypeOf(section.headers))?.[1]), html: kindOf(section.headers) === 'text/html' }],
-      parts: [],
-    };
-  const bytes = decodeBytes(section.body, encodingOf(section.headers));
-  if (bytes === undefined || bytes.length === 0) return { text: [], parts: [] };
-  const contentId = headerOf(section.headers, 'content-id')?.replace(/^<|>$/g, '');
-  return { text: [], parts: [{ name: nameOf(section.headers, at), contentType: kindOf(section.headers), bytes, ...(contentId === undefined ? {} : { contentId }) }] };
+  const isText = kindOf(section.headers).startsWith('text/') && (at === undefined || !isFile(section.headers));
+  return isText ? { text: [textOf(section)], parts: [] } : { text: [], parts: fileOf(section, at ?? 1) };
 };
 
 // A `multipart/alternative` offers the same message twice; the plain one is the one worth reading,
@@ -131,7 +146,7 @@ const asLines = (text: string): string => text.replace(/\r\n/g, '\n').trim();
 
 export const readMime = (raw: string): MimeMessage => {
   const section = sectionOf(raw);
-  const gathered = gather(section, 1);
+  const gathered = gather(section);
   const [body] = gathered.text;
   const head = headerBlock(section.headers).join('\n');
   const text = asLines([head, '', asLines(body?.text ?? '')].join('\n'));
