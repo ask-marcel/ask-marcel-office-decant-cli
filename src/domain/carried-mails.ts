@@ -10,6 +10,8 @@ export type CarriedMail = { readonly file: string; readonly note: string };
 // that a message carried or linked to has, and one of a library does not.
 export type UnpackedArchive = { readonly archive: string; readonly notes: ReadonlyArray<string>; readonly card?: string };
 
+const NOT_FOUND = -1;
+
 const MAILS: ReadonlySet<string | undefined> = new Set(['eml', 'msg']);
 
 const TABLES: ReadonlySet<string | undefined> = new Set(['csv']);
@@ -48,16 +50,25 @@ export const notesByTheirFile = (files: ReadonlyArray<string>): ReadonlyArray<st
   ...unpackedArchivesIn(files).flatMap(({ notes, card }) => (card === undefined ? notes : [...notes, card])),
 ];
 
-// The list of the files of an archive, as `renderZipManifest` opens it: its name, and how many there are.
-const LIST = /^\n\n(?:No|\d+) files\./;
+type Exchanged = { readonly old: string; readonly next: string };
+
+// The list that `renderZipManifest` wrote at the end of a card, and what somebody added below it: a heading with the name
+// of the archive, how many files there are, and one line for each.
+const listIn = (held: string, name: string): { readonly added: string } | undefined => {
+  const lines = held.split('\n');
+  const count = /^(\d+) files\.$/.exec(lines[2] ?? '')?.[1];
+  const first = lines.findIndex((line) => line.startsWith('- '));
+  if (lines[0] !== `# ${name}` || count === undefined || first === NOT_FOUND) return undefined;
+  return { added: lines.slice(first + Number(count)).join('\n') };
+};
 
 // The card of an archive with what was read out of it exchanged, and every other line as it was. For a message that
 // carried the archive that is its list, and for one that linked to it the text of one file. The words of Outlook around
 // a link are off in a card. A card with neither is not one to change: none.
-export const withArchiveText = (card: string, one: UnpackedArchive, list: string, texts: ReadonlyArray<{ readonly old: string; readonly next: string }>): string | undefined => {
+export const withArchiveText = (card: string, one: UnpackedArchive, list: string, texts: ReadonlyArray<Exchanged>): string | undefined => {
   const held = textOfStored(card);
-  const heading = `# ${nameOf(one.archive)}`;
-  if (held.startsWith(heading) && LIST.test(held.slice(heading.length))) return withEnd(card, held, unwrapSafelinks(list));
+  const found = listIn(held, nameOf(one.archive));
+  if (found !== undefined) return withEnd(card, held, `${unwrapSafelinks(list).trimEnd()}\n${found.added}`);
   for (const { old, next } of texts) {
     const changed = withEnd(card, unwrapSafelinks(withoutFrontMatter(old)), unwrapSafelinks(withoutFrontMatter(next)));
     if (changed !== undefined) return changed;
