@@ -51,7 +51,7 @@ const fromMail = async (htmlToMarkdown?: HtmlToMarkdown): Promise<string> => {
 
 describe('a saved mail written in HTML alone', () => {
   it('is read as the body of a mail is, in a library, with its head and no wrapper on its links', async () => {
-    expect(await fromLibrary(READ)).toEndWith(`---\n\n${HEAD}\n\nHi **there** [agenda](https://example.com/agenda)\n\n[cid:logo.png]\n`);
+    expect(await fromLibrary(READ)).toEndWith(`---\n\n${HEAD}\n\nHi **there** [agenda](https://example.com/agenda)\n\n![logo.png](logo.png)\n`);
   });
 
   it('is read the same way when a mail carried it, with its picture in its place', async () => {

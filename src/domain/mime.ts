@@ -39,12 +39,16 @@ const parameterOf = (header: string, pattern: RegExp): string | undefined => {
 // `contentId` is what the HTML of the message shows a picture by, `<img src="cid:…">`.
 export type MimePart = { readonly name: string; readonly contentType: string; readonly bytes: Uint8Array; readonly contentId?: string };
 
+export type MissingPart = { readonly name: string; readonly why: 'empty' | 'broken' };
+
 // `rich` is a message written in HTML alone: its header lines, and the HTML of its body apart, to be read as a mail
 // body is. `text` then holds the HTML as it came, for when nothing can read it.
 export type MimeMessage = {
   readonly text: string;
   readonly parts: ReadonlyArray<MimePart>;
   readonly rich?: { readonly head: string; readonly html: string };
+  // The files that are named in the message and are not in it: one with nothing in it, and one whose bytes are damaged.
+  readonly missing?: ReadonlyArray<MissingPart>;
 };
 
 type Section = { readonly headers: Headers; readonly body: string };
@@ -142,7 +146,7 @@ const roleOf = (headers: Headers): Role => {
 type Body = { readonly text: string; readonly html: boolean; readonly parts: ReadonlyArray<MimePart> };
 
 // `named` is the first text that has the name of a file. It is one of the files, and the words of a message that has no other.
-type Gathered = { readonly body?: Body; readonly named?: Body; readonly parts: ReadonlyArray<MimePart> };
+type Gathered = { readonly body?: Body; readonly named?: Body; readonly parts: ReadonlyArray<MimePart>; readonly missing?: ReadonlyArray<MissingPart> };
 
 const textOf = ({ headers, body }: Section): string => decodeText(body, encodingOf(headers), CHARSET.exec(contentTypeOf(headers))?.[1]);
 
@@ -160,6 +164,8 @@ const fileOf = (section: Section, at: number): ReadonlyArray<MimePart> => {
   return [{ name: nameOf(section.headers, at), contentType: kindOf(section.headers), bytes, ...(contentId === undefined ? {} : { contentId }) }];
 };
 
+const missingOf = (section: Section, at: number): MissingPart => ({ name: nameOf(section.headers, at), why: bytesOf(section) === undefined ? 'broken' : 'empty' });
+
 // `at` is the place of a part in its message, and absent for the message itself, whose text is never a file.
 const gather = (section: Section, at?: number): Gathered => {
   const boundary = parameterOf(contentTypeOf(section.headers), BOUNDARY);
@@ -167,7 +173,7 @@ const gather = (section: Section, at?: number): Gathered => {
   const parts = fileOf(section, at ?? 1);
   const isText = kindOf(section.headers).startsWith('text/');
   const role = at === undefined && isText ? 'words' : roleOf(section.headers);
-  if (role === 'file') return { parts };
+  if (role === 'file') return parts.length > 0 ? { parts } : { parts, missing: [missingOf(section, at ?? 1)] };
   const body = { text: textOf(section), html: kindOf(section.headers) === 'text/html', parts };
   return role === 'words' ? { body, parts: [] } : { named: body, parts };
 };
@@ -194,10 +200,11 @@ const gatherParts = (raws: ReadonlyArray<string>, isAlternative: boolean): Gathe
   const gathered = raws.map((raw, at) => gather(bodyOfPart(sectionOf(raw)), at + 1));
   const [first, ...others] = gathered.flatMap(({ body }) => (body === undefined ? [] : [body]));
   const parts = gathered.flatMap((one) => one.parts);
+  const missing = gathered.flatMap((one) => one.missing ?? []);
   const named = gathered.find((one) => one.named !== undefined)?.named;
-  if (first === undefined || isAlternative) return { body: first, named, parts };
-  if (first.text.trim().length === 0) return { body: first, named, parts: [...parts, ...others.flatMap((one) => one.parts)] };
-  return { body: joined([first, ...others]), named, parts };
+  if (first === undefined || isAlternative) return { body: first, named, parts, missing };
+  if (first.text.trim().length === 0) return { body: first, named, parts: [...parts, ...others.flatMap((one) => one.parts)], missing };
+  return { body: joined([first, ...others]), named, parts, missing };
 };
 
 // Two files of one name are both kept: the second is numbered.
@@ -235,5 +242,6 @@ export const readMime = (raw: string): MimeMessage => {
   const files = gathered.body === undefined ? gathered.parts.filter((part) => gathered.named?.parts.includes(part) !== true) : gathered.parts;
   const head = headerBlock(section.headers).join('\n');
   const text = asLines([head, '', asLines(body?.text ?? '')].join('\n'));
-  return { text, parts: underOwnNames(files), ...(body?.html === true ? { rich: { head, html: asLines(body.text) } } : {}) };
+  const { missing = [] } = gathered;
+  return { text, parts: underOwnNames(files), ...(missing.length === 0 ? {} : { missing }), ...(body?.html === true ? { rich: { head, html: asLines(body.text) } } : {}) };
 };

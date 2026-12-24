@@ -2,8 +2,8 @@ import type { ConversionRoute } from '../domain/conversion-plan.ts';
 import { embedsImages, nameCopies, picturesInText, planFile } from '../domain/conversion-plan.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { renderCalendar } from '../domain/icalendar.ts';
+import { savedMailBody } from '../domain/saved-mail.ts';
 import { shortcutLink } from '../domain/internet-shortcut.ts';
-import type { MimePart } from '../domain/mime.ts';
 import { readMime } from '../domain/mime.ts';
 import { byteString } from '../domain/mime-text.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
@@ -31,7 +31,7 @@ import type { Files, FilesError } from './ports/files.ts';
 import { placeDataPictures, placeImages } from './place-images.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
-import { carriedText } from './carried-text.ts';
+import { writeParts } from './write-parts.ts';
 import { savedMailText } from './saved-mail-text.ts';
 import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
@@ -322,25 +322,6 @@ const convertImage = async (context: Context): Promise<ConvertOutcome> => keepPi
 
 const convertVector = async (context: Context): Promise<ConvertOutcome> => keepPicture(context, VECTOR_NOTE);
 
-// The same unpacking the mail side does for a saved email: the message read out of the raw MIME, and
-// every file it carried written as a file rather than left as base64 in the middle of the text.
-const writeParts = async (context: Context, folder: string, parts: ReadonlyArray<MimePart>): Promise<Result<ReadonlyArray<string>, FilesError>> => {
-  const written: string[] = [];
-  for (const part of parts) {
-    const name = fitSegment(folder, safeSegment(part.name), context.deps.pathBudget);
-    const wrote = await context.deps.files.writeBytes(`${folder}/${name}`, part.bytes);
-    if (!wrote.ok) return wrote;
-    written.push(`${folder}/${name}`);
-    const text = await carriedText(context.deps.reader, `${folder}/${name}`);
-    if (!text.ok) continue;
-    const wroteText = await context.deps.files.writeText(`${folder}/${name}.md`, kbDocument({ ...context.stamp, original: `./${name}` }, besideTheNote(text.value)));
-    context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
-    if (!wroteText.ok) return wroteText;
-    written.push(`${folder}/${name}.md`);
-  }
-  return ok(written);
-};
-
 // A saved email and an archive in a library unpack into a folder named for the whole file, `Fwd.eml/`,
 // `Livraison.zip/`. Named for the file less its extension, the folder met a library folder of that
 // name, which Windows makes beside each zip of a folder. A document a thread links to keeps the folder
@@ -353,12 +334,14 @@ const convertMessage = async (context: Context): Promise<ConvertOutcome> => {
   if (!raw.ok) return failure(raw.error);
   const folder = unpackFolder(context);
   const read = readMime(byteString(raw.value));
+  // The files first, as the mail side writes them: the note names each, and says which of them nothing was read out of.
+  const carried = await writeParts(context.deps, { mail: read, folder, stamp: context.stamp });
+  if (!carried.ok) return failure(carried.error);
+  context.tooLarge.push(...carried.value.tooLarge);
   const message = `${folder}/${context.name}.md`;
-  const text = await savedMailText(read, context.deps.htmlToMarkdown);
-  const wrote = await context.deps.files.writeText(message, kbDocument(context.stamp, text.trim().length === 0 ? NO_TEXT_NOTE : text));
-  if (!wrote.ok) return failure(wrote.error);
-  const carried = await writeParts(context, folder, read.parts);
-  return carried.ok ? { kind: 'converted', outputs: [message, ...carried.value] } : failure(carried.error);
+  const body = savedMailBody(await savedMailText(read, context.deps.htmlToMarkdown), carried.value.carried);
+  const wrote = await context.deps.files.writeText(message, kbDocument(context.stamp, body.length === 0 ? NO_TEXT_NOTE : body));
+  return wrote.ok ? { kind: 'converted', outputs: [message, ...carried.value.paths] } : failure(wrote.error);
 };
 
 const convertArchive = async (context: Context): Promise<ConvertOutcome> => {
