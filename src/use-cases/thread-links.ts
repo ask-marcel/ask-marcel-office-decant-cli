@@ -1,7 +1,7 @@
 import { relative as pathBetween } from 'node:path/posix';
 import { withoutFrontMatter } from '../domain/front-matter.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
-import { renderLinkCard } from '../domain/link-card.ts';
+import { holdsLinkedText, renderLinkCard } from '../domain/link-card.ts';
 import { namesHeldIn, underName } from '../domain/mail-state.ts';
 import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
@@ -269,8 +269,9 @@ const followMessage = async (deps: LinkDeps, following: Following, part: Linking
 };
 
 // A document the thread holds from a write before: the name it was written under, the version it was
-// pulled at, and its files. `landed` is false for one with a card alone, which holds no text to keep.
-type HeldDocument = { readonly name: string; readonly version?: string; readonly landed: boolean; readonly record: LinkedRecord };
+// pulled at, its card, and its files. `landed` is false when the state does not say that it came whole: its
+// card then tells whether it holds a text.
+type HeldDocument = { readonly name: string; readonly version?: string; readonly landed: boolean; readonly card: string; readonly record: LinkedRecord };
 
 // The name a file of the linked folder belongs to: the file of that name, what sits beside it under the
 // name (its card, its pictures, a deck's PDF), and what an archive or a saved mail of that name
@@ -292,7 +293,18 @@ const heldDocuments = (folder: string, before: LinksHeld): Record<string, HeldDo
     named.flatMap(([key, name]) => {
       const paths = (before.held ?? []).filter((path) => ownerOf(folder, names, path) === name);
       return paths.includes(`${folder}/${name}.md`)
-        ? [[key, { name, version: before.versions?.[key], landed: before.versions === undefined || before.versions[key] !== undefined, record: { paths } }] as const]
+        ? [
+            [
+              key,
+              {
+                name,
+                version: before.versions?.[key],
+                landed: before.versions === undefined || before.versions[key] !== undefined,
+                card: `${folder}/${name}.md`,
+                record: { paths },
+              },
+            ] as const,
+          ]
         : [];
     })
   );
@@ -363,6 +375,14 @@ const unreadItem = (deps: LinkDeps, link: LinkedFile, error: DriveReaderError): 
   return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
 };
 
+// A document that came without its pictures has no version, and its text is good all the same. A card that
+// cannot be read for the moment is taken for good.
+const holdsGood = async (files: Pick<Files, 'readText'>, held: HeldDocument): Promise<boolean> => {
+  if (held.landed) return true;
+  const card = await files.readText(held.card);
+  return card.ok ? holdsLinkedText(card.value) : card.error.kind !== 'not-found';
+};
+
 // The place made for a version that nobody can read: `make` puts the files of the version before aside and
 // gives the reason when they would not move, `undo` puts them back, and `said` adds where they went.
 type Room = { readonly make: () => Promise<string | undefined>; readonly undo: () => Promise<void>; readonly said: (reason: string) => string; readonly made: () => boolean };
@@ -376,7 +396,7 @@ const roomFor = (deps: LinkDeps, held: HeldDocument | undefined): Room => {
     aside = { moved: [], failed: [] };
   };
   const make = async (): Promise<string | undefined> => {
-    if (archive === undefined || held?.landed !== true) return undefined;
+    if (archive === undefined || held === undefined || !(await holdsGood(deps.files, held))) return undefined;
     aside = await setAside(archive, held.record.paths);
     const stuck = await heldInPlace(archive, aside);
     if (stuck !== undefined) await undo();

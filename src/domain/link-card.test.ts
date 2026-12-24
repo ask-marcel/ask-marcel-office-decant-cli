@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { renderLinkCard } from './link-card.ts';
+import { holdsLinkedText, renderLinkCard } from './link-card.ts';
 
 const card = {
   threadId: 'd9f4e0a3c1',
@@ -78,5 +78,19 @@ describe('standing for a file a thread pointed at', () => {
   // Told where the knowledge base counts its days, as the thread's folder is.
   it('the day a message pointed at the file is the day in the zone of the knowledge base', () => {
     expect(renderLinkCard({ ...card, inMessage: '2026-05-12T17:31:00Z', zone: 'Asia/Shanghai' })).toContain('Pointed at on 2026-05-13.');
+  });
+});
+
+describe('a card of a link that holds a text', () => {
+  const card = { threadId: 't', title: 'Costs.xlsx', url: 'https://example.com/x', inMessage: '2026-05-12T09:31:00Z', zone: 'UTC' };
+
+  it('is told from one that holds a reason alone, and a part that is missing does not matter', () => {
+    const cards = [{ body: 'text' }, { body: 'text', note: 'the pictures were refused' }, { note: 'no access' }, {}].map((more) => renderLinkCard({ ...card, ...more }));
+
+    expect(cards.map(holdsLinkedText)).toEqual([true, true, false, false]);
+  });
+
+  it('is also what the converter wrote before the card took its place', () => {
+    expect(holdsLinkedText('---\ntitle: Costs.xlsx\n---\n\ntext\n')).toBe(true);
   });
 });
