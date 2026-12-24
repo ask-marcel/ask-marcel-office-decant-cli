@@ -105,8 +105,9 @@ more, ask-marcel-office-sync shows the workspaces that it found and writes the w
 the log (set `KB_LOG_LEVEL=warn` to see it on standard error).
 
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
-also takes your mailbox, your calendar, the people directory and your Teams chats, after the
-numbered sources. Taking
+also takes your mailbox, your calendar and your Teams chats, after the
+numbered sources. It does not take the people directory, because that costs one call for each person:
+press `p` for it (see What a people sync writes). Taking
 more than one site takes every library in each without asking, since the point of choosing them
 together is not being asked once per site. Each site is summarised as it finishes.
 
@@ -197,14 +198,15 @@ To update some of the sources more often than the others, name their kinds:
 
 ```bash
 ask-marcel-office-sync update --only mailbox,chats,team
-ask-marcel-office-sync update --skip people
+ask-marcel-office-sync update --skip lists,plan
 ```
 
 `--only` syncs only these kinds, and `--skip` leaves these kinds out. The kinds are `site` (also a
 Loop workspace and a OneDrive), `mailbox`, `group`, `todo`, `team`, `people`, `calendar`, `notebook`,
 `lists`, `plan` and `chats`. A kind that the knowledge base does not hold is passed over with no
 message. Such an update is not a full update: it writes only `last_run`, as a named run does, and
-never moves `at`. With `--max-age` it does nothing when the last **full** update is recent. It runs
+never moves `at`. An update takes the people directory only when you name it, with `--only people` or
+with `--people` (see What a people sync writes). `--skip people` stays valid. With `--max-age` it does nothing when the last **full** update is recent. It runs
 each time when the last full update is older, also when the last update of the same kinds is recent.
 
 ### What changed in each run
@@ -588,7 +590,7 @@ You can give many source flags in one command. ask-marcel-office-sync syncs all 
 | `--site-url <url>` | Sync the site at this address, for sites the search index does not list |
 | `--drive-id <id>` | Sync only this library; repeat for several |
 | `--mailbox` | Sync your Outlook mailbox without showing the picker |
-| `--people` | Sync the people directory, everyone in your Teams, without the picker |
+| `--people` | Sync the people directory, everyone in your Teams, without the picker: one call for each person. With `update`: refresh it too |
 | `--calendar` | Sync your Outlook calendar without showing the picker |
 | `--group-id <id>` | Sync one group inbox without the picker, by its id or its address |
 | `--todo-list <name>` | Sync one To Do list without the picker, by its name or its id |
@@ -609,7 +611,7 @@ You can give many source flags in one command. ask-marcel-office-sync syncs all 
 | `--chats all` | Sync every Teams chat without the picker: one-to-one chats, group chats and meeting chats |
 | `--max-age <minutes>` | Only with `update`: do nothing if the last update started less than this number of minutes before |
 | `--only <kinds>` | Only with `update`: sync only these kinds of source, with commas, for example `mailbox,chats,team` |
-| `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `people` |
+| `--skip <kinds>` | Only with `update`: leave these kinds of source out, with commas, for example `lists,plan` |
 | `--keep-runs <days>` | Keep the change files and the problem files of `kb/_runs/` for this number of days (default 7; see What changed in each run) |
 | `prune --older-than <days>` | Delete the notes that stopped being live more than this number of days before. No call to Microsoft 365 (see Prune old notes) |
 | `--prune-older-than <days\|off>` | Prune after this sync and after each later sync, and keep the number; `off` removes it |
@@ -937,7 +939,8 @@ of persons who can open the site. Graph shows a caller who is not a site owner o
 apply to that caller. A file with unique permissions is not in this page.
 
 If the People sync wrote a page for a person, the name links to that page. The links come from
-the last People sync. A person without a page at that time gets a link on a later run.
+the last People sync, and stay when no later run refreshes the directory. A person without a page at that
+time gets a link after the next People sync.
 
 Loop workspaces and OneDrives do not get this page, because they have no Microsoft 365 group. If
 Graph does not give the data, the run keeps the old page and continues. If the answer does not
@@ -1467,8 +1470,16 @@ directory. With an all-employees Team that is everyone; without one it is everyo
 Each person then costs one call, `get-user` with the manager expanded into it. Guests and disabled
 accounts are read and left out, and count as nobody's report.
 
-Graph offers no delta on people the library exposes, so every run reads every profile again. What
-makes a run an update rather than a rewrite is a fingerprint per person in the state file, over the
+**No update refreshes the directory by itself.** Graph offers no delta on people the library exposes, so
+every People sync reads every profile again: in a company of 10,000 persons, 10,000 calls. Thus
+ask-marcel-office-sync takes the directory only when you name it: `--people`, `p` at the picker, or
+`update --only people`. A plain `update`, `u` and `all` leave it out. The pages on disk stay as they are, with
+the links to them: nothing goes to `_archive/`, and a page shows the person as of its `synced_at`. The first
+update that leaves out a directory in `kb/` says this one time, and keeps `peopleUpdate` in
+`kb/.sync-settings.json`. `kb/_sync-report.md` names People under `Not rechecked by this run`, with the date
+of its last run.
+
+What makes a People sync an update rather than a rewrite is a fingerprint per person in the state file, over the
 profile, the Teams and the reports: an unchanged person costs a call and no write, a changed title
 or manager rewrites that one page, a newcomer is written, and someone whose account is disabled or
 who has left every Team is moved to `_archive/<day of the run>/People/` and named in the report. The org chart is
