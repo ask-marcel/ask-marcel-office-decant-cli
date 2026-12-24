@@ -9,7 +9,7 @@ import { isOpaqueName } from '../domain/opaque-name.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { DAMAGED_PDF_REASON, cutArchiveEntry, skipReason, tooLargeReason } from '../domain/report.ts';
+import { DAMAGED_PDF_REASON, partEntries, skipReason, tooLargeReason } from '../domain/report.ts';
 import { freeName } from '../domain/thread-card.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ThreadPart } from '../domain/thread.ts';
@@ -102,9 +102,9 @@ type Placed = {
   readonly media?: Media;
   readonly skipped?: ReportEntry;
   readonly failed?: ReportEntry;
-  // The files a zip the library read in part kept back. The zip itself was read, so it keeps its card
-  // and its line, and only the report names these.
-  readonly leftOut?: ReportEntry;
+  // The files a zip the library read in part kept back, or the sheets too large for a note. The file
+  // itself was read, so it keeps its card and its line, and only the report names these.
+  readonly leftOut?: ReadonlyArray<ReportEntry>;
   readonly kept?: boolean;
   // What the card says of a file that is neither left out nor failed: a share link, or what this write
   // was refused of a file it named as failed for an earlier message.
@@ -353,8 +353,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
   into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };
   // An archive the library read in part lands, and what it left in the archive goes to the report.
-  const leftOut = outcome.leftOut === undefined ? {} : { leftOut: cutArchiveEntry(sentAs, outcome.leftOut) };
-  const damaged = outcome.damaged === true ? { leftOut: { path: sentAs, reason: DAMAGED_PDF_REASON } } : {};
+  const leftOut = [...partEntries(sentAs, outcome), ...(outcome.damaged === true ? [{ path: sentAs, reason: DAMAGED_PDF_REASON }] : [])];
   return {
     asName: storedAs,
     paths: outcome.outputs,
@@ -363,8 +362,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
     media: outcome.media,
     hash,
     ...(outcome.lost === undefined ? {} : { failed: { path: sentAs, reason: outcome.lost } }),
-    ...leftOut,
-    ...damaged,
+    leftOut,
   };
 };
 
@@ -419,7 +417,7 @@ type Tally = {
 // What a placed file adds to the report: a file left out, the files a zip kept back, a failure.
 const tallyReport = (tally: Tally, placed: Placed): void => {
   if (placed.skipped) tally.skipped.push(placed.skipped);
-  if (placed.leftOut) tally.skipped.push(placed.leftOut);
+  tally.skipped.push(...(placed.leftOut ?? []));
   if (placed.failed) tally.failed.push(placed.failed);
 };
 

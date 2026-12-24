@@ -281,6 +281,17 @@ describe('syncing the calendar', () => {
     expect(JSON.parse(fetched.files.written.get(STATE_PATH) ?? '{}').retry).toBeUndefined();
   });
 
+  it('an attachment with a sheet too large for its note is linked, and the report names the sheet once', async () => {
+    const text = '## Rows\n\n_This sheet is too large for this note: about 60,006 cells (10,001 rows, 6 columns). Open the file itself to read it._';
+    const done = await run({ reader: { markdown: { 'att-1': text } } });
+
+    expect(done.summary).toMatchObject({ converted: 2, skipped: 1, failed: 0 });
+    expect(done.notes.skipped).toEqual([
+      { path: 'Offsite planning/Venues.xlsx, the sheet Rows (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' },
+    ]);
+    expect(done.files.written.get(`${ROOT}/2026-09-12/Offsite planning.md`)).toContain('## Attachments');
+  });
+
   it('an attachment the library will not render, a picture, is left out and said to be, and the event lands without it with its cursor kept', async () => {
     const done = await run({ reader: { failAttachments: ['att-1'] } });
 

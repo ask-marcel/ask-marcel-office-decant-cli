@@ -6,6 +6,7 @@ import { shortcutLink } from '../domain/internet-shortcut.ts';
 import type { MimePart } from '../domain/mime.ts';
 import { readMime } from '../domain/mime.ts';
 import { byteString } from '../domain/mime-text.ts';
+import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { CarriedPart } from '../domain/saved-mail.ts';
@@ -73,6 +74,7 @@ export type AttachmentOutcome =
   // files the message carried: the document's own markdown links them, so a thread naming them again
   // would put twelve lines in its head for one Word file.
   // `leftOut` says how much of an archive the library read when it read it in part.
+  // `tooLarge` names the sheets that are too large for a note.
   // `lost` names what the source refused of a file that landed: the text or the pages of a PDF, the
   // pictures of a document. The thread names it as failed and tries the file again for the rest.
   | {
@@ -81,6 +83,7 @@ export type AttachmentOutcome =
       readonly primary: string;
       readonly media: ReadonlyArray<string>;
       readonly leftOut?: ArchiveCut;
+      readonly tooLarge?: ReadonlyArray<string>;
       readonly lost?: string;
       // The PDF was kept and nothing can be read out of it.
       readonly damaged?: true;
@@ -93,6 +96,8 @@ type Context = {
   readonly input: ConvertAttachmentInput;
   readonly name: string;
   readonly lost: string[];
+  // Each sheet that a note leaves out, said once in the outcome too.
+  readonly tooLarge: string[];
 };
 
 // Nothing was written, for the card on disk holds more: the message is what the source refused.
@@ -155,8 +160,28 @@ const writeMarkdown = async (context: Context, stamp: DocumentStamp, body: strin
 const asMarkdown = async (context: Context): Promise<AttachmentOutcome> => {
   const converted = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
   if (!converted.ok) return failure(converted.error);
-  const written = await writeMarkdown(context, context.input.stamp, converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value);
+  const body = converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value;
+  context.tooLarge.push(...largeSheets(body));
+  return context.tooLarge.length === 0 ? writeAlone(context, body) : writeWithFile(context, body);
+};
+
+const writeAlone = async (context: Context, body: string): Promise<AttachmentOutcome> => {
+  const written = await writeMarkdown(context, context.input.stamp, body);
   return written.ok ? converted_(written.value) : failure(written.error);
+};
+
+// A CSV whose table is too large for its note is kept beside it, for the table is nowhere else.
+const writeWithFile = async (context: Context, body: string): Promise<AttachmentOutcome> => {
+  const raw = await context.deps.reader.attachmentBytes(context.input.messageId, context.input.attachment.id);
+  if (!raw.ok) {
+    context.lost.push(`the file could not be kept: ${raw.error.kind}: ${raw.error.message}`);
+    return writeAlone(context, body);
+  }
+  const rawPath = `${context.input.folder}/${context.name}`;
+  const wroteRaw = await context.deps.files.writeBytes(rawPath, raw.value);
+  if (!wroteRaw.ok) return failure(wroteRaw.error);
+  const written = await writeMarkdown(context, { ...context.input.stamp, original: `./${context.name}` }, besideTheNote(body));
+  return written.ok ? converted_(written.value, [rawPath]) : failure(written.error);
 };
 
 const asSlides = async (context: Context): Promise<AttachmentOutcome> => {
@@ -241,9 +266,10 @@ const asImage = async (context: Context): Promise<AttachmentOutcome> =>
 const asSpreadsheet = async (context: Context): Promise<AttachmentOutcome> => {
   const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
   if (!text.ok) return failure(text.error);
+  context.tooLarge.push(...largeSheets(text.value));
   return rawAndMarkdown(context, async () =>
     ok({
-      text: text.value.trim().length === 0 ? NO_TEXT_NOTE : text.value,
+      text: text.value.trim().length === 0 ? NO_TEXT_NOTE : besideTheNote(text.value),
       stamp: { ...context.input.stamp, original: `./${context.name}` },
     })
   );
@@ -271,7 +297,8 @@ const writeParts = async (context: Context, folder: string, parts: ReadonlyArray
     const picture = part.contentType.startsWith('image/');
     const text = await context.deps.convertLocal(path);
     if (text.ok) {
-      const wroteText = await context.deps.files.writeText(`${path}.md`, kbDocument({ ...context.input.stamp, original: `./${name}` }, text.value));
+      const wroteText = await context.deps.files.writeText(`${path}.md`, kbDocument({ ...context.input.stamp, original: `./${name}` }, besideTheNote(text.value)));
+      context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
       if (!wroteText.ok) return wroteText;
       paths.push(`${path}.md`);
     }
@@ -319,6 +346,7 @@ const writeArchiveEntries = async (context: Context, folder: string, archivePath
   const files = new Map(placed.map((member) => [member.entry.path, member.file]));
   for (const { entry, file } of placed) {
     const stamp = { ...context.input.stamp, zipEntry: entry.path };
+    context.tooLarge.push(...largeSheets(entry.text ?? '').map((sheet) => `${entry.path}: ${sheet}`));
     // A page someone saved out of Outlook and zipped keeps each link Outlook wrapped, and the wrapper
     // comes off as it does in the mail itself. A link to another member leads to the file written for it.
     const written = await context.deps.files.writeText(file, kbDocument(stamp, linkMembers(unwrapSafelinks(entry.text ?? entry.note ?? NO_TEXT_NOTE), entry.path, files)));
@@ -362,6 +390,7 @@ const asShortcut = async (context: Context): Promise<AttachmentOutcome> => {
 // extension either, so the routing that reads one has nothing to go on and is not consulted.
 const asEmbeddedMail = async (context: Context): Promise<AttachmentOutcome> => {
   const rendered = context.input.rendered ?? '';
+  context.tooLarge.push(...largeSheets(rendered));
   const written = await writeMarkdown(context, context.input.stamp, rendered.trim().length === 0 ? NO_TEXT_NOTE : rendered);
   return written.ok ? converted_(written.value) : failure(written.error);
 };
@@ -402,6 +431,8 @@ export const createConvertAttachment =
   (deps: ConvertAttachmentDeps): ConvertAttachment =>
   async (input) => {
     const lost: string[] = [];
-    const outcome = await convertWith({ deps, input, lost });
-    return outcome.kind === 'converted' && lost.length > 0 ? { ...outcome, lost: lost.join('; ') } : outcome;
+    const tooLarge: string[] = [];
+    const outcome = await convertWith({ deps, input, lost, tooLarge });
+    if (outcome.kind !== 'converted') return outcome;
+    return { ...outcome, ...(lost.length > 0 ? { lost: lost.join('; ') } : {}), ...(tooLarge.length > 0 ? { tooLarge } : {}) };
   };
