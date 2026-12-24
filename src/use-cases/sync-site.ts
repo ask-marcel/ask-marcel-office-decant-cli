@@ -30,7 +30,7 @@ import {
   serializeSiteState,
   withDrive,
 } from '../domain/site-state.ts';
-import { CARRIED_MENDED, mendedBetween, mendedRemark } from '../domain/mended-notes.ts';
+import { CARRIED_MENDED, mendedRemark, rewrittenBetween } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
 import { tried } from './last-tries.ts';
@@ -60,7 +60,7 @@ import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
-import { askAgain, lackingNotes } from './lacking-notes.ts';
+import { askAgain, countWhole, lackingNotes } from './lacking-notes.ts';
 import type { AskedAgain } from './lacking-notes.ts';
 import { mendCarried, unmended } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
@@ -372,7 +372,7 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const { unplaced } = queued.value;
   return ok({
     state: stamped.state,
-    mended: carried.mended + mendedBetween(queued.value.state.drives[drive.id], after),
+    mended: carried.mended + (await countWhole(deps.files, rewrittenBetween(queued.value.state.drives[drive.id], after))),
     summary: add(stamped.summary, { failed: unplaced.tried }),
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,
