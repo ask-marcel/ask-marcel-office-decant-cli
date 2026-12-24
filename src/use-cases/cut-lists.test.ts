@@ -80,6 +80,43 @@ describe('a list of files that version 0.3.0 read only the first page of', () =>
     expect(asked(await mail.run(files, { now: '2026-09-11T10:00:00Z', refused: seed }))).toBe(true);
   });
 
+  // The thread keeps the two as one, and the note shows both.
+  it('counts a picture that a mail holds two times as the two entries it was', async () => {
+    const shown = Array.from({ length: 9 }, (_, at) => ({ ...PICTURE, id: `p${at}`, name: `logo${at}.png`, contentId: `logo${at}` }));
+    const seed = {
+      attachments: { m1: [...filesUpTo(1), ...shown] },
+      attachmentRaw: Object.fromEntries(shown.map(({ id }, at) => [id, `bytes ${Math.max(1, at)}`])),
+      bodies: { m1: shown.map(({ contentId }) => `<p><img src="cid:${contentId}"></p>`).join('') },
+    };
+    const files = await leftBy030(mail, seed);
+    const [thread] = Object.values<{ inlineImages: ReadonlyArray<string> }>(JSON.parse(files.written.get(mail.state) ?? '').threads);
+    expect(thread?.inlineImages).toHaveLength(8);
+    await mail.bring(files);
+
+    expect(asked(await mail.run(files, { now: '2026-09-11T10:00:00Z', refused: seed }))).toBe(true);
+  });
+
+  it('does not count a picture two times that the note shows one time', async () => {
+    const seed = { attachments: { m1: [...filesUpTo(8), PICTURE] }, bodies: { m1: '<p><img src="cid:logo"></p>' } };
+    const files = await leftBy030(mail, seed);
+    await mail.bring(files);
+
+    expect(asked(await mail.run(files, { now: '2026-09-11T10:00:00Z', refused: seed }))).toBe(false);
+  });
+
+  it.each([
+    [9, 1],
+    [8, 0],
+  ])('counts by the record alone when the note is not there: %i files and a picture', async (count, owed) => {
+    const seed = { attachments: { m1: [...filesUpTo(count), PICTURE] }, bodies: { m1: '<p><img src="cid:logo"></p>' } };
+    const files = await leftBy030(mail, seed);
+    const [thread] = Object.values<{ file: string }>(JSON.parse(files.written.get(mail.state) ?? '').threads);
+    files.written.delete(`kb/Mailbox/${thread?.file ?? ''}`);
+    await mail.bring(files);
+
+    expect(Object.keys(JSON.parse(files.written.get(mail.state) ?? '').retry)).toHaveLength(owed);
+  });
+
   it('counts each mail for itself, since each has a list of its own', async () => {
     const reply = { ...message, id: 'm9', received: '2026-09-08T10:00:00Z' };
     const second = filesUpTo(10).slice(5);
