@@ -124,6 +124,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   (for example, the file was open in another program) and a later day of the same chat was, no run wrote the
   first one any more, and only the first run named it. Now each run names the day until it is written, also
   after three runs. A day that 0.3.0 lost this way does not come back by itself.
+- **A Word or PowerPoint file that a password closes is named as such**, in a library, a mail, a group post and behind a
+  link, as an Excel file already was. It is left out and not tried again until somebody changes it. Before, it was
+  named as a failed or a damaged file. An old `.doc` with a password gave a note full of unreadable signs. Such a note
+  of an older version stays until the file changes at the source.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
@@ -303,7 +307,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - Each file converts in a child process with a time limit, so one file cannot stop a run.
 - A file or a chat that you have no access to is left in place and named, not counted as failed.
 - An archive on an invitation is left out and named in the report: it gives no text of its own.
-- The Microsoft 365 libraries are those of `ask-marcel-office-cli` 3.1.0. With no sign-in program on the
+- The Microsoft 365 libraries are those of `ask-marcel-office-cli` 3.2.0. With no sign-in program on the
   computer, the message says to install that package.
 
 ### Security
