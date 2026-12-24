@@ -396,6 +396,79 @@ describe('an email attached to an email', () => {
 
     expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/${renderedName(EMBEDDED.name)}.md`]);
   });
+
+  // A new version of the library can make more of the same mail, and its text is all it is known by.
+  describe('whose text is another one than when its thread was written', () => {
+    const CARD = `${ATTACHMENTS_STORE}/${EMBEDDED.name}.md`;
+    const SECOND = `${ATTACHMENTS_STORE}/${EMBEDDED.name}-2.md`;
+    const m1 = message({ id: 'm1', hasAttachments: true });
+    const m2 = message({ id: 'm2', received: '2026-05-13T10:00:00Z', hasAttachments: true });
+    type Written = Awaited<ReturnType<typeof run>>;
+    type Seen = { readonly card: string; readonly attachments: ReadonlyArray<string>; readonly names: ReadonlyArray<string>; readonly stored: ReadonlyArray<string> };
+    const mails = (messages: ReadonlyArray<ReturnType<typeof message>>, attachmentTexts: Record<string, string>): MailReaderSeed => ({
+      conversations: { [CONV]: [...messages] },
+      attachments: { m1: [EMBEDDED], m2: [{ ...EMBEDDED, id: 'att2' }] },
+      attachmentTexts,
+    });
+    const threadOf = ({ outcome }: Written): Extract<NonNullable<Written['outcome']>, { kind: 'rendered' }>['thread'] => {
+      if (outcome?.kind !== 'rendered') throw new Error('the thread was not written');
+      return outcome.thread;
+    };
+    const again = async (before: Written, reader: MailReaderSeed, failWritesMatching?: string): Promise<Seen> => {
+      const { record, attachments } = threadOf(before);
+      const files = { texts: Object.fromEntries(before.files.written), failWritesMatching };
+      const after = await run({ reader, folder: THREAD_FOLDER, names: record.names, attachments, files });
+      const written = threadOf(after);
+      return {
+        card: after.files.written.get(CARD) ?? '',
+        attachments: written.record.attachments,
+        names: Object.values(written.record.names ?? {}),
+        stored: Object.values(written.attachments).map((stored) => stored.primary),
+      };
+    };
+
+    it('keeps its one name, and its card has the new text', async () => {
+      const before = await run({ reader: mails([m1, m2], { att1: RENDERED, att2: RENDERED }) });
+      const text = `${RENDERED}\n\nWhich one?`;
+
+      const after = await again(before, mails([m1, m2], { att1: text, att2: text }));
+
+      expect(after).toMatchObject({ attachments: [CARD], names: [EMBEDDED.name, EMBEDDED.name], stored: [CARD] });
+      expect(after.card).toContain('Which one?');
+    });
+
+    it('two mails of one name keep the two names they had', async () => {
+      const before = await run({ reader: mails([m1, m2], { att1: 'Venue.', att2: 'Dates.' }) });
+
+      const after = await again(before, mails([m1, m2], { att1: 'Venue. The barn.', att2: 'Dates. In May.' }));
+
+      expect(after).toMatchObject({ attachments: [CARD, SECOND], names: [EMBEDDED.name, `${EMBEDDED.name}-2`], stored: [CARD, SECOND] });
+      expect(after.card).toContain('The barn.');
+    });
+
+    // A draft in two folders can carry two mails under one arrival: the second is not the first again.
+    it('and another mail under the same arrival are both kept', async () => {
+      const [first, copy] = [
+        { ...m1, internetMessageId: '<a@example.com>' },
+        { ...m2, internetMessageId: '<a@example.com>' },
+      ];
+      const before = await run({ reader: mails([first], { att1: 'Venue.' }) });
+
+      const after = await again(before, mails([first, copy], { att1: 'Venue. The barn.', att2: 'Dates.' }));
+
+      expect(after.attachments).toEqual([CARD, SECOND]);
+      expect(after.card).toContain('The barn.');
+    });
+
+    it('that the disk does not take keeps the card and the record it had', async () => {
+      const before = await run({ reader: mails([m1, m2], { att1: RENDERED, att2: RENDERED }) });
+
+      const after = await again(before, mails([m1, m2], { att1: 'More.', att2: 'More.' }), CARD);
+
+      expect(after).toMatchObject({ attachments: [CARD], stored: [CARD] });
+      expect(after.card).toContain('Customs documents');
+    });
+  });
 });
 
 describe('the names a thread already gave its files', () => {

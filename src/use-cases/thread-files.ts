@@ -205,13 +205,13 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
     if (arrival.recorded !== undefined) return keptAs(placing, arrival.recorded, failed);
     return { asName: reserve(placing, nameOf(place, placing, typed)), paths: [], failed };
   }
-  return placeContent(deps, place, placing, { arrival, typed, address: address.value }, stamp);
+  return placeContent(deps, place, placing, { arrival, typed, address: address.value, stamp });
 };
 
 // One file whose bytes, or whose rendering, are in hand: as it came, and as its content type names it.
-type Arrived = { readonly arrival: Arrival; readonly typed: Arrival; readonly address: Addressed };
+type Arrived = { readonly arrival: Arrival; readonly typed: Arrival; readonly address: Addressed; readonly stamp: DocumentStamp };
 
-const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, arrived: Arrived, stamp: DocumentStamp): Promise<Placed> => {
+const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, arrived: Arrived): Promise<Placed> => {
   const { arrival, typed, address } = arrived;
   const { hash } = address;
   const inline = isInlinePicture(arrival.attachment);
@@ -229,22 +229,40 @@ const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, 
     if (inline) reserve(placing, nameOf(place, placing, typed));
     return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, media: seen.media, note: seen.lost, hash };
   }
+  const renewed = earlierRendering(placing, arrival);
   placing.converted.add(hash);
-  // A content new to the thread is named by what it is. A name the thread gave it before stays.
+  const fresh = freshOf(place, placing, arrived, seen, renewed?.name);
+  if (inline) return convertPicture(deps, place, placing, fresh);
+  const placed = await convertAttached(deps, place, placing, fresh);
+  if (renewed !== undefined && placed.kept !== true) delete placing.store[renewed.hash];
+  return placed;
+};
+
+// A content new to the thread is named by what it is. A name the thread gave it before stays.
+const freshOf = (place: FilePlace, placing: Placing, arrived: Arrived, seen: AttachmentRecord | undefined, renewed: string | undefined): Fresh => {
+  const { arrival, typed, address } = arrived;
   const named = withName(typed, address.name);
-  const asName = seen?.name ?? reserve(placing, freshName(place, placing, named));
-  const fresh: Fresh = {
+  const asName = seen?.name ?? renewed ?? reserve(placing, freshName(place, placing, named));
+  return {
     messageId: arrival.messageId,
     attachment: named.attachment,
     sentAs: arrival.attachment.name,
-    stamp,
+    stamp: arrived.stamp,
     asName,
-    hash,
-    inline,
+    hash: address.hash,
+    inline: isInlinePicture(arrival.attachment),
     rendered: address.rendered,
     held: isHeld(seen, arrival, asName),
   };
-  return inline ? convertPicture(deps, place, placing, fresh) : convertAttached(deps, place, placing, fresh);
+};
+
+// An attached mail is known by the text the library makes of it, and a new version of the library can make
+// more of the same mail. One that a message brought before, and whose text is another one now, is that mail
+// again: it keeps its name, where a second name would leave the thread with a new file and the first one gone.
+const earlierRendering = (placing: Placing, arrival: Arrival): { readonly hash: string; readonly name: string } | undefined => {
+  if (arrival.attachment.kind !== 'item' || arrival.recorded === undefined) return undefined;
+  const found = Object.entries(placing.store).find(([hash, record]) => record.name === arrival.recorded && !placing.converted.has(hash));
+  return found === undefined ? undefined : { hash: found[0], name: found[1].name };
 };
 
 // The thread wrote a file under this name before, so a card of it may be on disk.
