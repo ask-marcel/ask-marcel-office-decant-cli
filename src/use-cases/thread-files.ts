@@ -85,7 +85,8 @@ export type AttachmentTally = {
   readonly skipped: ReadonlyArray<ReportEntry>;
   readonly failed: ReadonlyArray<ReportEntry>;
   // The name each file a message carried was written under, by the arrival it came with, so the next
-  // write gives it the same one. A picture shown in a body is stored by its content, and has none.
+  // write gives it the same one. A picture shown in a body is stored by its content, and has none; one
+  // that did not come has the name of its card.
   readonly names: Readonly<Record<string, string>>;
   // Where in the thread's folder this write could not read what the thread held: a file whose bytes
   // did not come, or every file of a message whose list did not. What sits under them is kept.
@@ -440,7 +441,7 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   if (placed.skipped !== undefined && isOpaqueName(attachment.name)) return undefined;
   tallyReport(tally, placed);
   addAll(tally.media, placed.media ?? []);
-  if (!isInlinePicture(attachment)) tally.names[arrival] = placed.asName;
+  if (placed.picture === undefined) tally.names[arrival] = placed.asName;
   if (placed.kept === true) tally.unread.push(`${place.here}/${ATTACHMENTS_FOLDER}/${placed.asName}`);
   return messageFileOf(attachment, placed);
 };
