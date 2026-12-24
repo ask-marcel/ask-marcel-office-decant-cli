@@ -170,10 +170,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A run with thousands of chats does not stand still.** After each chat, the whole state of the chats was written
   again, which takes seconds when there are thousands of them. Now the saves take a tenth of the time at most.
 - **A busy Microsoft 365 does not hold up the whole run.** Before, a run waited as long as Microsoft 365 asked, with no
-  limit and no word. Now the waits of one source have a limit. A source that reaches it, or gets no answer for ten
-  minutes, is named as failed. What is saved stays, the other sources go on, and the next run continues.
-- **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than ten
-  seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the kind of source only.
+  limit and no word. Now a source goes on while good answers come between the waits. One that gets none for ten minutes,
+  or is asked for waits of more than five minutes, is named as failed. What is saved stays, the other sources go on, and
+  the next run continues.
+- **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than
+  ten seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the
+  kind of source only. A source that works for long gives a line each five minutes (`still: `).
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
