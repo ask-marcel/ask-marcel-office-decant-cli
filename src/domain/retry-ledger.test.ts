@@ -162,6 +162,17 @@ describe('the cursor of a source, while an item fails', () => {
   });
 });
 
+describe('the days on which a channel refused the search for a post, read back', () => {
+  it('are kept for each channel, and only when they are text', () => {
+    const known = { attempts: 3, version: 'v', name: 'General/Launch', reason: 'busy' };
+
+    expect(parseAttempts({ a: { ...known, searchRefused: { c1: '2026-09-11', c2: 5 } }, b: { ...known, searchRefused: 'c1' } })).toStrictEqual({
+      a: { ...known, searchRefused: { c1: '2026-09-11' } },
+      b: known,
+    });
+  });
+});
+
 describe('the channels searched for a post, read back', () => {
   it('are kept, and what is no id is left out', () => {
     const known = { attempts: 3, version: 'v1', name: 'General/A', reason: 'r' };
