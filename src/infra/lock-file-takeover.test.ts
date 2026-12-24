@@ -73,6 +73,20 @@ describe('the delete of a lock that holds nothing', () => {
     }
   });
 
+  it('keeps its place: one of another computer or container stays, one of this place whose process is gone does not', async () => {
+    for (const [owner, isRemoved] of [
+      [`${NOBODY} there`, false],
+      [String(NOBODY), false],
+      [`${NOBODY} here a`, true],
+    ] as const) {
+      const folder = folderWith({ '.sync.lock': OLD, [RIGHT]: owner });
+
+      expect((await lockIn(folder).remove(OLD, 'here a')).ok).toBe(isRemoved);
+    }
+    const folder = folderWith({ '.sync.lock': OLD, [RIGHT]: `${NOBODY} there` });
+    expect((await lockIn(folder).remove(OLD)).ok).toBe(false);
+  });
+
   it('goes to the next run when the one that has the right is gone', async () => {
     const folder = folderWith({ '.sync.lock': OLD, [RIGHT]: String(NOBODY) });
 

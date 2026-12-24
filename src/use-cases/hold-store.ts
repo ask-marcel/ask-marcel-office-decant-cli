@@ -1,15 +1,18 @@
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { LOCK_FILE, heldMessage, isOtherProcess, lockText, parseLock } from '../domain/store-lock.ts';
+import { LOCK_FILE, heldMessage, isElsewhere, isOtherProcess, lockText, parseLock, watchingMessage } from '../domain/store-lock.ts';
 import type { LockRecord } from '../domain/store-lock.ts';
 import type { Clock } from './ports/clock.ts';
-import type { LockFile, ProcessAlive, ProcessStart } from './ports/lock-file.ts';
+import type { LockBeat, LockFile, ProcessAlive, ProcessStart } from './ports/lock-file.ts';
 
-// With no `start`, a lock holds while any process has its process id.
+// With no `start`, a lock holds while any process has its process id. With no `beat`, a lock from another place is
+// judged like one from here. `show`: tells a person why the run waits, and '' takes the text away.
 export type HoldStoreDeps = {
   readonly lock: LockFile;
   readonly alive: ProcessAlive;
   readonly start?: ProcessStart;
+  readonly beat?: LockBeat;
+  readonly show?: (text: string) => void;
   readonly pid: number;
   readonly clock: Clock;
   readonly kbRoot: string;
@@ -31,13 +34,42 @@ const isGone = async (deps: HoldStoreDeps, held: LockRecord): Promise<boolean> =
   return held.mark !== undefined && isOtherProcess(held.mark, await deps.start?.of(held.pid));
 };
 
-// The text of the file, and its record when it names a process that runs now. A file that is not a
-// record, or one that names a process that is gone, holds nothing.
-const readHolder = async (deps: HoldStoreDeps): Promise<{ readonly text: string; readonly holder?: LockRecord }> => {
+// A run moves the time of its lock each 15 seconds, and this one looks each 5 seconds. So a lock whose time stands
+// still for 60 looks has no run. The looks are counted, and no clock is read: a computer that sleeps counts none.
+const LOOKS = 60;
+
+// `changed`: the file is not the same one any more, so its run ended or another one took it over.
+type Life = 'lives' | 'silent' | 'changed';
+const lifeOf = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promise<Life> => {
+  const first = await beat.look();
+  for (let look = 0; look < LOOKS; look += 1) {
+    await beat.pause();
+    const now = await deps.lock.read();
+    if (!now.ok || now.value !== text) return 'changed';
+    // A time that cannot be read proves nothing.
+    if (first === undefined || (await beat.look()) !== first) return 'lives';
+  }
+  return 'silent';
+};
+
+const watch = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promise<Life> => {
+  deps.show?.(watchingMessage(deps.kbRoot));
+  const life = await lifeOf(deps, beat, text);
+  deps.show?.('');
+  return life;
+};
+
+// The text of the file, and its record when its run still works. A file that is not a record, or one
+// whose run is gone, holds nothing.
+const readHolder = async (deps: HoldStoreDeps, own: LockRecord): Promise<{ readonly text: string; readonly holder?: LockRecord }> => {
   const read = await deps.lock.read();
   const text = read.ok ? read.value : '';
   const held = parseLock(text);
-  return held === undefined || (await isGone(deps, held)) ? { text } : { text, holder: held };
+  if (held === undefined) return { text };
+  if (deps.beat === undefined || !isElsewhere(held.mark, own.mark)) return (await isGone(deps, held)) ? { text } : { text, holder: held };
+  const life = await watch(deps, deps.beat, text);
+  if (life === 'changed') return readHolder(deps, own);
+  return life === 'silent' ? { text } : { text, holder: held };
 };
 
 const create = async (deps: HoldStoreDeps, record: LockRecord): Promise<Result<boolean, StoreRefused>> => {
@@ -54,10 +86,10 @@ const take = async (deps: HoldStoreDeps, record: LockRecord, tried?: Tried): Pro
   const made = await create(deps, record);
   if (!made.ok) return made;
   if (made.value) return ok(undefined);
-  const { text, holder } = await readHolder(deps);
+  const { text, holder } = await readHolder(deps, record);
   if (holder !== undefined) return refusedBy(deps, holder);
   if (tried !== undefined) return err({ kind: 'held', message: tried.failure ?? `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
-  const removed = await deps.lock.remove(text);
+  const removed = await deps.lock.remove(text, record.mark?.where);
   return take(deps, record, removed.ok ? {} : { failure: `ask-marcel-office-sync cannot take over ${deps.kbRoot}/${LOCK_FILE}: ${removed.error.message}` });
 };
 
@@ -74,7 +106,9 @@ export const createHoldStore =
     const record: LockRecord = { pid: deps.pid, started: deps.clock.nowIso(), command, ...(mark !== undefined && { mark }) };
     const taken = await take(deps, record);
     if (!taken.ok) return taken;
+    const stop = deps.beat?.start();
     const done = await work();
+    await stop?.();
     await release(deps, record);
     return ok(done);
   };

@@ -18,11 +18,13 @@ import { LOCK_FILE } from './domain/store-lock.ts';
 import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
 import { createBunFiles } from './infra/files-bun.ts';
+import { createLockBeat } from './infra/lock-beat.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { createProcessStart } from './infra/process-start.ts';
 import { moveToNew } from './infra/move-new.ts';
 import { readableReason } from './domain/report.ts';
 import { printLine, printNotice } from './infra/output.ts';
+import { createStderrStatus } from './infra/progress-bar.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
 
 // The exit code of a run that the files under the old name stop, or nothing when the run can go on. Only
@@ -80,8 +82,9 @@ const run = async (): Promise<number> => {
   const command = lockCommand(options.value);
   if (command === undefined) return start(options, input);
   // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
-  const lock = createLockFileAt(`${kbRoot}/${LOCK_FILE}`);
-  const hold = createHoldStore({ lock, alive: processAlive, start: createProcessStart(), pid: process.pid, clock: createSystemClock(), kbRoot });
+  const lockPath = `${kbRoot}/${LOCK_FILE}`;
+  const signs = { alive: processAlive, start: createProcessStart(), beat: createLockBeat(lockPath) };
+  const hold = createHoldStore({ ...signs, lock: createLockFileAt(lockPath), show: createStderrStatus(), pid: process.pid, clock: createSystemClock(), kbRoot });
   const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input));
   if (held.ok) return held.value;
   printLine(held.error.message);
