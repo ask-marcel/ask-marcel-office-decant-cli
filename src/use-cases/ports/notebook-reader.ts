@@ -13,7 +13,7 @@ export type NotebookReader = {
   // picker already knows: a site is asked in its turn, side by side, and one that refuses costs its
   // own notebooks and not the listing, and `refused` is told of it.
   readonly listNotebooks: (
-    sites: ReadonlyArray<NotebookSite>,
+    sites: ReadonlyArray<NotebookSite & { readonly webUrl?: string }>,
     refused?: (site: NotebookSite, error: NotebookReaderError) => void
   ) => Promise<Result<ReadonlyArray<Notebook>, NotebookReaderError>>;
   readonly sections: (notebook: Notebook) => Promise<Result<ReadonlyArray<NotebookSection>, NotebookReaderError>>;
