@@ -15,6 +15,21 @@ const nobodyAsksAgain = async (world: World): Promise<void> => {
 };
 
 describe('the people directory, which costs a call for each person', () => {
+  it('in the copy and refused when an update names it is not owed: the next update asks for nobody', async () => {
+    const world = worldOf();
+    await run(world, { people: true, mailbox: true });
+    world.refused.set('teams', BUSY);
+
+    const refused = await update(world, { people: true });
+
+    expect(refused.exit).toBe(EXIT_DONE_WITH_FAILURES);
+    expect(refused.shown.filter((line) => line.startsWith('People:'))).toEqual(['People: failed at listTeams: HTTP 429']);
+    expect(missing(refused)).toBeUndefined();
+    world.asked.length = 0;
+    await nobodyAsksAgain(world);
+    expect(world.asked).not.toContain('teams');
+  });
+
   it('named beside another source and refused is named as failed with the way to ask again, and no later run owes it', async () => {
     const world = worldOf();
     world.refused.set('teams', BUSY);
@@ -23,7 +38,10 @@ describe('the people directory, which costs a call for each person', () => {
 
     expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
     expect(rowsOf(world)).toContainEqual(expect.objectContaining({ source_kind: 'people', source: 'People', list: 'failed', message: 'failed at listTeams: HTTP 429' }));
-    expect(first.shown).toContain(AGAIN);
+    expect(first.shown.filter((line) => line.startsWith('People:'))).toEqual([AGAIN, 'People: failed at listTeams: HTTP 429']);
+    const report = world.files.written.get('kb/_sync-report.md') ?? '';
+    expect(report).toContain('To try again, run ask-marcel-office-sync --people:\n- People: failed at listTeams: HTTP 429');
+    expect(report.split('People: ')).toHaveLength(2);
     expect(world.files.written.get(CHOSEN)).not.toContain('"people"');
     expect(missing(first) ?? '').not.toContain('People');
     await nobodyAsksAgain(world);
