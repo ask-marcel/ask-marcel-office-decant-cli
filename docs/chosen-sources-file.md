@@ -34,7 +34,7 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
 
 | Field | Type | Value |
 |---|---|---|
-| `version` | number | The version of this contract. It is `1`. A change that is not compatible increases it: a new `kind`, or a new field beside `sources` and `asked`. A new field of an entry does not: an older version keeps it. |
+| `version` | number | The version of this contract. It is `1`. A change that is not compatible increases it: a new `kind`, or a new field beside `sources` and `asked`. A new field of an entry does not: an older version keeps it, until the same source is chosen again. |
 | `sources` | list | The sources that are known by name and are missing, whole or in part. |
 | `asked` | list | The lists that are still to be read, for example the list of your teams. |
 
