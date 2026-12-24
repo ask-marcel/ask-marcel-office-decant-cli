@@ -157,6 +157,19 @@ describe('an event deleted before the calendar has its first cursor', () => {
   });
 });
 
+describe('a calendar read again for an earlier day, when that read is cut short', () => {
+  it('is read for that day once more in the next run, so no event of the days between is missed', async () => {
+    const files = createFilesFake();
+    await calendarRun(files, { now: '2026-09-10T10:00:00Z', since: '2027-01-01', seed: { changes: BOTH, deltaLink: 'one' } });
+    expect(noteAt(files, 'Offsite.md')).toBeUndefined();
+
+    await calendarRun(files, { now: '2026-09-11T10:00:00Z', since: '2026-01-01', seed: { changes: [], changesFrom: { one: [] } } });
+    await calendarRun(files, { now: '2026-09-11T11:00:00Z', since: '2026-01-01', seed: { changes: BOTH, changesFrom: { one: [] }, deltaLink: 'two' } });
+
+    expect(noteAt(files, 'Offsite.md')).toBeDefined();
+  });
+});
+
 describe('two events that Microsoft does not have, in one whole read', () => {
   it('both go: one that has a note, and one that never landed and is out of tries', async () => {
     const files = await eventsWithoutCursor();
