@@ -3,9 +3,11 @@ import type { Brought, Pictureless, PicturesMark, PicturesToName } from '../doma
 import { parseChatsState, serializeChatsState, unknownChatZones } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
 import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
+import type { GroupState } from '../domain/group-state.ts';
 import { SCANNED_PDF_NOTE, saidWhyUnread, saysNoTextLayer } from '../domain/kb-document.ts';
+import { mailboxOwingFiles, owingFiles } from '../domain/lost-files.ts';
 import { parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
-import type { ThreadRecord } from '../domain/mail-state.ts';
+import type { MailboxState, ThreadRecord } from '../domain/mail-state.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { relativeTo } from '../domain/index-page.ts';
@@ -13,6 +15,7 @@ import { tooLargeReason } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { findLostFiles } from './find-lost-files.ts';
 import { placeImages } from './place-images.ts';
 import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
@@ -98,6 +101,9 @@ type Kept<S> = {
   readonly serialize: (state: S) => string;
   readonly filesOf: (state: S) => ReadonlyArray<ReadonlyArray<string>>;
   readonly fold: (state: S, brought: Brought) => S;
+  // What else version 0.3.0 lost for good and the disk still tells, given back to the next sync. It is
+  // looked for one time, and saved with the first mark of the pictures. Absent, there is nothing.
+  readonly owe?: (state: S) => Promise<S>;
 };
 
 const loaded = async <S>(deps: BringPicturesDeps, kept: Kept<S>): Promise<S | undefined> => {
@@ -196,7 +202,8 @@ const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept
   const named = { inReport: () => inReport(async () => settled(deps, kept)) };
   if (state.picturesBrought === true) return { ...NO_NOTES, ...state.picturesToName, ...named };
   const tries = state.picturesOwed?.tries ?? 0;
-  const pass = await lookedThrough(deps, kept, state, tries);
+  const first = state.picturesOwed === undefined && kept.owe !== undefined ? await kept.owe(state) : state;
+  const pass = await lookedThrough(deps, kept, first, tries);
   const over = tries + 1 >= MOST_TRIES;
   const entries = pass.refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
   const toName = joined(pass.state.picturesToName, over ? { givenUp: entries } : {});
@@ -230,8 +237,14 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
     waiting.push(settle);
   };
   return {
-    mailbox: async (path) => bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought }, inReport),
-    group: async (path) => bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought }, inReport),
+    mailbox: async (path) => {
+      const owe = async (state: MailboxState): Promise<MailboxState> => mailboxOwingFiles(state, await findLostFiles(deps, state.threads));
+      return bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
+    },
+    group: async (path) => {
+      const owe = async (state: GroupState): Promise<GroupState> => owingFiles(state, await findLostFiles(deps, state.threads));
+      return bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
+    },
     chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }, inReport),
     reported: async () => {
       for (const settle of waiting.splice(0)) await settle();
