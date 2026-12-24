@@ -123,6 +123,32 @@ describe('the set-up of an assistant: To Do, mail, calendar, people and chats in
     ]);
   });
 
+  it('a refused channel is a row with its id and the id of its team, on the first day and on the third', async () => {
+    const world = worldOf();
+    world.refused.set(DEALS.id, DENIED);
+    const ids = { place: 'Deals', team_id: SALES.id, channel_id: DEALS.id };
+
+    await run(world, { teamId: SALES.name });
+    expect(rowsOf(world)).toEqual([expect.objectContaining({ list: 'failed', ...ids })]);
+
+    for (const day of ['2026-10-13', '2026-10-14']) {
+      world.day = day;
+      await update(world);
+    }
+    expect(rowsOf(world)).toEqual([expect.objectContaining({ list: 'no-access', ...ids })]);
+  });
+
+  it('a refused library is a row with no id of a team or of a channel', async () => {
+    const world = worldOf();
+    world.refused.set(DOCS.id, DENIED);
+
+    await run(world, { siteUrl: SITE.webUrl, driveIds: [DOCS.id, PLANS.id] });
+
+    expect(rowsOf(world)).toHaveLength(1);
+    expect(rowsOf(world)[0]).not.toHaveProperty('team_id');
+    expect(rowsOf(world)[0]).not.toHaveProperty('channel_id');
+  });
+
   it('a refused channel is a row with its name, and keeps the status of the refusal', async () => {
     const world = worldOf();
     world.refused.set(DEALS.id, { ...DENIED, message: 'Access denied' });
