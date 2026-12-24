@@ -234,6 +234,101 @@ describe('a source that gets no answer', () => {
   });
 });
 
+describe('the sources after one that got no answer at all', () => {
+  const stopsAfter = async (at: Bench): Promise<number> => {
+    const from = at.now();
+    expect(await at.waits.source('team', async () => readMany(at.call, 500))).toBeUndefined();
+    return (at.now() - from) / MINUTE;
+  };
+
+  it('stop after two minutes, until the first good answer', async () => {
+    let gives = TIMEOUT;
+    const at = bench(() => ({ gives, takes: MINUTE / 2 }));
+
+    expect(await stopsAfter(at)).toBeGreaterThanOrEqual(10);
+    expect(await stopsAfter(at)).toBeLessThan(4);
+    expect(await stopsAfter(at)).toBeLessThan(4);
+
+    gives = ok('read');
+    await at.waits.source('site', async () => at.call('read', {}));
+    gives = TIMEOUT;
+    expect(await stopsAfter(at)).toBeGreaterThanOrEqual(10);
+  });
+
+  it('keep the ten minutes after one that got an answer before it stopped', async () => {
+    let asked = 0;
+    const at = bench(() => {
+      asked += 1;
+      return { gives: asked === 1 ? ok('read') : TIMEOUT, takes: MINUTE / 2 };
+    });
+
+    expect(await stopsAfter(at)).toBeGreaterThanOrEqual(10);
+    expect(await stopsAfter(at)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('a source that stopped', () => {
+  const stoppedBeside = async (late: (waits: SourceWaits, wrote: string[]) => Promise<void>): Promise<ReadonlyArray<string>> => {
+    const wrote: string[] = [];
+    const { waits, call } = bench(() => ({ gives: throttled(3600) }));
+    const reading = waits.source('site', async () => {
+      const beside = late(waits, wrote);
+      await readMany(call, 5);
+      return beside;
+    });
+    expect(await reading).toBeUndefined();
+    return wrote;
+  };
+
+  it('does nothing with a conversion on this computer that ends late', async () => {
+    let end = (): void => {};
+    const wrote = await stoppedBeside(async (waits, done) => {
+      await waits.here(async () => new Promise<void>((resolve) => (end = resolve)));
+      done.push('note');
+    });
+    end();
+    await Bun.sleep(5);
+
+    expect(wrote).toHaveLength(0);
+  });
+
+  it('does nothing with a file on this computer that the library reads late', async () => {
+    let end = (): void => {};
+    const wrote: string[] = [];
+    const executeLocal = async (): Promise<Answer> => {
+      await new Promise<void>((resolve) => (end = resolve));
+      return ok('here');
+    };
+    const { waits } = bench(() => ({ gives: ok('read') }));
+    const call = createMarcelCall({ graph: {}, fs: {}, commands: { read: { execute: async () => throttled(3600), executeLocal } }, waits });
+    const reading = waits.source('site', async () => {
+      const beside = call('read', {}, true).then(() => wrote.push('note'));
+      await readMany(call, 5);
+      return beside;
+    });
+    expect(await reading).toBeUndefined();
+    end();
+    await Bun.sleep(5);
+
+    expect(wrote).toHaveLength(0);
+  });
+
+  it('waits for a change of the disk that has begun, and begins no other', async () => {
+    const wrote = await stoppedBeside(async (waits, done) => {
+      await waits.onDisk(async () => {
+        await Bun.sleep(20);
+        done.push('first');
+      });
+      done.push('after');
+      await waits.onDisk(async () => done.push('second'));
+    });
+    expect(wrote).toEqual(['first']);
+    await Bun.sleep(30);
+
+    expect(wrote).toEqual(['first']);
+  });
+});
+
 describe('the calls that belong to no source', () => {
   it('never stop, and leave a wait of an hour, with a line only inside a run', async () => {
     const { waits, call, said, asked } = bench(() => ({ gives: throttled(3600) }));
