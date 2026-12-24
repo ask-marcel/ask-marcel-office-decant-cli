@@ -103,6 +103,22 @@ describe('the row of a full chat in the problem file', () => {
     ]);
     expect(await rowsOf(await syncChats(seed, files))).toStrictEqual([]);
   });
+
+  it('gives each chat only its own item when the run gives up on two', async () => {
+    const shown = { sent: '2026-11-13T09:00:00.0000000Z', text: pictureMarker(0), files: [], pictures: 1, webUrl: '' };
+    const messages = { [FIRST]: [{ ...shown, id: 'm1', author: 'Jane Doe' }], [SECOND]: [{ ...shown, id: 'm2', author: 'Alex Martin' }] };
+    const seed: ChatReaderSeed = { messages, failPicturesOf: ['m1', 'm2'] };
+    const files = createFilesFake();
+    await syncChats(seed, files);
+    await syncChats(seed, files);
+
+    const rows = await rowsOf(await syncChats(seed, files));
+
+    expect(rows.map((row) => [row['item'], row['chat_id']])).toEqual([
+      ['Budget review/2026-11-13: a picture of Jane Doe', FIRST],
+      ['Budget review/2026-11-13: a picture of Alex Martin', SECOND],
+    ]);
+  });
 });
 
 const teamRows = async (error: TeamReaderError, files: FilesFake = createFilesFake()): Promise<ReadonlyArray<Row>> => {
