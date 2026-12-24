@@ -3,6 +3,7 @@ import { parseRefusedLinks, serializeRefusedLinks } from '../domain/refused-link
 import type { RefusedLink } from '../domain/refused-link.ts';
 import { NO_ACCESS_REASON } from '../domain/report.ts';
 import { err } from '../domain/result.ts';
+import type { DriveReaderError } from './ports/drive-reader.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
 import type { DriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
@@ -17,6 +18,8 @@ import type { LinkingNote, RefusedLinks } from './refused-links.ts';
 const LIST = 'kb/Mailbox/.refused-links.json';
 const ITEM = { driveId: 'b!one', itemId: '01ABC' };
 const entry = (over: Partial<RefusedLink> = {}): RefusedLink => ({ where: 't1', link: ITEM, days: 1, asked: '2026-09-10', ...over });
+// A thread that links to a file no other thread links to.
+const own = (where: string): RefusedLink => entry({ where, link: { driveId: 'b!one', itemId: where } });
 const CARD = 'kb/Mailbox/threads/t1/_linked/Venue.docx.md';
 const note = (over: Partial<LinkingNote> = {}): LinkingNote => ({ where: 't1', files: [CARD], links: { 'b!one:01ABC': 'Venue.docx' }, versions: {}, ...over });
 
@@ -92,8 +95,47 @@ describe('the list of the linked files that a source refused', () => {
     ]);
   });
 
+  it('counts each refusal as a day, whatever its words, and an answer that says nothing of the file as none', async () => {
+    const cases: ReadonlyArray<readonly [DriveReaderError, number]> = [
+      [{ kind: 'permanent', status: 400, message: 'invalidRequest' }, 2],
+      [{ kind: 'permanent', status: 423, message: 'locked' }, 2],
+      [{ kind: 'permanent', message: 'it is in another organization', elsewhere: true }, 2],
+      [{ kind: 'protected', message: 'the link asks for a password' }, 2],
+      [{ kind: 'transient', message: 'no answer' }, 1],
+      [{ kind: 'auth', message: 'sign in again' }, 1],
+    ];
+    for (const [failWith, days] of cases) {
+      const files = await withList([entry()]);
+      await askRefusedLinks({ probe: createDriveReaderFake({ failWith }), files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake() }, 'kb/Mailbox', [
+        note(),
+      ]);
+      expect(listOn(files)).toEqual([entry({ days, asked: '2026-09-11' })]);
+    }
+  });
+
+  it('asks one time in a run for a file that many threads, and another source, link to', async () => {
+    const threads = ['t1', 't2', 't3', 't4', 't5'];
+    const busy = createDriveReaderFake({ failWith: { kind: 'throttled', message: 'busy' } });
+    const gone = createDriveReaderFake({ failWith: { kind: 'permanent', status: 404, message: 'gone' } });
+    for (const probe of [busy, gone]) {
+      const run = { probe, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake(), lastTries: createLastTries(async (work) => work()), answers: new Map() };
+      const other = { where: 't1', link: { url: 'https://contoso.sharepoint.com/other' } };
+      const files = await withList([...threads.map((where) => entry({ where })), entry(other)]);
+
+      await askRefusedLinks(
+        { ...run, files },
+        'kb/Mailbox',
+        threads.map((where) => note({ where }))
+      );
+      await askRefusedLinks({ ...run, files: await withList([entry()]) }, 'kb/Mailbox', [note()]);
+
+      expect(probe.calls).toHaveLength(2);
+      expect(listOn(files).every(({ asked }) => asked === '2026-09-11')).toBe(true);
+    }
+  });
+
   it('makes each call without waits, stops asking after three busy answers in a row, and keeps the rest for the next run', async () => {
-    const files = await withList(['t1', 't2', 't3', 't4'].map((where) => entry({ where })));
+    const files = await withList(['t1', 't2', 't3', 't4'].map(own));
     const probe = createDriveReaderFake({ failWith: { kind: 'throttled', message: 'Graph is busy' } });
     const hurried: number[] = [];
     const lastTries = createLastTries(async (work) => {
@@ -107,16 +149,11 @@ describe('the list of the linked files that a source refused', () => {
     expect(opened).toStrictEqual([]);
     expect(hurried).toEqual([0, 1, 2]);
     expect(probe.calls).toHaveLength(3);
-    expect(listOn(files)).toEqual([
-      entry({ where: 't1', asked: '2026-09-11' }),
-      entry({ where: 't2', asked: '2026-09-11' }),
-      entry({ where: 't3', asked: '2026-09-11' }),
-      entry({ where: 't4' }),
-    ]);
+    expect(listOn(files)).toEqual([{ ...own('t1'), asked: '2026-09-11' }, { ...own('t2'), asked: '2026-09-11' }, { ...own('t3'), asked: '2026-09-11' }, own('t4')]);
   });
 
   it('does not take a refused file for a busy source', async () => {
-    const files = await withList(['t1', 't2', 't3', 't4'].map((where) => entry({ where })));
+    const files = await withList(['t1', 't2', 't3', 't4'].map(own));
     const probe = createDriveReaderFake({ failWith: { kind: 'permanent', status: 403, message: 'accessDenied' } });
     const notes = ['t1', 't2', 't3', 't4'].map((where) => note({ where }));
 
