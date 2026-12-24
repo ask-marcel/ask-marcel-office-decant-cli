@@ -124,7 +124,12 @@ const freshThreads = (threads: ReadonlyArray<GroupThread>, state: GroupState, si
   const widened = widens(state.since, since);
   const inReach = (thread: GroupThread): boolean => !isBefore(thread.lastDelivered, since) && (thread.lastDelivered > watermark || (widened && unfiled(state, thread.id)));
   const fresh = [
-    ...threads.filter((thread) => stillOwed(state.retry[thread.id], today) || olderNote(state, thread.id) || (inReach(thread) && !prunedBefore(state, thread))),
+    ...threads.filter(
+      (thread) =>
+        stillOwed(state.retry[thread.id], today) ||
+        olderNote(state, thread.id) ||
+        (inReach(thread) && !prunedBefore(state, thread) && !triedAlready(state.retry[thread.id], thread, today))
+    ),
   ].reverse();
   return lastTriesLast(fresh, (thread) => state.retry[thread.id]?.asked);
 };
@@ -141,6 +146,11 @@ const olderNote = (state: GroupState, threadId: string): boolean => {
 const prunedBefore = (state: GroupState, thread: GroupThread): boolean => state.threads[thread.id] === undefined && prunedAway(state.prunedBefore, thread.lastDelivered, false);
 
 const unfiled = (state: GroupState, threadId: string): boolean => state.threads[threadId] === undefined && state.retry[threadId] === undefined;
+
+// Out of tries and asked for today, with no post since. A thread that was never filed can stay above the
+// watermark for good, so its date alone would have it asked for on every run.
+const triedAlready = (record: RetryRecord | undefined, thread: GroupThread, today: string): boolean =>
+  record !== undefined && !isOwed(record, today) && record.newest === thread.lastDelivered;
 
 const stillOwed = (record: RetryRecord | undefined, today: string): boolean => record !== undefined && isOwed(record, today);
 
@@ -197,7 +207,8 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
   if (rendered === undefined) return NOT_ASKED;
   if (!rendered.ok) {
     deps.logger.warn('group-thread.failed', { thread: thread.id, cause: rendered.error.kind });
-    const record = failedThread(state.retry[thread.id], rendered.error.message, dayOfRun(deps.clock.nowIso()));
+    const failure = failedThread(state.retry[thread.id], rendered.error.message, dayOfRun(deps.clock.nowIso()));
+    const record: RetryRecord = outOfTries(failure) ? { ...failure, newest: thread.lastDelivered } : failure;
     // The ledger's own list names a thread that has run out of tries, so reporting it here as well
     // would print it twice under headings promising opposite things.
     const notes = outOfTries(record) ? {} : { failed: [{ path: `thread ${thread.topic}`, reason: rendered.error.message }] };

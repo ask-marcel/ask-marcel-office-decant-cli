@@ -47,6 +47,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A Planner task that Microsoft 365 refuses for some time costs one question a day.** Before, each run asked for it
   again with all the waits, and after three runs it said nothing. Now a task that failed in three runs is asked for one
   time a day, with no wait, and named on each day that refuses it. Its note comes when Microsoft 365 answers.
+- **A thread of a group inbox that never arrived costs one question a day.** Before, a thread that failed in three runs
+  was asked for in every run when no newer thread was in the copy. Each of these runs ended with exit code 3, and its
+  problem file did not name the thread. Now the thread is asked for one time a day and named each time, and at once when it has a new post.
 - **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
   deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
   does not have it.
