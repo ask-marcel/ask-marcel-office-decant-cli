@@ -61,7 +61,7 @@ import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
 import type { Clock } from '../use-cases/ports/clock.ts';
 import type { DriveReader, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { MailReader } from '../use-cases/ports/mail-reader.ts';
-import type { Files } from '../use-cases/ports/files.ts';
+import type { AppendText, Files, RemoveFolder } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
@@ -127,6 +127,8 @@ export type BuiltDeps = {
 export type DepOverrides = {
   readonly logger?: Logger;
   readonly files?: Files;
+  // How the change file of a run grows and an old run folder goes. A test that has its own disk gives both.
+  readonly runFolders?: { readonly appendText: AppendText; readonly removeFolder: RemoveFolder };
   readonly reader?: DriveReader;
   readonly mail?: MailReader;
   readonly group?: GroupReader;
@@ -518,7 +520,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     seconds.show();
     return ran;
   };
-  const openChangeLog = createOpenChangeLog({ appendText: appendTextAt, files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
+  const runFolders = given(overrides.runFolders, () => ({ appendText: appendTextAt, removeFolder: removeFolderAt }));
+  const openChangeLog = createOpenChangeLog({ ...runFolders, files, logger, kbRoot: config.kbRoot });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
   const today = (): string => dayIn(clock.nowIso(), config.timezone);
   const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
