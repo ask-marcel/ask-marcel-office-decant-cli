@@ -41,10 +41,10 @@ describe('reading a chat as the Teams substrate lists it', () => {
     expect(parseChat({ ...substrateChat, id: '19:meeting_NjY2@thread.v2', title: 'Weekly sync' }, OWN)?.topic).toBe('Weekly sync');
   });
 
-  it('a member the substrate gave no name is left out, and a chat with no id, or nothing in it yet, is not one to read', () => {
+  it('a member the substrate gave no name is kept by id, apart from the names, and a chat with no id, or nothing in it yet, is not one to read', () => {
     const bare = { ...substrateChat, title: null, members: [member(OWN, 'Me Myself'), member('0000-ext'), 'not a member'], lastMessage: undefined };
 
-    expect(parseChat(bare, OWN)).toEqual({ id: '19:aaa111@thread.v2', kind: 'group', topic: '', members: [], lastMessageAt: '' });
+    expect(parseChat(bare, OWN)).toEqual({ id: '19:aaa111@thread.v2', kind: 'group', topic: '', members: [], nameless: ['0000-ext'], lastMessageAt: '' });
     expect(parseChat({ ...substrateChat, id: undefined }, OWN)).toBeUndefined();
     expect(parseChat({ ...substrateChat, members: undefined }, OWN)?.members).toStrictEqual([]);
   });

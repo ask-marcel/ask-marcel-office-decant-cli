@@ -1,5 +1,5 @@
 import type { LinkAddress } from '../domain/refused-link.ts';
-import { chatName } from '../domain/chat.ts';
+import { chatMembers, chatName } from '../domain/chat.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
 import type { Chat } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
@@ -169,7 +169,7 @@ const placeOf = (deps: SyncChatsDeps, input: SyncChatsInput, read: ChatRead): Da
   chatId: read.chat.id,
   name: chatName(read.chat),
   kind: read.chat.kind,
-  members: read.chat.members,
+  members: chatMembers(read.chat),
   root: `${chatsRoot(deps.kbRoot)}/${read.folder}`,
   maxBytes: input.maxBytes,
 });
