@@ -212,9 +212,12 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
 const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<Result<SourceRun, StepError>>): Promise<Result<SourceRun, StepError>> => {
   let saved: ProblemSource | undefined;
   const recordProblems: RecordProblems = async (problems) => {
-    const recorded = (await input.recordProblems?.(problems)) ?? ok(undefined);
-    if (recorded.ok) saved = problems;
-    return recorded;
+    const landed = (): void => {
+      saved = problems;
+    };
+    if (input.recordProblems !== undefined) return input.recordProblems(problems, landed);
+    landed();
+    return ok(undefined);
   };
   const summary = await source({ recordChanges: input.recordChanges, recordProblems });
   return summary.ok || saved === undefined ? summary : err({ ...summary.error, saved });

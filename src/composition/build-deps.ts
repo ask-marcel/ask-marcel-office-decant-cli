@@ -638,10 +638,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
   // The change file and the problem file grow the same way: no row of a source that was stopped, and none
   // without a look at the lock.
-  const appendText: AppendText = async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text));
+  const { onDisk } = waits;
   const openChangeLog = createOpenChangeLog({
     ...runFolders,
-    appendText,
+    appendText: async (path, text) => onDisk(async () => runFolders.appendText(path, text)),
     files,
     logger,
     kbRoot: config.kbRoot,
@@ -659,7 +659,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     view: pickerView,
     kbRoot: config.kbRoot,
     openChangeLog,
-    openProblemLog: createOpenProblemLog({ appendText, kbRoot: config.kbRoot }),
+    openProblemLog: createOpenProblemLog({ appendText: runFolders.appendText, onDisk, kbRoot: config.kbRoot }),
     writeProblems,
     prune,
     pruneView: PRUNE_VIEW,
