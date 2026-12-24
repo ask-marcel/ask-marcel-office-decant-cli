@@ -28,7 +28,7 @@ export type Brought = ReadonlyMap<string, ReadonlyArray<string>>;
 
 const withBrought = (paths: ReadonlyArray<string>, brought: Brought): ReadonlyArray<string> => {
   const added = paths.flatMap((path) => brought.get(path) ?? []);
-  return added.length === 0 ? paths : [...new Set([...paths, ...added])];
+  return [...new Set([...paths, ...added])];
 };
 
 const mapped = <T>(records: Readonly<Record<string, T>>, change: (record: T) => T): Readonly<Record<string, T>> =>
