@@ -140,6 +140,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A mail that is a file keeps the earlier mails that it quotes.** This is for a mail attached to a mail, a post or a
   meeting, for an Outlook file (`.msg`), and for a mail inside a zip or a saved mail. Before, the note had one line in
   place of them, and the report said nothing.
+- **A sheet that is too large for a note is named in the report.** This is for a sheet of more than 50,000 cells. Before,
+  only its note said that it is missing. The original of a CSV of that size is now kept beside its note, as a workbook always
+  was: before, its table was nowhere in the copy. An attachment of a meeting is not kept, so the line is all it has.
 - **What a note leaves out of a file is said in plain words.** This is for a sheet of more than 50,000 cells, and for a
   picture, an old PowerPoint file or a scanned PDF inside a zip or a saved mail. Before, the note named options and commands
   that this tool does not have. A note that is already written gets this when it is written again.

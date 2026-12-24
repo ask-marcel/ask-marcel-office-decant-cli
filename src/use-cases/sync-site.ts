@@ -51,7 +51,7 @@ import { latestById, narrows, widens } from '../domain/sync-window.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
-import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason, unreadReason } from '../domain/report.ts';
+import { appendReportRun, hasSomethingToReport, partEntries, skipReason, unreadReason } from '../domain/report.ts';
 import type { Manifest, ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
@@ -794,16 +794,15 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
 };
 
 // What the report says of a document that landed and was not read whole: the files an archive kept back, a
-// damaged PDF, or one that a password closes now, whose earlier version could be read.
-const leftOut = (deps: SyncSiteDeps, item: DriveItem, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, moved: SetAside): ReportEntry | undefined => {
-  if (outcome.leftOut !== undefined) return cutArchiveEntry(item.path, outcome.leftOut);
-  if (outcome.unread === undefined || (outcome.unread === 'protected' && moved.moved.length === 0)) return undefined;
-  return { path: item.path, reason: withEarlier(deps.kbRoot, unreadReason(outcome.unread), moved) };
+// sheet too large for a note, a damaged PDF, or one that a password closes now, whose earlier version could be read.
+const leftOut = (deps: SyncSiteDeps, item: DriveItem, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, moved: SetAside): ReadonlyArray<ReportEntry> => {
+  if (outcome.unread === undefined || (outcome.unread === 'protected' && moved.moved.length === 0)) return partEntries(item.path, outcome);
+  return [{ path: item.path, reason: withEarlier(deps.kbRoot, unreadReason(outcome.unread), moved) }];
 };
 
 // Counted as left out as well when the report names it, and not tried again, since no run would read more.
-const landed = (update: (manifest: DriveState) => DriveState, left: ReportEntry | undefined): WorkOutcome =>
-  left === undefined ? { update, counted: { converted: 1 } } : { update, counted: { converted: 1, skipped: 1 }, notes: { skipped: [left] } };
+const landed = (update: (manifest: DriveState) => DriveState, left: ReadonlyArray<ReportEntry>): WorkOutcome =>
+  left.length === 0 ? { update, counted: { converted: 1 } } : { update, counted: { converted: 1, skipped: 1 }, notes: { skipped: left } };
 
 // A document that landed without a part of it, its pictures or its slides: recorded at what it wrote,
 // counted as failed as well, and tried again on the next run for the rest, three times in all, as one
