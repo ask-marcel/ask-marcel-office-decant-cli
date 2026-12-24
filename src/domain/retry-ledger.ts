@@ -9,7 +9,8 @@ import { MAX_CONVERSION_ATTEMPTS, NOT_BY_DAY, askedOn, dueAgain } from './retry-
 // `runs` counts the runs in a row that failed, whatever the version, when they are more than `attempts`.
 // `asked` is the day of the last try of an item out of tries. `place` is the id of the channel of a post,
 // since the name of a channel can change; an entry of version 0.3.0 has none, and `searched` are
-// the ids of the channels that were read from their start for it and do not hold it. `refused` counts the runs in a row that the source refused, from the second one on.
+// the ids of the channels that were read from their start for it and do not hold it, and `searchRefused` is the
+// day of the last such read that was refused, for each channel. `refused` counts the runs in a row that the source refused, from the second one on.
 export type Attempt = {
   readonly attempts: number;
   readonly version: string;
@@ -22,6 +23,7 @@ export type Attempt = {
   readonly searched?: ReadonlyArray<string>;
   // The days on which each refusal was one that does not pass by itself.
   readonly refusedOn?: ReadonlyArray<string>;
+  readonly searchRefused?: Readonly<Record<string, string>>;
 };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
@@ -114,13 +116,16 @@ export const gaveUpNotes = (before: Attempts | undefined, after: Attempts | unde
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // What an entry has only in some cases, each kept when it is what it should be.
-const partsOf = ({ refused, asked, runs, place, searched, refusedOn }: Readonly<Record<string, unknown>>): Partial<Attempt> => ({
+const partsOf = ({ refused, asked, runs, place, searched, refusedOn, searchRefused }: Readonly<Record<string, unknown>>): Partial<Attempt> => ({
   ...(typeof refused === 'number' ? { refused } : {}),
   ...(typeof asked === 'string' ? { asked } : {}),
   ...(typeof runs === 'number' ? { runs } : {}),
   ...(typeof place === 'string' ? { place } : {}),
   ...(Array.isArray(searched) ? { searched: searched.filter((id) => typeof id === 'string') } : {}),
   ...(Array.isArray(refusedOn) ? { refusedOn: refusedOn.filter((day) => typeof day === 'string') } : {}),
+  ...(isRecord(searchRefused)
+    ? { searchRefused: Object.fromEntries(Object.entries(searchRefused).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) }
+    : {}),
 });
 
 const attemptOf = (raw: unknown): Attempt | undefined => {

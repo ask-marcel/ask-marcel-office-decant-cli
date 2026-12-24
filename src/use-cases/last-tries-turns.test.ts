@@ -17,16 +17,16 @@ import { createSyncTeam } from './sync-team.ts';
 
 // Three items that Microsoft never gives, and one that it would give, all given up. One run a day: the good
 // one has to land, whatever part of the source it is in and in whatever order the parts come.
-const DAYS = ['11', '12', '13'];
+const ONE_A_DAY = ['11', '12', '13'].map((day) => `2026-09-${day}T10:00:00Z`);
 const CHANGED = '2026-09-08T09:00:00Z';
 const LONG_AGO = '2026-09-10';
 const BUSY = { kind: 'transient', message: 'timeout' } as const;
 const TIMED_OUT = ['bad1', 'bad2', 'bad3'];
 
-const oneRunADay = async (files: FilesFake, run: (now: string, lastTries: LastTries) => Promise<{ readonly ok: boolean }>): Promise<void> => {
-  for (const day of DAYS) {
+const eachRun = async (files: FilesFake, times: ReadonlyArray<string>, run: (now: string, lastTries: LastTries) => Promise<{ readonly ok: boolean }>): Promise<void> => {
+  for (const time of times) {
     const lastTries = createLastTries(async (work) => work());
-    const done = await lastTries.fromZero(async (now: string) => run(now, lastTries))(`2026-09-${day}T10:00:00Z`);
+    const done = await lastTries.fromZero(async (now: string) => run(now, lastTries))(time);
     expect(done.ok).toBe(true);
   }
 };
@@ -57,7 +57,7 @@ describe('three items that never answer, beside a good one that waits as long', 
     });
     const reader = createDriveReaderFake({ failItems: Object.fromEntries(TIMED_OUT.map((id) => [id, BUSY])) });
 
-    await oneRunADay(files, async (now, lastTries) => {
+    await eachRun(files, ONE_A_DAY, async (now, lastTries) => {
       const deps = depsOf({ files, now, refused: false, first: false, lastTries });
       const drives = [
         { id: 'd1', name: 'Documents' },
@@ -89,15 +89,16 @@ describe('three items that never answer, beside a good one that waits as long', 
     const fake = createCalendarReaderFake({ deltaLink: 'cursor', events });
     const reader: typeof fake = { ...fake, event: async (id) => (TIMED_OUT.includes(id) ? err(BUSY) : fake.event(id)) };
 
-    await oneRunADay(files, async (now, lastTries) =>
+    await eachRun(files, ONE_A_DAY, async (now, lastTries) =>
       createSyncCalendar({ ...depsOf({ files, now, refused: false, first: false, lastTries }), reader })({ dryRun: false, concurrency: 4 })
     );
 
     expect(holds(files, 'Event good.md')).toBe(true);
   });
 
-  it('does not keep a channel from being searched for a post that version 0.3.0 gave up', async () => {
-    const ids = [...TIMED_OUT, 'good'];
+  // `reads` are the reads from the start, in the order of the runs, with a mark between two runs.
+  const searching = async (ids: ReadonlyArray<string>, times: ReadonlyArray<string>): Promise<{ readonly files: FilesFake; readonly reads: ReadonlyArray<string> }> => {
+    const reads: string[] = [];
     const files = stateFile('kb/Teams/Leads/.sync-state.json', {
       version: 1,
       source: { kind: 'team', id: 'team', name: 'Leads' },
@@ -109,18 +110,36 @@ describe('three items that never answer, beside a good one that waits as long', 
     const fake = createTeamReaderFake({ posts: { good: [launch] }, postsFrom: Object.fromEntries(ids.map((id) => [id, []])) });
     const reader: typeof fake = {
       ...fake,
-      postsDelta: async (team, channel, cursor, since) => (cursor === undefined && TIMED_OUT.includes(channel) ? err(BUSY) : fake.postsDelta(team, channel, cursor, since)),
+      postsDelta: async (team, channel, cursor, since) => {
+        if (cursor === undefined) reads.push(channel);
+        return cursor === undefined && channel !== 'good' ? err(BUSY) : fake.postsDelta(team, channel, cursor, since);
+      },
     };
 
-    await oneRunADay(files, async (now, lastTries) =>
-      createSyncTeam({ ...depsOf({ files, now, refused: false, first: false, lastTries }), reader })({
+    await eachRun(files, times, async (now, lastTries) => {
+      reads.push('|');
+      return createSyncTeam({ ...depsOf({ files, now, refused: false, first: false, lastTries }), reader })({
         team: { id: 'team', name: 'Leads' },
         channels: ids.map((id) => ({ id, name: id })),
         dryRun: false,
         concurrency: 1,
-      })
-    );
+      });
+    });
+    return { files, reads };
+  };
+
+  it('does not keep a channel from being searched for a post that version 0.3.0 gave up', async () => {
+    const { files } = await searching([...TIMED_OUT, 'good'], ONE_A_DAY);
 
     expect(holds(files, 'Launch.md')).toBe(true);
+  });
+
+  it('is asked to search a channel that refuses one time a day, three channels in a run, the longest waiting first', async () => {
+    const { reads } = await searching(
+      ['c1', 'c2', 'c3', 'c4', 'c5'],
+      ['2026-09-11T10:00:00Z', '2026-09-11T11:00:00Z', '2026-09-11T12:00:00Z', '2026-09-12T10:00:00Z', '2026-09-13T10:00:00Z']
+    );
+
+    expect(reads.join(' ')).toBe('| c1 c2 c3 | c4 c5 | | c1 c2 c3 | c4 c5 c1');
   });
 });

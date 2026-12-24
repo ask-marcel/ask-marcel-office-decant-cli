@@ -333,18 +333,19 @@ const cursorAfter = (before: Progressing, after: Progressing, deltaLink: string 
 
 // `own` are the posts of this channel that the cursor went past, and that are still to be asked for. `lost`
 // are those of version 0.3.0, which kept no id of their channel but the name it had, and a name can go to
-// another channel: each channel is searched one time for them. Only a read of the channel from its start
+// another channel: each channel is searched one time for them, and one that refuses it, one time a day. Only a read of the channel from its start
 // names them again: once a day for a post given up, while there is one.
 type DuePosts = { readonly own: ReadonlyArray<string>; readonly lost: ReadonlyArray<string> };
 
 const duePosts = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary): DuePosts => {
-  const due = dueAttempts(state.retry, dayOfRun(deps.clock.nowIso())).flatMap((id) => {
+  const today = dayOfRun(deps.clock.nowIso());
+  const due = dueAttempts(state.retry, today).flatMap((id) => {
     const attempt = state.retry?.[id];
     return attempt === undefined ? [] : [{ id, attempt }];
   });
   return {
     own: due.filter(({ attempt }) => attempt.place === channel.id).map(({ id }) => id),
-    lost: due.filter(({ attempt }) => isLost(attempt) && attempt.searched?.includes(channel.id) !== true).map(({ id }) => id),
+    lost: due.filter(({ attempt }) => isLost(attempt) && attempt.searched?.includes(channel.id) !== true && attempt.searchRefused?.[channel.id] !== today).map(({ id }) => id),
   };
 };
 
@@ -365,20 +366,20 @@ const searchedFor = (state: TeamState, channel: ChannelSummary, lost: ReadonlyAr
 // The channels in the order of the run: those with posts to ask for again at the end, the one that waits
 // longest first, so three channels that never answer do not keep the others from their turn.
 const inTurn = (deps: SyncTeamDeps, state: TeamState, channels: ReadonlyArray<ChannelSummary>): ReadonlyArray<ChannelSummary> =>
-  lastTriesLast(
-    channels,
-    (channel) =>
-      duePosts(deps, state, channel)
-        .own.map((id) => state.retry?.[id]?.asked ?? '')
-        .toSorted(compareText)[0]
-  );
+  lastTriesLast(channels, (channel) => {
+    const { own, lost } = duePosts(deps, state, channel);
+    const days = [...own.map((id) => state.retry?.[id]?.asked ?? ''), ...lost.map((id) => state.retry?.[id]?.searchRefused?.[channel.id] ?? '')];
+    return days.toSorted(compareText)[0];
+  });
 
-// The posts of a channel that did not answer were asked for on this day, in vain.
-const askedInVain = (deps: SyncTeamDeps, state: TeamState, own: ReadonlyArray<string>): TeamState => {
+// The posts of a channel that did not answer were asked for on this day, in vain. One of no known channel
+// is still to be looked for in the others.
+const askedInVain = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary, { own, lost }: DuePosts): TeamState => {
   const asked = dayOfRun(deps.clock.nowIso());
-  const retry = own.reduce<TeamState['retry']>((ledger, id) => {
+  const retry = [...own, ...lost].reduce<TeamState['retry']>((ledger, id) => {
     const attempt = ledger?.[id];
-    return attempt === undefined ? ledger : recordAttempt(ledger, id, { ...attempt, asked });
+    if (attempt === undefined) return ledger;
+    return recordAttempt(ledger, id, isLost(attempt) ? { ...attempt, searchRefused: { ...attempt.searchRefused, [channel.id]: asked } } : { ...attempt, asked });
   }, state.retry);
   return { ...state, retry };
 };
@@ -464,11 +465,9 @@ const unread = (deps: SyncTeamDeps, carried: Progressing, channel: ChannelSummar
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
   const { own, lost } = duePosts(deps, carried.state, channel);
-  // Nothing tells which channel waits longest for this search, so each one counts for itself.
-  if (lost.length > 0) deps.lastTries?.startAgain?.();
   const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
   if (!read.ok) return read.error.kind === 'auth' ? failed('postsDelta', read.error.kind, read.error.message) : unread(deps, carried, channel, read.error);
-  const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, own) } : carried;
+  const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, channel, { own, lost }) } : carried;
   return filePosts(context, known, read.value, { own, lost });
 };
 
