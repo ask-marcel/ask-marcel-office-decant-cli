@@ -1483,6 +1483,10 @@ it, and it is written again, refiled under its new day if the start moved, the o
 `_archive/`. A deleted event goes to `_archive/` too and is named in the report; a cancelled one
 stays, marked `cancelled: true`, since a cancelled meeting is still a fact.
 
+When the calendar is read whole and an event of the copy is not in it, ask-marcel-office-sync asks for that event by its id.
+If Microsoft 365 does not have it, the event goes to `_archive/`. With any other answer the note stays. An
+event before the kept day is not compared.
+
 What an invitation carries lands beside the event as markdown. A Word document, a workbook and a CSV file
 that is too large for its note also stay as they came, beside their note, which names them under
 `original:`. This is for new events and for events that change. Every other kind is markdown alone, so there
@@ -1842,6 +1846,9 @@ ask-marcel-office-sync files a post under the day of the first post, which the i
 moves the `lastModifiedDateTime` of the root post, so ask-marcel-office-sync writes the whole thread again at the
 same path. Before the write, ask-marcel-office-sync moves the earlier version to `_archive/<day of the run>/`. A post
 that you delete in Teams goes to `_archive/` too, and the `_sync-report.md` of the team names it.
+When a channel is read whole and a post of the copy is not in it, ask-marcel-office-sync asks Teams for that post, and moves it
+only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
+an older post is not compared.
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
@@ -2267,8 +2274,8 @@ list.
 
 Microsoft Graph can refuse an old cursor (HTTP 410). Then ask-marcel-office-sync reads the source again from the
 start: a mail folder, a library or the calendar. For a library, ask-marcel-office-sync then moves to `_archive/` each
-recorded document that is not in the new list. For the calendar, ask-marcel-office-sync does not compare, because it
-reads only from the kept day.
+recorded document that is not in the new list. For the calendar, it asks first for each event that is not in
+the new list (see above).
 
 Graph can refuse to list the documents of a library, for example with an access error. Then the
 `_sync-report.md` of the site names that library as failed, and ask-marcel-office-sync keeps its record and cursor.
