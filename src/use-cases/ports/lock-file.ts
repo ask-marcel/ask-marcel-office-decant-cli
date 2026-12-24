@@ -11,3 +11,7 @@ export type LockFile = {
 
 // Whether a process with this id runs now. When the system cannot tell, the answer is yes.
 export type ProcessAlive = (pid: number) => boolean;
+
+// When a process started, as `isOtherProcess` compares it: this one, with no call to another program,
+// and the one with an id. Undefined when the system cannot tell.
+export type ProcessStart = { readonly own: () => Promise<string | undefined>; readonly of: (pid: number) => Promise<string | undefined> };
