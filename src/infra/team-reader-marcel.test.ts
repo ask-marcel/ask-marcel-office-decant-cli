@@ -187,6 +187,20 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     expect(recorded[0]).toEqual({ name: 'convert-team-channel-message-to-markdown', params: { teamId: 'team-1', channelId: 'c', messageId: '1757491200000' } });
   });
 
+  // The library names one of its own options in place of a picture, which ask-marcel-office-sync does not have.
+  it('each picture of a post and of its replies, cut short or not, is said to be in Teams, with no option of the library', async () => {
+    const hint = '[image: hosted in Teams, pass --inline-images true to embed]';
+    const said = '[image: a picture is in this post, open it in Teams]';
+    const text = `Two plans ${hint} ${hint}\n\n> the reply ${hint}`;
+    const { reader } = readerFor({
+      'convert-team-channel-message-to-markdown': [ok({ text }), ok({ text, note: 'replies truncated after 10 pages (500 replies rendered)' })],
+    });
+    const whole = `Two plans ${said} ${said}\n\n> the reply ${said}`;
+
+    expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: true, value: whole });
+    expect(await reader.postMarkdown('team-1', 'c', 'p')).toEqual({ ok: true, value: { text: whole, newestReplies: 500 } });
+  });
+
   // The library answers a post whose replies were refused as a success, and says so in a note only.
   describe('a post whose replies did not come', () => {
     const RENDER = 'convert-team-channel-message-to-markdown';
