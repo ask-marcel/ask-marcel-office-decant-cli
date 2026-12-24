@@ -122,6 +122,17 @@ describe('an event deleted before the calendar has its first cursor', () => {
     expect(noteAt(files, 'Offsite.md')).not.toContain('_archive');
   });
 
+  it('goes to the archive when it is a series that began before the kept day, since a series is kept whatever its day', async () => {
+    const files = createFilesFake();
+    const series = { a: { ...EVENT, id: 'a', kind: 'seriesMaster' as const }, b: { ...EVENT, id: 'b', subject: 'Standup' } };
+    await calendarRun(files, { now: '2026-09-10T10:00:00Z', seed: { changes: BOTH, events: series } });
+
+    const ran = await calendarRun(files, { now: '2026-09-11T10:00:00Z', since: '2027-01-01', seed: { changes: ONLY_B, deltaLink: 'one' }, refused: NOT_FOUND });
+
+    expect(ran.rows).toEqual(['removed']);
+    expect(noteAt(files, 'Offsite.md')).toContain('_archive/');
+  });
+
   it('stays as it is when Microsoft still has it, although the read did not name it', async () => {
     const files = await eventsWithoutCursor();
 
