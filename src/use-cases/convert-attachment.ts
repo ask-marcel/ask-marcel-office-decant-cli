@@ -33,6 +33,7 @@ import type { Files, FilesError } from './ports/files.ts';
 import type { MailAttachment, MailReaderError, ThreadReader } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import { placeImages } from './place-images.ts';
+import { carriedText } from './carried-text.ts';
 import { savedMailText } from './saved-mail-text.ts';
 import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
@@ -301,7 +302,7 @@ const writeParts = async (context: Context, folder: string, parts: ReadonlyArray
     if (!wrote.ok) return wrote;
     paths.push(path);
     const picture = part.contentType.startsWith('image/');
-    const text = await context.deps.convertLocal(path);
+    const text = await carriedText({ localMarkdown: context.deps.convertLocal, localArchive: context.deps.unpackArchive }, path);
     if (text.ok) {
       const wroteText = await context.deps.files.writeText(`${path}.md`, kbDocument({ ...context.input.stamp, original: `./${name}` }, besideTheNote(text.value)));
       context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
