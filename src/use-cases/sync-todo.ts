@@ -18,6 +18,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
+import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -300,7 +301,7 @@ export const createSyncTodo =
     const loaded = await loadState(run, `${roots.root}/${TODO_STATE_FILE}`, input.list);
     const deps: SyncTodoDeps = { ...run, lastRun: loaded.lastRun };
     const listed = await tasksOf(deps, input);
-    if (!listed.ok) return failed('listTasks', listed.error.kind, listed.error.message);
+    if (!listed.ok) return refusedStep('listTasks', listed.error);
     const tasks = listed.value.filter((task) => !pruned(loaded, task));
     if (input.dryRun) {
       const work = todoWorklist(roots.root, loaded, tasks, deps.pathBudget, dayOfRun(deps.clock.nowIso()));
