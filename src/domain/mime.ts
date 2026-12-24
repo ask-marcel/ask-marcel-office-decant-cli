@@ -2,7 +2,9 @@
 // kind for us but has no parser for this one, and its passthrough hands back the file whole: a
 // header block, the text in whatever encoding survived a 7-bit transport, and every attachment as
 // base64 in the middle of it. What a reader wants is the message and the files as files.
-import { HEADER_BREAK, decodeBytes, decodeHeader, decodeText, unfold } from './mime-text.ts';
+import { holdsIgnoringCase, safeSegment } from './kb-path.ts';
+import { HEADER_BREAK, UNSAID, decodeBytes, decodeHeader, decodeText, unfold } from './mime-text.ts';
+import { uniqueName } from './thread-card.ts';
 
 type Headers = ReadonlyArray<string>;
 
@@ -78,52 +80,134 @@ const encodingOf = (headers: Headers): string => (headerOf(headers, 'content-tra
 // A map, not an object: an object also answers for `constructor` and `__proto__`, which every object
 // has, and a part of either type took that answer as its extension.
 const EXTENSION_BY_KIND: ReadonlyMap<string, string> = new Map(
-  Object.entries({ 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'text/plain': 'txt', 'text/html': 'html', 'text/csv': 'csv' })
+  Object.entries({
+    'application/pdf': 'pdf',
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/gif': 'gif',
+    'message/rfc822': 'eml',
+    'text/calendar': 'ics',
+    'text/plain': 'txt',
+    'text/html': 'html',
+    'text/csv': 'csv',
+  })
 );
+
+// The form of a name with stars: percent by percent in its charset, which only the first piece names, and cut in
+// numbered pieces when it is long. A piece with no star at its end is taken as it is written.
+const PIECE = /name\*(?:(\d+)(\*)?)?\s*=\s*("[^"]*"|[^;\s]+)/gi;
+const CHARSET_AHEAD = /^([^']*)'[^']*'/;
+
+const piecedOf = (header: string): string | undefined => {
+  const pieces = [...header.matchAll(PIECE)].map(([, at, star, value]) => ({
+    at: Number(at ?? 0),
+    isEncoded: at === undefined || star !== undefined,
+    value: (value ?? '').replace(/^"|"$/g, ''),
+  }));
+  if (pieces.length === 0) return undefined;
+  const inOrder = [...pieces].sort((one, other) => one.at - other.at);
+  const charset = inOrder[0]?.isEncoded === true ? CHARSET_AHEAD.exec(inOrder[0].value)?.[1] : undefined;
+  const escaped = inOrder.map(({ isEncoded, value }, at) => {
+    const plain = (isEncoded && at === 0 ? value.replace(CHARSET_AHEAD, '') : value).replaceAll('=', '=3D');
+    return isEncoded ? plain.replaceAll('%', '=') : plain;
+  });
+  return decodeText(escaped.join(''), 'quoted-printable', charset);
+};
+
+const fileNameOf = (headers: Headers): string | undefined => {
+  const [disposition, type] = [rawHeaderOf(headers, 'content-disposition') ?? '', contentTypeOf(headers)];
+  return piecedOf(disposition) ?? parameterOf(disposition, FILENAME) ?? piecedOf(type) ?? parameterOf(type, NAME);
+};
 
 // A part the message never named still has to land under something, and the kind is the only thing
 // left to name it by.
 const nameOf = (headers: Headers, at: number): string => {
-  const named = parameterOf(rawHeaderOf(headers, 'content-disposition') ?? '', FILENAME) ?? parameterOf(contentTypeOf(headers), NAME);
-  return named ?? `part-${at}.${EXTENSION_BY_KIND.get(kindOf(headers)) ?? 'bin'}`;
+  return fileNameOf(headers) ?? `part-${at}.${EXTENSION_BY_KIND.get(kindOf(headers)) ?? 'bin'}`;
 };
 
-// A text file that the message carried, which is no words of the message itself. A client that shows it in the message
-// names it on its disposition too.
-const isFile = (headers: Headers): boolean => {
+// The kinds of text that are never the words of a message, only something sent with them.
+const DATA: ReadonlySet<string> = new Set(['text/csv', 'text/calendar', 'text/vcard', 'text/x-vcard']);
+
+// What a part is to its message: its words, a file of it, or a text shown in it that has the name of a file too.
+type Role = 'words' | 'named' | 'file';
+
+const roleOf = (headers: Headers): Role => {
   const disposition = rawHeaderOf(headers, 'content-disposition') ?? '';
-  return /^attachment\b/i.test(disposition) || parameterOf(disposition, FILENAME) !== undefined;
+  const kind = kindOf(headers);
+  if (!kind.startsWith('text/') || DATA.has(kind) || /^attachment\b/i.test(disposition)) return 'file';
+  return fileNameOf(headers) === undefined ? 'words' : 'named';
 };
 
-type Body = { readonly text: string; readonly html: boolean };
+// `parts` of a body is the same text as a file.
+type Body = { readonly text: string; readonly html: boolean; readonly parts: ReadonlyArray<MimePart> };
 
-type Gathered = { readonly text: ReadonlyArray<Body>; readonly parts: ReadonlyArray<MimePart> };
+// `named` is the first text that has the name of a file. It is one of the files, and the words of a message that has no other.
+type Gathered = { readonly body?: Body; readonly named?: Body; readonly parts: ReadonlyArray<MimePart> };
 
-const textOf = ({ headers, body }: Section): Body => ({
-  text: decodeText(body, encodingOf(headers), CHARSET.exec(contentTypeOf(headers))?.[1]),
-  html: kindOf(headers) === 'text/html',
-});
+const textOf = ({ headers, body }: Section): string => decodeText(body, encodingOf(headers), CHARSET.exec(contentTypeOf(headers))?.[1]);
 
-const fileOf = ({ headers, body }: Section, at: number): ReadonlyArray<MimePart> => {
-  const bytes = decodeBytes(body, encodingOf(headers));
+// A text that names another charset is kept in UTF-8, which is what every reader of the copy takes it for.
+const bytesOf = (section: Section): Uint8Array | undefined => {
+  const charset = CHARSET.exec(contentTypeOf(section.headers))?.[1]?.toLowerCase();
+  const isOther = kindOf(section.headers).startsWith('text/') && charset !== undefined && !UNSAID.has(charset);
+  return isOther ? new TextEncoder().encode(textOf(section)) : decodeBytes(section.body, encodingOf(section.headers));
+};
+
+const fileOf = (section: Section, at: number): ReadonlyArray<MimePart> => {
+  const bytes = bytesOf(section);
   if (bytes === undefined || bytes.length === 0) return [];
-  const contentId = headerOf(headers, 'content-id')?.replace(/^<|>$/g, '');
-  return [{ name: nameOf(headers, at), contentType: kindOf(headers), bytes, ...(contentId === undefined ? {} : { contentId }) }];
+  const contentId = headerOf(section.headers, 'content-id')?.replace(/^<|>$/g, '');
+  return [{ name: nameOf(section.headers, at), contentType: kindOf(section.headers), bytes, ...(contentId === undefined ? {} : { contentId }) }];
 };
 
 // `at` is the place of a part in its message, and absent for the message itself, whose text is never a file.
 const gather = (section: Section, at?: number): Gathered => {
   const boundary = parameterOf(contentTypeOf(section.headers), BOUNDARY);
-  if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary));
-  const isText = kindOf(section.headers).startsWith('text/') && (at === undefined || !isFile(section.headers));
-  return isText ? { text: [textOf(section)], parts: [] } : { text: [], parts: fileOf(section, at ?? 1) };
+  if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary), kindOf(section.headers) === 'multipart/alternative');
+  const parts = fileOf(section, at ?? 1);
+  const isText = kindOf(section.headers).startsWith('text/');
+  const role = at === undefined && isText ? 'words' : roleOf(section.headers);
+  if (role === 'file') return { parts };
+  const body = { text: textOf(section), html: kindOf(section.headers) === 'text/html', parts };
+  return role === 'words' ? { body, parts: [] } : { named: body, parts };
 };
 
-// A `multipart/alternative` offers the same message twice; the plain one is the one worth reading,
-// and taking the first text at every level keeps that true however deep the nesting goes.
-const gatherParts = (raws: ReadonlyArray<string>): Gathered => {
+const ESCAPES: ReadonlyArray<readonly [string, string]> = [
+  ['&', '&amp;'],
+  ['<', '&lt;'],
+  ['>', '&gt;'],
+];
+
+const asHtml = ({ text, html }: Body): string =>
+  html ? text : `<p>${ESCAPES.reduce((made, [from, to]) => made.replaceAll(from, to), asLines(text)).replaceAll('\n', '<br>')}</p>`;
+
+// The texts of a message in their order, for one that shows a picture or a file between them.
+const joined = (all: ReadonlyArray<Body>): Body | undefined => {
+  if (all.length < 2) return all[0];
+  const html = all.some((one) => one.html);
+  return { text: all.map((one) => (html ? asHtml(one) : asLines(one.text))).join('\n\n'), html, parts: all.flatMap((one) => one.parts) };
+};
+
+// A `multipart/alternative` offers the same message twice; the plain one comes first and is the one worth reading.
+// Anywhere else, each text is a part of the message. After a first text that is empty, the others are kept as files.
+const gatherParts = (raws: ReadonlyArray<string>, isAlternative: boolean): Gathered => {
   const gathered = raws.map((raw, at) => gather(bodyOfPart(sectionOf(raw)), at + 1));
-  return { text: gathered.flatMap((one) => one.text).slice(0, 1), parts: gathered.flatMap((one) => one.parts) };
+  const [first, ...others] = gathered.flatMap(({ body }) => (body === undefined ? [] : [body]));
+  const parts = gathered.flatMap((one) => one.parts);
+  const named = gathered.find((one) => one.named !== undefined)?.named;
+  if (first === undefined || isAlternative) return { body: first, named, parts };
+  if (first.text.trim().length === 0) return { body: first, named, parts: [...parts, ...others.flatMap((one) => one.parts)] };
+  return { body: joined([first, ...others]), named, parts };
+};
+
+// Two files of one name are both kept: the second is numbered.
+const underOwnNames = (parts: ReadonlyArray<MimePart>): ReadonlyArray<MimePart> => {
+  const taken: string[] = [];
+  return parts.map((part) => {
+    const name = holdsIgnoringCase(taken, safeSegment(part.name)) ? uniqueName(part.name, taken) : part.name;
+    taken.push(safeSegment(name));
+    return { ...part, name };
+  });
 };
 
 const HEADER_ROWS: ReadonlyArray<readonly [string, string]> = [
@@ -147,8 +231,9 @@ const asLines = (text: string): string => text.replace(/\r\n/g, '\n').trim();
 export const readMime = (raw: string): MimeMessage => {
   const section = sectionOf(raw);
   const gathered = gather(section);
-  const [body] = gathered.text;
+  const body = gathered.body ?? gathered.named;
+  const files = gathered.body === undefined ? gathered.parts.filter((part) => gathered.named?.parts.includes(part) !== true) : gathered.parts;
   const head = headerBlock(section.headers).join('\n');
   const text = asLines([head, '', asLines(body?.text ?? '')].join('\n'));
-  return { text, parts: gathered.parts, ...(body?.html === true ? { rich: { head, html: asLines(body.text) } } : {}) };
+  return { text, parts: underOwnNames(files), ...(body?.html === true ? { rich: { head, html: asLines(body.text) } } : {}) };
 };

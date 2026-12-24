@@ -41,7 +41,7 @@ const decodedAs = (bytes: Uint8Array, charset: string, fatal: boolean): string |
 
 // The charsets that say nothing a fallback does not: ASCII, which 8-bit bytes break, and UTF-8, which
 // a sender can claim for Latin-1.
-const UNSAID: ReadonlySet<string> = new Set(['ascii', 'us-ascii', 'utf-8', 'utf8']);
+export const UNSAID: ReadonlySet<string> = new Set(['ascii', 'us-ascii', 'utf-8', 'utf8']);
 
 // The text bytes hold in the charset a message names. One this runtime cannot decode, or one that
 // says nothing more, reads as UTF-8 when the bytes are UTF-8 and as Windows-1252 when not: the two a

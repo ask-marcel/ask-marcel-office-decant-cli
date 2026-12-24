@@ -288,12 +288,15 @@ describe('the parts of a saved email, however a client writes them', () => {
 });
 
 describe('a text file that a saved email carried', () => {
+  const INVITE = ['Content-Type: text/calendar', '', 'BEGIN:VCALENDAR'];
   const partOf = (...headers: ReadonlyArray<string>): ReturnType<typeof readMime> => readMime(multipart(TEXT, [...headers, '', 'a;b']));
 
   it.each([
     ['text/csv; name="Seats.csv"', 'attachment; filename="Seats.csv"', 'Seats.csv', 'text/csv'],
     ['text/plain', 'ATTACHMENT', 'part-2.txt', 'text/plain'],
     ['text/html', 'inline; filename="Agenda.html"', 'Agenda.html', 'text/html'],
+    ['text/plain; name="notes.txt"', 'inline', 'notes.txt', 'text/plain'],
+    ['text/calendar; method=REQUEST', 'inline', 'part-2.ics', 'text/calendar'],
   ])('is one of its files, sent as %s and %s', (type, disposition, name, contentType) => {
     const read = partOf(`Content-Type: ${type}`, `Content-Disposition: ${disposition}`);
 
@@ -307,7 +310,71 @@ describe('a text file that a saved email carried', () => {
   });
 
   it('is not what a text of the message is, inline and with no name, or when the message is that text alone', () => {
-    expect(readMime(multipart(['Content-Type: text/plain; name="body"', 'Content-Disposition: inline', '', 'the body'])).parts).toStrictEqual([]);
+    expect(readMime(multipart(['Content-Type: text/plain', 'Content-Disposition: inline', '', 'the body'])).parts).toStrictEqual([]);
     expect(readMime(lines('Subject: a', 'Content-Disposition: attachment; filename="a.txt"', '', 'words')).text).toBe('**Subject:** a\n\nwords');
+  });
+
+  it('is the text when it is shown in a message with no other, and is not a file then', () => {
+    const shown = ['Content-Type: text/plain; name="body.txt"', 'Content-Disposition: inline; filename="body.txt"', '', 'the body'];
+
+    expect(readMime(multipart(shown, FILE))).toEqual({ text: '**Subject:** Carried\n\nthe body', parts: [CARRIED] });
+    expect(readMime(multipart(shown, TEXT)).parts.map((part) => part.name)).toStrictEqual(['body.txt']);
+  });
+
+  it('gets the name that is written in a charset, on the disposition or on the type', () => {
+    const names = ["text/csv\r\nContent-Disposition: inline; filename*=UTF-8''Caf%C3%A9%20a%3Db.csv; size=3", "text/plain; name*=iso-8859-1'fr'Caf%E9.txt"];
+
+    names.push(
+      'application/pdf\r\nContent-Disposition: attachment; filename*1*=%C3%A9; filename*0*=UTF-8\'\'Caf; filename*2=" 100%.pdf"',
+      'application/pdf; name*0="long "; name*1="name.pdf"'
+    );
+
+    expect(names.map((type) => partOf(`Content-Type: ${type}`).parts[0]?.name)).toStrictEqual(['Café a=b.csv', 'Café.txt', 'Café 100%.pdf', 'long name.pdf']);
+  });
+
+  it('comes out of a part inside a part, and beside a message in two forms', () => {
+    const both = ['Content-Type: multipart/alternative; boundary="IN"', '', '--IN', ...TEXT, '--IN', 'Content-Type: text/html', '', '<p>rich</p>', '--IN', ...INVITE, '--IN--'];
+    const read = readMime(multipart(['Content-Type: multipart/related; boundary="OUT"', '', '--OUT', ...both, '--OUT', ...FILE, '--OUT--'], ['Content-Type: text/csv', '', 'a;b']));
+
+    expect(read.text).toBe('**Subject:** Carried\n\nthe body');
+    expect(read.parts.map((part) => part.name)).toStrictEqual(['part-3.ics', 'x.pdf', 'part-2.csv']);
+  });
+
+  it('is written in UTF-8 when it names another charset, and as it came when it names none', () => {
+    const csv = (charset: string): ReadonlyArray<string> => [`Content-Type: text/csv; name="a.csv"${charset}`, 'Content-Transfer-Encoding: base64', '', 'Q2Fm6Q=='];
+
+    expect(readMime(multipart(TEXT, csv('; charset="ISO-8859-1"'))).parts[0]?.bytes).toEqual(new TextEncoder().encode('Café'));
+    expect(readMime(multipart(TEXT, csv(''))).parts[0]?.bytes).toEqual(new Uint8Array([67, 97, 102, 0xe9]));
+    expect(readMime(multipart(TEXT, csv('; charset=UTF-8'))).parts[0]?.bytes).toEqual(new Uint8Array([67, 97, 102, 0xe9]));
+  });
+});
+
+describe('more than one text, and more than one file of a name, in a saved email', () => {
+  it('the text after a file stays in the words of the message, in its order', () => {
+    const read = readMime(multipart(TEXT, FILE, ['Content-Type: text/plain', '', 'after', 'the file']));
+
+    expect(read).toEqual({ text: '**Subject:** Carried\n\nthe body\n\nafter\nthe file', parts: [CARRIED] });
+  });
+
+  it('texts in HTML are one page, with a plain one between them as a paragraph', () => {
+    const html = (text: string): ReadonlyArray<string> => ['Content-Type: text/html', '', text];
+    const read = readMime(multipart(html('<p>one</p>'), FILE, ['Content-Type: text/plain', '', 'a < b & c > d', 'two'], html('<p>three</p>')));
+
+    expect(read.rich?.html).toBe('<p>one</p>\n\n<p>a &lt; b &amp; c &gt; d<br>two</p>\n\n<p>three</p>');
+    expect(read.parts).toEqual([CARRIED]);
+  });
+
+  it('a text after an empty one is kept as a file', () => {
+    expect(readMime(multipart(['Content-Type: text/plain', '', ' '], TEXT)).parts.map((part) => part.name)).toStrictEqual(['part-2.txt']);
+  });
+
+  it('two files of one name are both kept, also when only the case of a letter differs', () => {
+    const upper = ['Content-Type: application/pdf; name="X.pdf"', '', 'other'];
+
+    expect(readMime(multipart(TEXT, FILE, upper, FILE)).parts.map((part) => part.name)).toStrictEqual(['x.pdf', 'X-2.pdf', 'x-3.pdf']);
+  });
+
+  it('a mail inside it is a mail, also with no name', () => {
+    expect(readMime(multipart(TEXT, ['Content-Type: message/rfc822', '', 'Subject: Inner', '', 'Hi'])).parts[0]?.name).toBe('part-2.eml');
   });
 });
