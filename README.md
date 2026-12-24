@@ -1508,8 +1508,9 @@ read of the pages.
 The pictures of a page in **your own** notebooks are in the note, inside its text. When Microsoft 365
 does not give one, the note keeps its address and says under the title "Not all pictures of this page
 are in this note", with the number of pictures and why. A page with a picture that was refused is named as
-failed, and the next runs ask for it again: three tries, then one time a day until it arrives. If the reason
-is not known, only a change of the page starts new tries. A picture larger than 2 MB, or of a kind that is
+failed, and the next runs ask for it again: three tries, then one time a day until it arrives. After three days
+on which the answer was "no access" or "not found", or if the reason is not known, only a change of the page
+starts new tries. A note is not replaced by a reading of the same page that has fewer pictures. A picture larger than 2 MB, or of a kind that is
 not kept, is no failure.
 
 The pictures of a page in a notebook of a **site** are never fetched. The note has a link in place of each

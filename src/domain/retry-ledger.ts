@@ -1,5 +1,5 @@
 import type { ReportEntry } from './report.ts';
-import { MAX_CONVERSION_ATTEMPTS, askedOn, dueAgain } from './retry-policy.ts';
+import { MAX_CONVERSION_ATTEMPTS, NOT_BY_DAY, askedOn, dueAgain } from './retry-policy.ts';
 
 // One item a sync could not finish: how many runs have tried it, the version of the item those runs
 // tried, what the report calls it, and why the last try failed. A version the source has moved past
@@ -20,6 +20,8 @@ export type Attempt = {
   readonly runs?: number;
   readonly place?: string;
   readonly searched?: ReadonlyArray<string>;
+  // The days on which each refusal was one that does not pass by itself.
+  readonly refusedOn?: ReadonlyArray<string>;
 };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
@@ -32,6 +34,17 @@ export const nextAttempt = (known: Attempt | undefined, version: string, name: s
 };
 
 const runsOf = (attempt: Attempt | undefined): number => attempt?.runs ?? attempt?.attempts ?? 0;
+
+const FINAL_DAYS = 3;
+
+// A try with the days that met a lasting refusal, kept over a try that met another one. After the third
+// day the item is out of tries, and no later day asks for it.
+export const withRefusedDays = (known: Attempt | undefined, attempt: Attempt, refusedToday: string | undefined): Attempt => {
+  const before = known?.version === attempt.version ? (known.refusedOn ?? []) : [];
+  const refusedOn = refusedToday === undefined || before.includes(refusedToday) ? before : [...before, refusedToday];
+  if (refusedOn.length === 0) return attempt;
+  return refusedOn.length < FINAL_DAYS ? { ...attempt, refusedOn } : { ...attempt, attempts: Math.max(attempt.attempts, MAX_CONVERSION_ATTEMPTS), asked: NOT_BY_DAY, refusedOn };
+};
 
 const outOfTries = (attempt: Attempt): boolean => attempt.attempts >= MAX_CONVERSION_ATTEMPTS;
 
@@ -101,12 +114,13 @@ export const gaveUpNotes = (before: Attempts | undefined, after: Attempts | unde
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // What an entry has only in some cases, each kept when it is what it should be.
-const partsOf = ({ refused, asked, runs, place, searched }: Readonly<Record<string, unknown>>): Partial<Attempt> => ({
+const partsOf = ({ refused, asked, runs, place, searched, refusedOn }: Readonly<Record<string, unknown>>): Partial<Attempt> => ({
   ...(typeof refused === 'number' ? { refused } : {}),
   ...(typeof asked === 'string' ? { asked } : {}),
   ...(typeof runs === 'number' ? { runs } : {}),
   ...(typeof place === 'string' ? { place } : {}),
   ...(Array.isArray(searched) ? { searched: searched.filter((id) => typeof id === 'string') } : {}),
+  ...(Array.isArray(refusedOn) ? { refusedOn: refusedOn.filter((day) => typeof day === 'string') } : {}),
 });
 
 const attemptOf = (raw: unknown): Attempt | undefined => {

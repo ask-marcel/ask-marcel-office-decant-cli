@@ -69,7 +69,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   after three runs. A day that 0.3.0 lost this way does not come back by itself.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
-  pictures are missing and why, the report names the page as failed, and the next runs ask for it again. This is
+  pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
+  is not found, on three days is not asked for after that. A note does not lose a picture that it has. This is
   for your own notebooks. A page that 0.3.0 wrote in this way is written again when somebody changes it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.

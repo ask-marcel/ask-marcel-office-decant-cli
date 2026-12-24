@@ -25,8 +25,8 @@ describe('the pictures that the text of a notebook page does not hold', () => {
     ];
 
     expect(await lostIn({ text: LEFT, missing })).toEqual([
-      { reason: 'refused', answer: 'throttled: slow down' },
-      { reason: 'refused', answer: 'permanent: accessDenied' },
+      { reason: 'refused', answer: 'throttled: slow down', status: 429 },
+      { reason: 'refused', answer: 'permanent: accessDenied', status: 403 },
       { reason: 'too-large' },
       { reason: 'not-a-picture' },
     ]);
@@ -36,6 +36,12 @@ describe('the pictures that the text of a notebook page does not hold', () => {
     const errors = [undefined, null, 'no', { type: 'api_error' }, { message: 'no' }];
 
     expect(await lostIn({ text: '', missing: errors.map((error) => ({ part: 'picture', reason: 'refused', error })) })).toEqual(errors.map(() => ({ reason: 'refused' })));
+  });
+
+  it('are told with the words alone when the refusal has no number', async () => {
+    const error = { type: 'network_error', message: 'no answer' };
+
+    expect(await lostIn({ text: '', missing: [{ part: 'picture', reason: 'refused', error }] })).toStrictEqual([{ reason: 'refused', answer: 'transient: no answer' }]);
   });
 
   it('leave out what is missing of another kind, and an entry that is none', async () => {

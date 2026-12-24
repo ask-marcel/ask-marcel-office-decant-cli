@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { LostPicture } from '../domain/notebook-pictures.ts';
 import type { Change } from '../domain/change-row.ts';
+import { ok } from '../domain/result.ts';
 import { depsOf } from '../test-helpers/ask-again-sources.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createNotebookReaderFake } from '../test-helpers/notebook-reader-fake.ts';
@@ -16,16 +17,29 @@ const LARGE: LostPicture = { reason: 'too-large' };
 const OTHER: LostPicture = { reason: 'not-a-picture' };
 const NOTE = 'kb/OneNote/Notes/Meetings/Kick-off.md';
 
-type Turn = { readonly now: string; readonly lost: ReadonlyArray<LostPicture>; readonly edited?: string };
+const NO_ACCESS: LostPicture = { reason: 'refused', answer: 'permanent: accessDenied', status: 403 };
+const NOT_THERE: LostPicture = { reason: 'refused', answer: 'permanent: itemNotFound', status: 404 };
+const BUSY: LostPicture = { reason: 'refused', answer: 'throttled: slow down', status: 429 };
+const LEFT = '![](https://graph.microsoft.com/v1.0/me/onenote/resources/1-a/$value)';
+const CAME = '![](data:image/png;base64,AQID)';
+
+type Turn = {
+  readonly now: string;
+  readonly lost: ReadonlyArray<LostPicture>;
+  readonly edited?: string;
+  readonly text?: string;
+  readonly since?: string;
+  readonly section?: string;
+};
 
 const readerOf = (turn: Turn): NotebookReader => {
   const page = { id: 'a', title: 'Kick-off', created: '2026-09-01T09:00:00Z', lastModified: turn.edited ?? '2026-09-01T09:00:00Z', webUrl: '' };
-  const reader = createNotebookReaderFake({ sections: { nb: [{ id: 's', name: 'Meetings', group: '' }] }, pages: { s: [page] } });
+  const reader = createNotebookReaderFake({ sections: { nb: [{ id: 's', name: turn.section ?? 'Meetings', group: '' }] }, pages: { s: [page] } });
   return {
     ...reader,
     pageMarkdown: async (notebook, pageId, report) => {
       for (const picture of turn.lost) report?.(picture);
-      return reader.pageMarkdown(notebook, pageId);
+      return turn.text === undefined ? reader.pageMarkdown(notebook, pageId) : ok(turn.text);
     },
   };
 };
@@ -49,6 +63,7 @@ const runs = async (
       notebook: { id: 'nb', name: 'Notes', webUrl: '', site: undefined },
       dryRun: false,
       concurrency: 1,
+      ...(turn.since === undefined ? {} : { since: turn.since }),
       recordChanges: async (changes) => {
         given.push(...changes.map((change: Pick<Change, 'kind'>) => change.kind));
         return { ok: true, value: undefined };
@@ -133,6 +148,117 @@ describe('a page of a notebook, a picture of it refused', () => {
     expect(done[0]?.notes.failed?.[0]?.reason).toBe('the pictures could not be read, for a reason that is not known');
     expect(notes[4]).toContain('1 could not be read');
     expect(notes[5]).not.toContain('Not all pictures');
+  });
+});
+
+describe('a page of a notebook whose note has more pictures than the new reading', () => {
+  const ONE_LEFT = `A ${CAME} B ${CAME} C ${LEFT}`;
+  const ALL_LEFT = `A ${LEFT} B ${LEFT} C ${LEFT}`;
+
+  it('keeps its note, counts the try, and gets the pictures when they come', async () => {
+    const { done, notes, rows } = await runs([
+      { now: at(10, 10), lost: [REFUSED], text: ONE_LEFT },
+      { now: at(10, 11), lost: [BUSY, BUSY, BUSY], text: ALL_LEFT },
+      { now: at(10, 12), lost: [], text: `A ${CAME} B ${CAME} C ${CAME}` },
+    ]);
+
+    expect(notes[1]).toBe(notes[0] ?? '');
+    expect(done[1]?.summary).toMatchObject({ converted: 0, failed: 1 });
+    expect(done[1]?.notes.failed).toEqual([{ path: 'Meetings/Kick-off', reason: 'the pictures could not be read: throttled: slow down' }]);
+    expect(notes[2]).toContain(`C ${CAME}`);
+    expect(failures(done)).toEqual([1, 1, 0]);
+    expect(rows).toEqual([['added'], [], []]);
+  });
+
+  it('is out of tries after three of them, as any other page', async () => {
+    const { done, notes } = await runs([
+      { now: at(10, 10), lost: [REFUSED], text: ONE_LEFT },
+      ...[11, 12, 13].map((hour) => ({ now: at(10, hour), lost: [BUSY, BUSY, BUSY], text: ALL_LEFT })),
+    ]);
+
+    expect(failures(done)).toEqual([1, 1, 1, 0]);
+    expect(done[2]?.notes.givenUp).toHaveLength(1);
+    expect(notes[3]).toBe(notes[0] ?? '');
+  });
+
+  it('gets the new reading when it lacks as many, or fewer', async () => {
+    const { notes } = await runs([
+      { now: at(10, 10), lost: [REFUSED, REFUSED], text: `A ${LEFT} B ${LEFT}` },
+      { now: at(10, 11), lost: [REFUSED, REFUSED], text: `A2 ${LEFT} B ${LEFT}` },
+      { now: at(10, 12), lost: [REFUSED], text: `A3 ${CAME} B ${LEFT}` },
+    ]);
+
+    expect(notes[1]).toContain('A2 ');
+    expect(notes[2]).toContain('A3 ');
+  });
+
+  it('gets the new reading when the page was changed', async () => {
+    const { notes } = await runs([
+      { now: at(10, 10), lost: [REFUSED], text: ONE_LEFT },
+      { now: at(10, 11), lost: [REFUSED, REFUSED, REFUSED], text: `New ${ALL_LEFT}`, edited: '2026-09-10T10:30:00Z' },
+    ]);
+
+    expect(notes[1]).toContain('New A ');
+  });
+
+  it('keeps its note where it is while its section has a new name and a picture is refused', async () => {
+    const { done, notes, moves } = await runs([
+      { now: at(10, 10), lost: [], text: CAME },
+      { now: at(10, 11), lost: [BUSY], text: LEFT, section: 'Reviews' },
+    ]);
+
+    expect(notes[1]).toBe(notes[0] ?? '');
+    expect(moves).toBe(0);
+    expect(failures(done)).toEqual([0, 1]);
+  });
+});
+
+describe('a page of a notebook with a picture that Microsoft 365 refuses for good', () => {
+  it.each([
+    ['no access', NO_ACCESS],
+    ['no such picture', NOT_THERE],
+  ])('is named on three days, and is no failure after that: %s', async (_name, picture) => {
+    const { done, notes } = await runs([10, 11, 12, 13, 14].map((day) => ({ now: at(day, 10), lost: [picture] })));
+
+    expect(failures(done)).toEqual([1, 1, 1, 0, 0]);
+    expect(converted(done)).toEqual([1, 1, 1, 0, 0]);
+    expect(done[2]?.notes.givenUp).toHaveLength(1);
+    expect(notes[4]).toContain('Not all pictures');
+  });
+
+  it('counts days and not tries', async () => {
+    const { done } = await runs([at(10, 10), at(10, 11), at(10, 12), at(10, 13), at(11, 10), at(12, 10), at(13, 10)].map((now) => ({ now, lost: [NO_ACCESS] })));
+
+    expect(failures(done)).toEqual([1, 1, 1, 0, 1, 1, 0]);
+  });
+
+  it('counts no day on which a picture was refused in another way, and keeps the days before it', async () => {
+    const mixed = [NO_ACCESS, BUSY];
+    const lost = [[NO_ACCESS], [NO_ACCESS], mixed, [BUSY], [NO_ACCESS], [NO_ACCESS]];
+    const { done } = await runs(lost.map((pictures, nth) => ({ now: at(10 + nth, 10), lost: pictures })));
+
+    expect(failures(done)).toEqual([1, 1, 1, 1, 1, 0]);
+  });
+
+  it('is asked for again when the page was changed', async () => {
+    const refused = [10, 11, 12, 13].map((day) => ({ now: at(day, 10), lost: [NO_ACCESS] }));
+    const edited = '2026-09-13T12:00:00Z';
+    const { done } = await runs([...refused, ...[14, 15, 16, 17].map((day) => ({ now: at(day, 10), lost: [NO_ACCESS], edited }))]);
+
+    expect(failures(done)).toEqual([1, 1, 1, 0, 1, 1, 1, 0]);
+  });
+});
+
+describe('a page of a notebook that is older than the first day of the run', () => {
+  it('is asked for while a picture of it is owed, and then no more', async () => {
+    const { done, notes } = await runs([
+      { now: at(10, 10), lost: [REFUSED], since: '2026-08-15' },
+      { now: at(11, 10), lost: [], since: '2026-09-05' },
+      { now: at(12, 10), lost: [], since: '2026-09-05' },
+    ]);
+
+    expect(converted(done)).toEqual([1, 1, 0]);
+    expect(notes[1]).not.toContain('Not all pictures');
   });
 });
 
