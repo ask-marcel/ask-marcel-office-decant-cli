@@ -51,6 +51,8 @@ import { createRunPrune } from '../use-cases/run-prune.ts';
 import type { RunPrune } from '../use-cases/run-prune.ts';
 import type { PruneView } from '../use-cases/ports/prune-view.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
+import { createSourceWaits } from '../infra/source-waits.ts';
+import type { SourceWaits } from '../infra/source-waits.ts';
 import { withoutWaits } from '../infra/without-waits.ts';
 import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
@@ -105,6 +107,8 @@ import {
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps, SavedDrive } from '../use-cases/run-sync.ts';
+import { renderSourceStart, renderSourceStop, renderSourceWait } from '../presenter/render-picker.ts';
+import { createPacedStates } from '../use-cases/paced-states.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
 import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
@@ -116,6 +120,7 @@ import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
 import { readSettings } from './old-names.ts';
 import { pickerView } from './picker-view.ts';
+import { createWatchSources } from './watch-sources.ts';
 
 export type BuiltDeps = {
   readonly runSync: UpdateWhenStale;
@@ -166,6 +171,24 @@ const realApi = (child: ChildConversion, logger: Logger, interactive: boolean): 
   const registry = withPdfRenders(read, writeCommands as Readonly<Partial<Record<string, MarcelCommand>>>, createWriteClient({ interactive }));
   return { graph: createReadClient({ interactive }), fs: createLocalFileReader(), commands: registry, notify: status, warn: logger.warn, convertBytes: child.bytes };
 };
+
+const MINUTE_MS = 60_000;
+
+// A person can take many minutes to sign in, and no call answers while the browser waits for them.
+const realWaits = (prompt: Prompt, clock: Clock, interactive: boolean, sleep: (ms: number) => Promise<void>): SourceWaits =>
+  createSourceWaits({
+    now: () => performance.now(),
+    sleep,
+    every: (ms, look) => {
+      const timer = setInterval(look, ms);
+      return () => clearInterval(timer);
+    },
+    silenceMs: (interactive ? 20 : 10) * MINUTE_MS,
+    say: {
+      wait: (kind, ms) => prompt.show(renderSourceWait(clock.nowIso(), kind, ms)),
+      stop: (kind) => prompt.show(renderSourceStop(clock.nowIso(), kind)),
+    },
+  });
 
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
 // name alone would hand the second site the first one's libraries to refresh.
@@ -308,17 +331,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger))), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
-  const ledger = createAsideLedger(kept, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
+  const states = createPacedStates(kept, () => performance.now());
+  const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
   const files = ledger.files;
   const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
-  const api = given(overrides.api, () => realApi(child, logger, config.interactive));
+  const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
+  const graph = given(overrides.api, () => realApi(child, logger, config.interactive));
+  const waits = realWaits(prompt, clock, config.interactive, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
+  const api = { ...graph, waits };
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   // Counts the refusals in a row, for each source by itself.
   const lastTries = createLastTries(withoutWaits);
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
-  const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
   const progress = given(overrides.progress, () => createStderrProgress());
   const pathBudget = config.pathBudget;
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
@@ -426,6 +452,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), child.bytes));
   const syncChats = lastTries.fromZero(
     createSyncChats({
+      saveState: states.save,
       lastTries,
       reader: chat,
       drive: reader,
@@ -474,26 +501,31 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);
   };
   const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
+  const watched = createWatchSources({ waits, states, started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)), stopped: progress.done });
   const run = createRunSync({
     reader,
     prompt,
     view: pickerView,
     logger,
-    syncSite: seconds.timed('site', syncSite),
+    syncSite: seconds.timed('site', watched('site', syncSite)),
     listSyncedSources,
     savedDrives,
-    syncMailbox: seconds.timed('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox)),
-    syncGroup: seconds.timed('group', async (input) =>
-      syncAfter(input, async () => bringPictures.group(`${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`), syncGroup)
+    syncMailbox: seconds.timed('mailbox', watched('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox))),
+    syncGroup: seconds.timed(
+      'group',
+      watched('group', async (input) => syncAfter(input, async () => bringPictures.group(`${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`), syncGroup))
     ),
-    syncTodo: seconds.timed('todo', syncTodo),
-    syncTeam: seconds.timed('team', syncTeam),
-    syncPeople: seconds.timed('people', syncPeople),
-    syncCalendar: seconds.timed('calendar', syncCalendar),
-    syncChats: seconds.timed('chats', async (input) => syncAfter(input, async () => bringPictures.chats(`${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`), syncChats)),
-    syncNotebook: seconds.timed('notebook', syncNotebook),
-    syncLists: seconds.timed('lists', syncLists),
-    syncPlan: seconds.timed('plan', syncPlan),
+    syncTodo: seconds.timed('todo', watched('todo', syncTodo)),
+    syncTeam: seconds.timed('team', watched('team', syncTeam)),
+    syncPeople: seconds.timed('people', watched('people', syncPeople)),
+    syncCalendar: seconds.timed('calendar', watched('calendar', syncCalendar)),
+    syncChats: seconds.timed(
+      'chats',
+      watched('chats', async (input) => syncAfter(input, async () => bringPictures.chats(`${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`), syncChats))
+    ),
+    syncNotebook: seconds.timed('notebook', watched('notebook', syncNotebook)),
+    syncLists: seconds.timed('lists', watched('lists', syncLists)),
+    syncPlan: seconds.timed('plan', watched('plan', syncPlan)),
     plans: plan,
     savedPlan: createSavedPlan(files, config.kbRoot),
     notebooks: notebook,
@@ -519,7 +551,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!zoned.ok) return zoned;
     if (!input.dryRun) await ledger.retry();
-    const ran = await run(input);
+    const ran = await waits.between(async () => run(input));
     seconds.show();
     return ran;
   };
