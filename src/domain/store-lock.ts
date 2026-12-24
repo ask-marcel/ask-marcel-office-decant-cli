@@ -46,4 +46,4 @@ export const isOtherProcess = (kept: string | undefined, now: string | undefined
 };
 
 export const heldMessage = (kbRoot: string, held: LockRecord, file: string = LOCK_FILE): string =>
-  `${kbRoot} is in use by ask-marcel-office-sync process ${held.pid} (${held.command}, started ${held.started}). Wait for it to end. If that process is gone, delete ${kbRoot}/${file}.`;
+  `${kbRoot} is in use by ask-marcel-office-sync process ${held.pid} (${held.command}, started ${held.started}). Wait for it to end, then run again. When the computer was restarted since then and this message stays, delete ${kbRoot}/${file}.`;
