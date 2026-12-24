@@ -12,6 +12,7 @@ import type { ArchiveEntries, DriveReader, DriveReaderError, DriveSummary, Embed
 import type { Logger } from '../use-cases/ports/logger.ts';
 import { withWholeAnswers } from './whole-answers.ts';
 import { everyEntry } from './every-page.ts';
+import type { Waits } from './source-waits.ts';
 import { isWithoutWaits } from './without-waits.ts';
 
 // The slice of the `@ask-marcel/office-read` surface this adapter drives. Typed against what the
@@ -36,6 +37,8 @@ export type MarcelApi = {
   readonly fs: unknown;
   readonly commands: Readonly<Partial<Record<string, MarcelCommand>>>;
   readonly sleep?: (ms: number) => Promise<void>;
+  // Counts the waits and the silences of each source, and ends them. Absent, a wait has no limit.
+  readonly waits?: Waits;
   // Says what a long listing is doing while it does it. Optional the way `sleep` is: a test hands in
   // a collector, production hands in a terminal line, and everything else needs neither.
   readonly notify?: (what: string) => void;
@@ -195,20 +198,48 @@ const attempt = async (command: MarcelCommand, api: MarcelApi, params: Record<st
   }
 };
 
+// Every error but these three shows that Microsoft is there and answers.
+const isAnswer = (outcome: Result<unknown, DriveReaderError>): boolean => outcome.ok || (outcome.error.kind !== 'auth' && !isWorthRetrying(outcome.error));
+
+// A call that failed after this long, the download of a file mostly, is not made again in this run: each
+// try takes as long, and the next run makes it again.
+const TOO_SLOW_MS = 2 * 60_000;
+
+const waitsOf = (api: MarcelApi): Waits => {
+  const sleep = api.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  return (
+    api.waits ?? {
+      now: () => performance.now(),
+      asked: async (ask) => ask(),
+      pause: async (ms) => {
+        await sleep(ms);
+        return true;
+      },
+    }
+  );
+};
+
+type Tried = { readonly outcome: Result<unknown, DriveReaderError>; readonly slow: boolean };
+
 export const createMarcelCall = (api: MarcelApi): MarcelCall => {
-  const pause = api.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const waits = waitsOf(api);
+  const tryOnce = async (command: MarcelCommand, params: Record<string, string>, local: boolean): Promise<Tried> => {
+    const from = waits.now();
+    const ask = async (): Promise<Result<unknown, DriveReaderError>> => attempt(command, api, params, local);
+    const outcome = await (local ? ask() : waits.asked(ask, isAnswer));
+    return { outcome, slow: waits.now() - from > TOO_SLOW_MS };
+  };
+  const withTries = async (tryIt: () => Promise<Tried>, lastTry: number): Promise<Result<unknown, DriveReaderError>> => {
+    for (let tries = 0; ; tries += 1) {
+      const { outcome, slow } = await tryIt();
+      if (outcome.ok || slow || tries === lastTry || !isWorthRetrying(outcome.error)) return outcome;
+      if (!(await waits.pause(delayFor(outcome.error, tries)))) return outcome;
+    }
+  };
   return async (name, params, local = false, once = false) => {
     const command = api.commands[name];
     if (command === undefined) return err({ kind: 'permanent', message: `unknown command: ${name}` });
-    let last: DriveReaderError = { kind: 'permanent', message: `${name} never ran` };
-    for (let tries = 0; tries <= RETRY_DELAYS_MS.length; tries += 1) {
-      const outcome = await attempt(command, api, params, local);
-      if (outcome.ok) return outcome;
-      last = outcome.error;
-      if (once || isWithoutWaits() || !isWorthRetrying(last) || tries === RETRY_DELAYS_MS.length) return err(last);
-      await pause(delayFor(last, tries));
-    }
-    return err(last);
+    return withTries(async () => tryOnce(command, params, local), once || isWithoutWaits() ? 0 : RETRY_DELAYS_MS.length);
   };
 };
 
