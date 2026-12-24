@@ -224,3 +224,34 @@ describe('a site chosen again', () => {
     await comes(world, 'Projects/Documents');
   });
 });
+
+describe('a plan chosen again on a day on which no list names it', () => {
+  it('stays in the file at each write of that run, so a kill at any of them loses nothing', async () => {
+    const world = worldOf();
+    world.refused.set('plans', BUSY);
+    await run(world, { planId: 'Budget' });
+    world.refused.clear();
+    world.refused.set('groups', DENIED);
+    const kept: number[] = [];
+    const { writeText } = world.files;
+    const files = {
+      ...world.files,
+      writeText: async (path: string, text: string): ReturnType<typeof writeText> => {
+        const written = await writeText(path, text);
+        kept.push(chosen(world).asked.length);
+        return written;
+      },
+    };
+
+    const again = await run({ ...world, files }, { planId: 'Budget' });
+
+    expect(again.message).toBe('no plan you can read is Budget');
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept).not.toContain(0);
+
+    world.refused.clear();
+    await update(world);
+    expect(pathsUnder(world, 'Planner/Budget')).not.toHaveLength(0);
+    nothingLeft(world);
+  });
+});
