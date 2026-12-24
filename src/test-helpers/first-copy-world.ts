@@ -145,7 +145,7 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
       listDrives: async (siteId) => answer(`drives of ${siteId}`, world.drives.get(siteId) ?? []),
       rootItemId: async (driveId) => answer(`root of ${driveId}`, 'root'),
       delta: async (ref) => answer(ref.driveId, { items: [document(ref.driveId)], skipped: 0, deltaLink: `delta-${ref.driveId}` }),
-      deltaFrom: async (cursor) => ok({ items: [], skipped: 0, deltaLink: cursor }),
+      deltaFrom: async (cursor) => answer(cursor, { items: [], skipped: 0, deltaLink: cursor }),
     },
     mail: { ...createMailReaderFake(), listFolders: async () => answer('mail', []) },
     group: {
@@ -193,6 +193,10 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
           return theirs.ok ? theirs.value : [];
         });
         return ok(found.flat());
+      },
+      plan: async (planId) => {
+        const mine = answer(`plan ${planId}`, undefined);
+        return mine.ok ? plan.plan(planId) : mine;
       },
       tasks: async (planId) => answer(`tasks of ${planId}`, []),
     },

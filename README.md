@@ -158,7 +158,8 @@ after 0 and after 3.
 When you choose sources, ask-marcel-office-sync writes your choice in `kb/.chosen-sources.json` before it reads
 anything. If Microsoft 365 refuses one source, library, channel or list, the others are still copied. Each later
 `update` goes on with what is missing, also after a run that stopped or was killed. Until all is there, each run
-prints `the first copy is not complete: ` with the names, and ends with exit code 3. Only an expired sign-in or a full
+prints `the first copy is not complete: ` with the names, and ends with exit code 3. An update of some kinds only does
+this too, for example `update --only mailbox` while a team is missing. Only an expired sign-in or a full
 disk stops the run, or a refusal of the only source that you chose. The form of the file, and what happens with
 a source that you have no access to, are in [docs/chosen-sources-file.md](docs/chosen-sources-file.md).
 
@@ -2266,6 +2267,7 @@ bun run typecheck              # tsc --noEmit
 bun run coverage               # per-tier gate: 100% domain and use-cases, 80% elsewhere
 bun run mutate                 # Stryker over everything, break threshold 90 (CI runs it daily, in shards)
 bun run mutate:changed         # Stryker over what changed since your last push, each file held to 90
+bash scripts/first-copy-random.sh # 3000 random first copies: nothing that was chosen gets lost
 bash scripts/verify-commits.sh # every commit since origin/main typechecked and tested on its own
 ```
 
