@@ -89,12 +89,24 @@ export const conversationsFound = (found: ReadonlyArray<FoundMail>): UnresolvedM
 
 const conversations = (count: number): string => (count === 1 ? '1 conversation was' : `${String(count)} conversations were`);
 
-// What the search came to, for the reader of the run: said one time, by the run that ends it.
-export const searchRemark = (found: number, filed: number): string => {
+// `found` counts the conversations that were missing, `filed` those that the copy has now, and `waiting`
+// those that the next runs ask for. One that is neither is not in the mailbox any more.
+export type SearchCame = { readonly found: number; readonly filed: number; readonly waiting: number };
+
+const cameTo = ({ found, filed, waiting }: SearchCame): string => {
+  if (filed === found) return `${conversations(found)} missing, and the copy has ${found === 1 ? 'it' : 'them'} now.`;
+  const missing = `${conversations(found)} missing, and the copy has ${String(filed)} of them now.`;
+  if (waiting === 0) return missing;
+  const others = filed + waiting === found ? 'the others' : `${String(waiting)} of them`;
+  return `${missing} The next runs ask for ${others} again.`;
+};
+
+// What the search came to, for the reader of the run: said one time. `whole` says that it read each folder
+// to its end: when it did not, what it says is of the folders that it read.
+export const searchRemark = (came: SearchCame, whole: boolean): string => {
   const asked = 'Mailbox: looked one time for mail that version 0.3.0 did not copy.';
-  if (found === 0) return `${asked} Nothing was missing.`;
-  if (filed === found) return `${asked} ${conversations(found)} missing, and the copy has ${found === 1 ? 'it' : 'them'} now.`;
-  return `${asked} ${conversations(found)} missing, and the copy has ${String(filed)} of them now. The next runs ask for the others again.`;
+  const where = whole ? '' : ' In the folders that it read:';
+  return `${asked}${where} ${came.found === 0 ? 'Nothing was missing.' : cameTo(came)}`;
 };
 
 // Why the search did not end in this run, as the report names it.

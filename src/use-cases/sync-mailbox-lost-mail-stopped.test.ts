@@ -42,6 +42,23 @@ describe('a search that Microsoft stops', () => {
     expect(last.run.summary.failed).toBe(0);
   });
 
+  it('reads that folder to its end when it is read again, also past a page link that it saw before', async () => {
+    const files = copyOf(['inbox']);
+    let refusals = 1;
+    const refuse = {
+      get 'inbox|200|'(): MailReaderError | undefined {
+        refusals -= 1;
+        return refusals === 0 ? EXPIRED : undefined;
+      },
+    };
+    const lost = many(250, (at) => ({ conversationId: at > 200 ? 'conv-lost' : 'conv-held' }));
+
+    const ran = await run(files, { mailbox: { inbox: lost }, refuse });
+
+    expect(ran.pages).toEqual(['inbox|0|', 'inbox|100|', 'inbox|200|', 'inbox|0|', 'inbox|100|', 'inbox|200|']);
+    expect(ran.rendered.toSorted(compareText)).toEqual(['conv-held', 'conv-lost']);
+  });
+
   it('files a lost conversation one time when a new message brought it in between', async () => {
     const files = copyOf(['inbox']);
     await run(files, { mailbox: { inbox }, refuse: { 'inbox|100|': BUSY } });
@@ -93,11 +110,31 @@ describe('a folder that Microsoft refuses for good', () => {
     const fourth = await run(files, { mailbox });
 
     expect(first.rendered.toSorted(compareText)).toEqual(['conv-a', 'conv-c']);
-    expect(first.run.remark).toBe(`${SAID} 2 conversations were missing, and the copy has them now.`);
+    expect(first.run.remark).toBe(`${SAID} In the folders that it read: 2 conversations were missing, and the copy has them now.`);
     expect(first.run.summary.failed).toBe(1);
     expect([second.pages, second.run.summary.failed, second.run.remark]).toEqual([['shut|0|'], 1, undefined]);
     expect([third.pages, third.rendered, third.run.summary.failed]).toEqual([['shut|0|'], ['conv-b'], 0]);
     expect(fourth.pages).toStrictEqual([]);
+  });
+
+  it('keeps the search silent when it is the only folder, until it is read', async () => {
+    const files = copyOf(['shut'], [message('b')]);
+    const one = { shut: mailbox.shut };
+
+    const first = await run(files, { mailbox: one, refuse: { 'shut|0|': REFUSED } });
+    const last = await run(files, { mailbox: one });
+
+    expect(first.run.remark).toBeUndefined();
+    expect(first.run.summary.failed).toBe(1);
+    expect(last.run.remark).toBe(`${SAID} Nothing was missing.`);
+  });
+
+  it('is left out of what the search says when the others lost nothing', async () => {
+    const files = copyOf(['shut', 'inbox'], [message('a')]);
+
+    const first = await run(files, { mailbox: { inbox: mailbox.inbox, shut: mailbox.shut }, refuse: { 'shut|0|': REFUSED } });
+
+    expect(first.run.remark).toBe(`${SAID} In the folders that it read: Nothing was missing.`);
   });
 
   it('is said to have lost nothing only when nothing was told before', async () => {

@@ -7,6 +7,7 @@ import type { MailDeltaPage } from '../domain/mail-message.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { prunedAway } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
+import { joinedUnresolved } from '../domain/unresolved-mail.ts';
 import { ok } from '../domain/result.ts';
 import { isBefore } from '../domain/sync-window.ts';
 import { FILTERED_CEILING } from './filtered-ceiling.ts';
@@ -24,9 +25,14 @@ export type SearchInput = {
   readonly save: (state: MailboxState) => Promise<Result<void, StepError>>;
 };
 
-// `found` is the conversations the search asks for, given by the run that read all it could. `refused`
-// names each folder it stopped in.
-export type Searched = { readonly state: MailboxState; readonly found?: ReadonlyArray<string>; readonly refused: ReadonlyArray<ReportEntry> };
+// `found` is the conversations the search asks for, given by the run that read all it could, and `whole`
+// says that it read each folder to its end. `refused` names each folder it stopped in.
+export type Searched = {
+  readonly state: MailboxState;
+  readonly found?: ReadonlyArray<string>;
+  readonly whole?: boolean;
+  readonly refused: ReadonlyArray<ReportEntry>;
+};
 
 const SEARCHING = `${MAILBOX_NAME}, looking one time for mail that is missing`;
 
@@ -68,12 +74,12 @@ const others = (search: LostMailSearch, id: string): ReadonlyArray<SearchedFolde
 type FolderRead = { readonly at?: SearchedFolder; readonly found: ReadonlyArray<FoundMail>; readonly seen: Set<string>; readonly restarted: boolean };
 
 // One page further. When Outlook no longer takes the link of a page, the folder is read again from its
-// start, one time in a run.
+// start, one time in a run. The links seen before say nothing of this second read: it can give the same ones.
 const pageFurther = async (deps: SearchDeps, at: SearchedFolder, read: FolderRead, asking: Asking): Promise<Result<FolderRead, MailReaderError>> => {
   const page = await pageOf(deps, at, asking.since);
   if (page.ok) return ok({ ...read, at: after(at, page.value, read.seen), found: withPage(read.found, page.value.messages, asking.isLost) });
   if (read.restarted || at.next === undefined || !expiredCursor(page.error)) return page;
-  return ok({ ...read, at: fromTheStart(at.id, asking.since), restarted: true });
+  return ok({ ...read, at: fromTheStart(at.id, asking.since), seen: new Set(), restarted: true });
 };
 
 // One folder, read to its end from where the search stands.
@@ -125,14 +131,25 @@ const searchFolders = async (deps: SearchDeps, owed: ReadonlyArray<MailFolder>, 
 };
 
 // What was found is asked for once no folder is left but the refused ones, like a conversation whose
-// headers were refused.
-const handedOn = (state: MailboxState, { search, refused, cut }: FoldersSearch): Searched => {
+// headers were refused. One that is kept already has the messages of both: the kept ones can be gone by the
+// time it is asked for. A search that read no folder to its end knows nothing yet, so it says nothing.
+const handedOn = (state: MailboxState, folders: ReadonlyArray<MailFolder>, { search, refused, cut }: FoldersSearch): Searched => {
   if (cut) return { state: { ...state, lostMail: search }, refused };
   const missing = Object.entries(conversationsFound(search.found)).filter(([id]) => threadOfConversation(state, id) === undefined);
+  const silent = search.done.length === 0 || (missing.length === 0 && search.told === true);
+  const told = silent ? search.told : true;
   const left: Pick<MailboxState, 'lostMail' | 'lostMailSearched'> =
-    refused.length === 0 ? { lostMail: undefined, lostMailSearched: true } : { lostMail: { ...search, found: [], told: true } };
-  const found = missing.length === 0 && search.told === true ? undefined : missing.map(([id]) => id);
-  return { state: { ...state, ...left, unresolved: { ...Object.fromEntries(missing), ...state.unresolved } }, ...(found === undefined ? {} : { found }), refused };
+    refused.length === 0 ? { lostMail: undefined, lostMailSearched: true } : { lostMail: { ...search, found: [], ...(told === undefined ? {} : { told }) } };
+  const joined = missing.map(([id, entry]) => {
+    const kept = state.unresolved?.[id];
+    return [id, kept === undefined ? entry : joinedUnresolved(entry, kept)] as const;
+  });
+  const whole = folders.every((folder) => search.done.includes(folder.id));
+  return {
+    state: { ...state, ...left, unresolved: { ...state.unresolved, ...Object.fromEntries(joined) } },
+    ...(silent ? {} : { found: missing.map(([id]) => id), whole }),
+    refused,
+  };
 };
 
 // Version 0.3.0 could lose a new conversation without a word, and kept nothing that says which one. So a
@@ -148,7 +165,7 @@ export const searchLostMail = async (deps: SearchDeps, input: SearchInput, state
   const read = await searchFolders(deps, owed, lostMail, { since: input.since, isLost: (message) => isLostIn(state, input.since, message), keep });
   deps.progress.done();
   if (!read.ok) return read;
-  const searched = handedOn(state, read.value);
+  const searched = handedOn(state, input.folders, read.value);
   deps.logger.info('mail.searched', { owed: owed.length, refused: searched.refused.length, messages: read.value.search.found.length });
   const saved = await input.save(searched.state);
   return saved.ok ? ok(searched) : saved;

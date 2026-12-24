@@ -3,7 +3,7 @@ import { ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
-import { BUSY, SAID, copyOf, many, message, run, stateOf } from '../test-helpers/lost-mail-mailbox.ts';
+import { BUSY, GONE, SAID, copyOf, many, message, run, stateOf } from '../test-helpers/lost-mail-mailbox.ts';
 import { createPruneDiskFake } from '../test-helpers/prune-disk-fake.ts';
 import { withLostMailOwed } from './lost-mail-owed.ts';
 import { createPrune } from './prune.ts';
@@ -64,6 +64,31 @@ describe('the first run of a copy that version 0.3.0 kept', () => {
     expect(first.run.remark).toBe(`${SAID} 2 conversations were missing, and the copy has 1 of them now. The next runs ask for the others again.`);
     expect(second.pages).toStrictEqual([]);
     expect(second.rendered).toEqual(['conv-a']);
+  });
+
+  it('finds the lost mail of a conversation that is kept for a newer one, which is gone when it is asked for', async () => {
+    const lost = message('m4', { conversationId: 'conv-c', flag: 'flagged' });
+    const entry = { messageIds: ['m14'], last: '2026-09-09T09:00:00Z', subject: 'Budget', live: false, reason: 'busy' };
+    const files = copyOf(['inbox'], [], { unresolved: { 'conv-c': entry } });
+    const removed = message('m14', { conversationId: '', isDeleted: true });
+
+    const refused = await run(files, { mailbox: { inbox: [lost] }, news: [removed], headers: { m4: BUSY } });
+    const kept = (await stateOf(files)).unresolved?.['conv-c'];
+    const next = await run(files, { mailbox: { inbox: [lost] } });
+
+    expect(refused.run.summary.failed).toBe(1);
+    expect(kept).toMatchObject({ messageIds: ['m4'], last: '2026-09-09T09:00:00Z', live: true });
+    expect(next.rendered).toEqual(['conv-c']);
+  });
+
+  it('does not say that it asks again for a conversation that is gone from the mailbox', async () => {
+    const mailbox = { inbox: [message('a'), message('b'), message('c')] };
+
+    const gone = await run(copyOf(['inbox']), { mailbox, headers: { a: GONE } });
+    const both = await run(copyOf(['inbox']), { mailbox, headers: { a: GONE, b: BUSY } });
+
+    expect(gone.run.remark).toBe(`${SAID} 3 conversations were missing, and the copy has 2 of them now.`);
+    expect(both.run.remark).toBe(`${SAID} 3 conversations were missing, and the copy has 1 of them now. The next runs ask for 1 of them again.`);
   });
 
   it('brings back no conversation that a prune let go, but one with an open flag', async () => {
@@ -134,6 +159,8 @@ describe('a copy with nothing to look for', () => {
 
     expect(ran.pages).toEqual(['inbox|0|2026-09-01']);
     expect(ran.rendered).toEqual(['conv-a']);
+    // The sweep brought it, not the search: whether it was missing is not known.
+    expect(ran.run.remark).toBeUndefined();
   });
 });
 

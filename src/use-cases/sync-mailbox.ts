@@ -52,7 +52,7 @@ import {
   withTitles,
 } from '../domain/mail-state.ts';
 import { searchRemark } from '../domain/lost-mail.ts';
-import { unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
+import { joinedUnresolved, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
@@ -428,8 +428,7 @@ const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, fou
   const merged = inReach.map((entry) => {
     const now = swept.get(entry.id);
     if (now === undefined) return entry;
-    const messageIds = [...new Set([...entry.messageIds, ...now.messageIds])];
-    return { ...now, messageIds, subject: entry.subject, last: now.last < entry.last ? entry.last : now.last, live: now.live || entry.live };
+    return { ...now, ...joinedUnresolved(entry, { ...now, subject: entry.subject, reason: '' }) };
   });
   const taken = new Set(merged.map((entry) => entry.id));
   return [...dirty.filter((conversation) => !taken.has(conversation.id)), ...merged];
@@ -815,13 +814,19 @@ const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> 
   changes === undefined || changes.length === 0 || input.recordChanges === undefined ? ok(undefined) : input.recordChanges(changes);
 
 // What the one search for lost mail came to, once its conversations are written.
-const remarkOf = (found: ReadonlyArray<string> | undefined, state: MailboxState): { readonly remark?: string } =>
-  found === undefined ? {} : { remark: searchRemark(found.length, found.filter((conversationId) => recorded(state, conversationId)).length) };
+const remarkOf = ({ found, whole }: Pick<Searched, 'found' | 'whole'>, state: MailboxState): { readonly remark?: string } => {
+  if (found === undefined) return {};
+  const left = found.filter((conversationId) => !recorded(state, conversationId));
+  const waiting = left.filter(
+    (conversationId) => state.unresolved?.[conversationId] !== undefined || state.retry[threadOfConversation(state, conversationId)?.threadId ?? ''] !== undefined
+  );
+  return { remark: searchRemark({ found: found.length, filed: found.length - left.length, waiting: waiting.length }, whole === true) };
+};
 
 const drainQueue = async (
   deps: SyncMailboxDeps,
   input: SyncMailboxInput,
-  { state, found, refused: folders }: Searched,
+  { state, found, whole, refused: folders }: Searched,
   statePath: string
 ): Promise<Result<SourceRun, StepError>> => {
   let current = state;
@@ -871,5 +876,5 @@ const drainQueue = async (
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
   await writeReport(deps, input, mailboxRoot(deps.kbRoot), MAILBOX_NAME, summary, withAbandoned);
-  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf(found, finished) });
+  return ok({ id: MAILBOX_ID, kind: KIND, source: MAILBOX_NAME, summary, notes: withAbandoned, ...remarkOf({ found, whole }, finished) });
 };
