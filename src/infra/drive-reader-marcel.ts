@@ -1,3 +1,4 @@
+import { inPlainWords } from '../domain/library-hints.ts';
 import { refusedSource, siteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
@@ -153,8 +154,11 @@ export const fileAttachmentOf = (value: unknown): { readonly bytes: Uint8Array; 
   return { bytes: new Uint8Array(Buffer.from(base64, 'base64')), name: readString(value, 'name') ?? '' };
 };
 
+// The text of a converted file, in words for the reader of a note.
+export const convertedText = (value: unknown): string => inPlainWords(readString(value, 'text') ?? '');
+
 // What a conversion in a child process answered, read the way an answer from Graph is.
-export const textFrom = (raw: Result<unknown, GraphErrorShape>): Result<string, DriveReaderError> => (raw.ok ? ok(readString(raw.value, 'text') ?? '') : err(translate(raw.error)));
+export const textFrom = (raw: Result<unknown, GraphErrorShape>): Result<string, DriveReaderError> => (raw.ok ? ok(convertedText(raw.value)) : err(translate(raw.error)));
 
 // A document embedding no pictures answers `{ count: 0, media: [] }`, which is an answer and not a
 // failure, so an absent or unreadable entry is dropped rather than ending the conversion.
@@ -316,7 +320,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   const markdownOf = async (name: string, params: Record<string, string>, local = false): Promise<Result<string, DriveReaderError>> => {
     const raw = await call(name, params, local);
     if (!raw.ok) return raw;
-    return ok(readString(raw.value, 'text') ?? '');
+    return ok(convertedText(raw.value));
   };
 
   const bytesOf = async (name: string, ref: ItemRef): Promise<Result<Uint8Array, DriveReaderError>> => {
@@ -551,11 +555,13 @@ const toDrive = (value: unknown): DriveSummary | undefined => {
 const totalOf = (value: Record<string, unknown>): Pick<ArchiveEntries, 'totalEntries'> =>
   value['truncated'] === true && typeof value['totalEntries'] === 'number' ? { totalEntries: value['totalEntries'] } : {};
 
+const plainly = (text: string | undefined): string | undefined => (text === undefined ? undefined : inPlainWords(text));
+
 export const toArchiveEntries = (value: unknown): ArchiveEntries => {
   if (!isRecord(value) || !Array.isArray(value['files'])) return [];
   const entries = value['files'].flatMap((entry) => {
     const path = readString(entry, 'path');
-    return path === undefined ? [] : [{ path, text: readString(entry, 'text'), note: readString(entry, 'note') }];
+    return path === undefined ? [] : [{ path, text: plainly(readString(entry, 'text')), note: plainly(readString(entry, 'note')) }];
   });
   return Object.assign(entries, totalOf(value));
 };

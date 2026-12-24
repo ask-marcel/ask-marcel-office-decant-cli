@@ -5,14 +5,8 @@ import { formatError } from '../domain/utilities/format-error.ts';
 import type { ConvertReader } from '../use-cases/convert-file.ts';
 import type { DriveReaderError } from '../use-cases/ports/drive-reader.ts';
 import type { LocalEntry, LocalFiles, LocalFilesError, LocalPath } from '../use-cases/ports/local-files.ts';
-import { mediaOf, toArchiveEntries } from './drive-reader-marcel.ts';
+import { convertedText, mediaOf, toArchiveEntries } from './drive-reader-marcel.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
-
-const readString = (value: unknown, key: string): string | undefined => {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const found: unknown = Reflect.get(value, key);
-  return typeof found === 'string' ? found : undefined;
-};
 
 // A PDF render uploads the file to OneDrive. ask-marcel-office-sync does not send a file of the disk there, so a kind
 // that needs the render gives its text alone (a deck), or fails with this reason.
@@ -27,7 +21,7 @@ const NO_RENDER: DriveReaderError = {
 export const createDiskFileReader = (call: MarcelCall, path: string): ConvertReader => {
   const textOf = async (params: Record<string, string>): Promise<Result<string, DriveReaderError>> => {
     const raw = await call('convert-local-file-to-markdown', params, true);
-    return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+    return raw.ok ? ok(convertedText(raw.value)) : raw;
   };
   return {
     markdown: async (_ref, options) => textOf({ path, includeMetadata: 'true', ...(options?.pictures === true ? { inlineImages: 'true' } : {}) }),
