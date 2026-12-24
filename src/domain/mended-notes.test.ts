@@ -16,6 +16,7 @@ describe('the line about older files that have their whole text now', () => {
 
 describe('the mark that the carried mails of a source were looked through', () => {
   it('is only true, and comes back from the state of each source', () => {
+    expect([true, false, 'true', undefined].map((cutAsked) => carriedMarkOf({ cutAsked }))).toStrictEqual([{ cutAsked: true }, {}, {}, {}]);
     expect([true, false, 'true', undefined].map((carriedMended) => carriedMarkOf({ carriedMended }))).toStrictEqual([{ carriedMended: true }, {}, {}, {}]);
     const states = [
       parseMailboxState(JSON.parse(serializeMailboxState({ ...emptyMailboxState(), ...CARRIED_MENDED }))),
