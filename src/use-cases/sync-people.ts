@@ -4,6 +4,7 @@ import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { Colleague, FileOf } from '../domain/directory.ts';
 import {
+  PEOPLE_COMMAND,
   PEOPLE_ID,
   PEOPLE_NAME,
   PEOPLE_STATE_VERSION,
@@ -304,8 +305,9 @@ const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: Peop
   const saved = await save(deps, input, done);
   if (!saved.ok) return saved;
   const notes = withGaveUp({ ...done.notes, givenUp: givenUpNotes(done.state.retry) }, gaveUpNotes(before.retry, done.state.retry));
-  await writeReport(deps, input, peopleRoot(deps.kbRoot), PEOPLE_NAME, done.summary, notes);
-  return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: done.summary, notes });
+  const told = notes.failed.length + notes.givenUp.length === 0 ? notes : { ...notes, askAgain: PEOPLE_COMMAND };
+  await writeReport(deps, input, peopleRoot(deps.kbRoot), PEOPLE_NAME, done.summary, told);
+  return ok({ id: PEOPLE_ID, kind: KIND, source: PEOPLE_NAME, summary: done.summary, notes: told });
 };
 
 export const createSyncPeople =
