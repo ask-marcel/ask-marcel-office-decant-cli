@@ -234,6 +234,54 @@ describe('a source that gets no answer', () => {
   });
 });
 
+describe('a source that waits for something that never comes', () => {
+  it('stops after an hour in which nothing of it goes on', async () => {
+    const { waits, call, pass, said } = bench(() => ({ gives: ok('read') }));
+    const reading = waits.source('team', async () => {
+      await call('read', {});
+      return new Promise<void>(() => {});
+    });
+    await Bun.sleep(5);
+    pass(59 * MINUTE);
+    expect(said).not.toContain('stop team');
+    pass(MINUTE);
+
+    expect(await Promise.race([reading, Bun.sleep(500).then(() => 'hangs')])).toBeUndefined();
+    expect(said.at(-1)).toBe('stop team');
+  });
+
+  it('goes on while it converts, writes, or reads the disk for longer than that', async () => {
+    for (const work of ['here', 'onDisk'] as const) {
+      const { waits, pass, said } = bench(() => ({ gives: ok('read') }));
+      let end = (): void => {};
+      const reading = waits.source('site', async () => {
+        await waits[work](async () => new Promise<void>((resolve) => (end = resolve)));
+        return 'done';
+      });
+      pass(90 * MINUTE);
+      end();
+
+      expect(await reading).toBe('done');
+      expect(said).not.toContain('stop site');
+    }
+  });
+
+  it('counts the time from the last thing that ended', async () => {
+    const { waits, pass, said } = bench(() => ({ gives: ok('read') }));
+    const reading = waits.source('site', async () => {
+      for (let at = 0; at < 4; at += 1) {
+        await Bun.sleep(1);
+        pass(35 * MINUTE);
+        await waits.here(async () => {});
+      }
+      return 'done';
+    });
+
+    expect(await reading).toBe('done');
+    expect(said).not.toContain('stop site');
+  });
+});
+
 describe('the sources after one that got no answer at all', () => {
   const stopsAfter = async (at: Bench): Promise<number> => {
     const from = at.now();

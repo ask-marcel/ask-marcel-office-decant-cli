@@ -343,7 +343,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const graph = given(overrides.api, () => realApi(child, logger, config.interactive));
   const waits = realWaits(prompt, progress, clock, config, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
   // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
-  const files = whileRunning(ledger.files, waits.onDisk);
+  const files = whileRunning(ledger.files, waits);
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
   const convertBytes: ConvertBytes = async (...given) => waits.here(async () => child.bytes(...given));

@@ -12,6 +12,10 @@ const TOO_LONG_WAITS = 3;
 // How long the next sources go on without one good answer, once a source got none at all.
 const SHORT_SILENCE_MS = 2 * 60_000;
 
+// How long a source may stand with no call, no wait and no file on its way. It then waits for something that
+// never comes. Work in memory shows nothing either, so this is far more than any of it takes.
+const STANDS_STILL_MS = 60 * 60_000;
+
 const LOOK_EVERY_MS = 5_000;
 
 // A wait worth a line: the shorter ones pass before anybody asks why nothing moves.
@@ -45,7 +49,7 @@ export type Waits = {
   readonly asked: <T>(ask: () => Promise<T>, isAnswer: (given: T) => boolean) => Promise<T>;
   // Waits, or says at once that the wait is too long to make.
   readonly pause: (ms: number) => Promise<boolean>;
-  // Does work that asks Microsoft nothing, the conversion of a file mostly. It is no silence.
+  // Does work that asks Microsoft nothing: converts a file, or reads the disk. It is no silence.
   readonly here: <T>(work: () => Promise<T>) => Promise<T>;
 };
 
@@ -89,6 +93,9 @@ type Running = {
   readonly kind: SourceKind | undefined;
   readonly silence: Silence;
   readonly changes: Set<Promise<unknown>>;
+  // How much of its work is open now, and when the last of it ended.
+  open: number;
+  moved: number;
   answered: boolean;
   tooLong: number;
   stopped: boolean;
@@ -103,6 +110,8 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
     kind,
     silence: createSilence(now),
     changes: new Set(),
+    open: 0,
+    moved: now(),
     answered: false,
     tooLong: 0,
     stopped: false,
@@ -117,7 +126,11 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
   // against the items it did not reach, and its state stays as the last save left it.
   const goingOn = async <T>(of: Running, work: () => Promise<T>): Promise<T> => {
     if (of.stopped) return NEVER;
-    const done = await work();
+    of.open += 1;
+    const done = await work().finally(() => {
+      of.open -= 1;
+      of.moved = now();
+    });
     return of.stopped ? NEVER : done;
   };
 
@@ -133,12 +146,14 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
     if (of.tooLong >= TOO_LONG_WAITS) of.stop();
   };
 
+  const standsStill = (of: Running): boolean => of.open === 0 && now() - of.moved >= STANDS_STILL_MS;
+
   // Looks at a source again and again: it stops after too long a silence, and else says now and then that it works.
   const watched = (of: Running, kind: SourceKind): (() => void) => {
     let told = now();
     return deps.every(LOOK_EVERY_MS, () => {
       const limit = nobodyAnswers ? Math.min(SHORT_SILENCE_MS, deps.silenceMs) : deps.silenceMs;
-      if (of.silence.read() >= limit) return of.stop();
+      if (of.silence.read() >= limit || standsStill(of)) return of.stop();
       if (now() - told < ALIVE_EVERY_MS) return;
       told = now();
       deps.say.alive(kind);
