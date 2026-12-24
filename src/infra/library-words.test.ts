@@ -111,6 +111,60 @@ describe('what the library leaves out of the text of a file', () => {
   }, 60_000);
 });
 
+// A mail that is a file quotes mails that no other note has.
+describe('the earlier mails that a mail kept as a file quotes', () => {
+  const quoting = (earlier: string): string => `<p>Yes, the barn.</p><div id="divRplyFwdMsg"><b>From:</b> Sam<br><b>Sent:</b> Monday</div><p>${earlier}</p>`;
+  const mail = (earlier: string): Uint8Array =>
+    new TextEncoder().encode(`From: jane@example.com\r\nSubject: Re: Venue\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${quoting(earlier)}`);
+  // Venue.eml, a mail as above, in a zip.
+  const ZIP = Buffer.from(
+    'UEsDBBQAAAAAAAAAIQDhfTel2wAAANsAAAAJAAAAVmVudWUuZW1sRnJvbTogamFuZUBleGFtcGxlLmNvbQ0KU3ViamVjdDogUmU6IFZlbnVlDQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBlOiB0ZXh0L2h0bWw7IGNoYXJzZXQ9dXRmLTgNCg0KPHA+WWVzLCB0aGUgYmFybi48L3A+PGRpdiBpZD0iZGl2UnBseUZ3ZE1zZyI+PGI+RnJvbTo8L2I+IFNhbTxicj48Yj5TZW50OjwvYj4gTW9uZGF5PC9kaXY+PHA+SXMgdGhlIGJhcm4gZnJlZT88L3A+UEsBAhQDFAAAAAAAAAAhAOF9N6XbAAAA2wAAAAkAAAAAAAAAAAAAAIABAAAAAFZlbnVlLmVtbFBLBQYAAAAAAQABADcAAAACAQAAAAA=',
+    'base64'
+  );
+  const FILE = '/me/messages/m1/attachments/a1';
+
+  const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: 60_000, scratch });
+
+  const attached = async (answers: Answers): Promise<string> => {
+    const read = await createMailReaderFromCall(createMarcelCall(apiOf(answers)), child.bytes).attachmentMarkdown('m1', 'a1');
+    return read.ok ? read.value : read.error.message;
+  };
+  const base64Of = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
+
+  it('are in the text of a saved mail, however long they are', async () => {
+    const saved = mail(`Is the barn free? ${'All of the guests. '.repeat(100_000)}The end.`);
+    const text = await attached({ [FILE]: { '@odata.type': '#microsoft.graph.fileAttachment', id: 'a1', name: 'Venue.eml', contentBytes: base64Of(saved) } });
+
+    expect(text).toContain('Yes, the barn.');
+    expect(text).toContain('Is the barn free?');
+    expect(text).toContain('The end.');
+    expect(text).not.toContain('Quoted reply chain');
+  }, 60_000);
+
+  it('are in the text of a mail attached to a mail', async () => {
+    const attachment = { '@odata.type': '#microsoft.graph.itemAttachment', id: 'a1', name: 'Re: Venue' };
+    const source = mail('Is the barn free?');
+    const text = await attached({
+      [FILE]: attachment,
+      [`${FILE}?$expand`]: { ...attachment, item: { '@odata.type': '#microsoft.graph.message', subject: 'Re: Venue' } },
+      [`${FILE}/$value`]: { contentType: 'message/rfc822', size: source.byteLength, base64: base64Of(source) },
+    });
+
+    expect(text).toContain('Is the barn free?');
+    expect(text).not.toContain('Quoted reply chain');
+  }, 60_000);
+
+  it('are in the text of a mail in a zip', async () => {
+    const path = join(scratch, 'Venue.zip');
+    await Bun.write(path, ZIP);
+    const api = apiOf({});
+    const local = { ...api.commands['convert-local-file-to-markdown'], executeLocal: async (_fs: unknown, params: Record<string, string>): Promise<Answer> => child.path(params) };
+    const entries = await createDriveReaderFromApi({ ...api, commands: { 'convert-local-file-to-markdown': local as MarcelCommand } }).localArchive(path);
+
+    expect(entries.ok && entries.value[0]?.text).toContain('Is the barn free?');
+  }, 60_000);
+});
+
 describe('a PDF that is damaged', () => {
   it('is told from a scanned one by the words of the library', async () => {
     const bytes = { contentType: 'application/pdf', size: 8, base64: Buffer.from('%PDF-1.7').toString('base64') };
