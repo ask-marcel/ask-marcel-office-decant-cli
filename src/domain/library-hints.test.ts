@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { inPlainWords, oldLosses } from './library-hints.ts';
+import { inPlainWords, oldLosses, quotedPart } from './library-hints.ts';
 
 // The sentences of the library, as version 3.2.0 writes them; `library-words.test.ts` takes them from its commands.
 const large = (cells: string, rows: string, columns: string, cap: string): string =>
@@ -67,6 +67,8 @@ describe('what a note of an earlier version lacks', () => {
     ['the mails that a mail quoted', `Yes, the barn.\n\n${HTML}\n`, ['quoted']],
     ['the mails that a mail of plain text quoted', `Yes, the barn.\n\n${PLAIN}`, ['quoted']],
     ['the mails that a forwarded mail quoted', `> Yes.\n>\n> ${HTML}`, ['quoted']],
+    ['the mails of a quote in a list', `-   ${HTML}`, ['quoted']],
+    ['the mails of a quote in a numbered list', `1.  ${HTML}`, ['quoted']],
     ['both', `${HTML}\n\n${TABLE}`, ['table', 'quoted']],
   ] as const)('%s is told by the sentence of the library', (_what, note, lacks) => {
     expect(oldLosses(note)).toEqual([...lacks]);
@@ -80,5 +82,15 @@ describe('what a note of an earlier version lacks', () => {
     ['an empty note', ''],
   ])('%s lacks nothing', (_what, note) => {
     expect(oldLosses(note)).toStrictEqual([]);
+  });
+});
+
+describe('the earlier mails that a file quotes', () => {
+  it.each(['Venue.eml', 'Venue.MSG', 'Files.zip'])('are asked for in %s', (name) => {
+    expect(quotedPart(name)).toEqual({ keepQuoted: 'true' });
+  });
+
+  it.each(['Budget.xlsx', 'Notes.msg.docx', 'eml'])('are not asked for in %s, which is no mail and holds none', (name) => {
+    expect(quotedPart(name)).toEqual({});
   });
 });
