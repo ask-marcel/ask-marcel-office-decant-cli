@@ -13,6 +13,8 @@ import { compareText } from './utilities/compare-text.ts';
 import { parseFolderRoles } from './folder-role.ts';
 import { parseLostMail } from './lost-mail.ts';
 import type { LostMailMark } from './lost-mail.ts';
+import { parseAskFirst } from './ask-first.ts';
+import type { AskFirst } from './ask-first.ts';
 import { parseUnresolved } from './unresolved-mail.ts';
 import type { UnresolvedMail } from './unresolved-mail.ts';
 import type { FolderRoles } from './folder-role.ts';
@@ -162,6 +164,8 @@ export type MailboxState = {
   readonly folderRoles?: FolderRoles;
   // The conversations whose thread is not known yet. Additive: a file from before holds none.
   readonly unresolved?: UnresolvedMail;
+  // The folders the next run asks for first. Additive: a file from before holds none.
+  readonly askFirst?: AskFirst;
 } & PruneMark &
   PicturesMark &
   LostMailMark;
@@ -318,6 +322,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     ...wellKnownOf(raw['wellKnown']),
     ...parseFolderRoles(raw['folderRoles']),
     ...parseUnresolved(raw['unresolved']),
+    ...parseAskFirst(raw['askFirst']),
     ...parseLostMail(raw),
     ...pruneMarkOf(raw),
     ...picturesMarkOf(raw),
@@ -343,6 +348,12 @@ export const withFolderCursor = (state: MailboxState, folderId: string, name: st
 
 // The folders this sweep passed over, as the listing named them, in place of the ones before. By id,
 // so a listing that gives the same folders in another order leaves the state file as it was.
+// A folder that the mailbox no longer has.
+export const withoutFolder = (state: MailboxState, folderId: string): MailboxState => ({
+  ...state,
+  folders: Object.fromEntries(Object.entries(state.folders).filter(([id]) => id !== folderId)),
+});
+
 export const withUnsweptFolders = (state: MailboxState, folders: ReadonlyArray<MailFolder>): MailboxState => ({
   ...state,
   unsweptFolders: Object.fromEntries(folders.map((folder) => [folder.id, folder.name] as const).toSorted(([left], [right]) => compareText(left, right))),
