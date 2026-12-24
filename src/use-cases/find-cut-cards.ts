@@ -1,4 +1,5 @@
 import { cardsOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
+import type { HeldFiles } from '../domain/cut-files.ts';
 import type { Files } from './ports/files.ts';
 
 type Reading = Pick<Files, 'readText'>;
@@ -19,11 +20,13 @@ export const findCutCards = async (files: Reading, held: ReadonlyArray<string>):
   return cut;
 };
 
-export const countRepairedCards = async (files: Reading, cards: CutCards): Promise<number> => {
+// How many of these cards are better now. One that the disk did not give before is not told as one: it was maybe whole.
+export const countRepairedCards = async (files: Reading, cards: CutCards, held: HeldFiles): Promise<number> => {
   let repaired = 0;
   for (const [card, before] of cards) {
+    if (before === undefined) continue;
     const text = await files.readText(card);
-    if (text.ok && isRepaired(before, text.value)) repaired += 1;
+    if (text.ok && isRepaired({ card, before, now: text.value }, held)) repaired += 1;
   }
   return repaired;
 };
