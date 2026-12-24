@@ -31,7 +31,7 @@ export const refusedNow = (entries: ReadonlyArray<RefusedLink>, where: string, l
   return [...others, ...own];
 };
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null;
 
 const linkOf = (raw: unknown): LinkAddress | undefined => {
   if (!isRecord(raw)) return undefined;
