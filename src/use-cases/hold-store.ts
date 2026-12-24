@@ -2,16 +2,18 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { LOCK_FILE, heldMessage, isElsewhere, isOtherProcess, lockText, parseLock, watchingMessage } from '../domain/store-lock.ts';
 import type { LockRecord } from '../domain/store-lock.ts';
+import type { LockGuard } from './lock-guard.ts';
 import type { Clock } from './ports/clock.ts';
 import type { LockBeat, LockFile, ProcessAlive, ProcessStart } from './ports/lock-file.ts';
 
 // With no `start`, a lock holds while any process has its process id. With no `beat`, a lock from another place is
-// judged like one from here. `show`: tells a person why the run waits, and '' takes the text away.
+// judged like one from here. `guard`: sees when another run took the lock of this one over. `show`: tells a person why the run waits, and '' takes the text away.
 export type HoldStoreDeps = {
   readonly lock: LockFile;
   readonly alive: ProcessAlive;
   readonly start?: ProcessStart;
   readonly beat?: LockBeat;
+  readonly guard?: LockGuard;
   readonly show?: (text: string) => void;
   readonly pid: number;
   readonly clock: Clock;
@@ -106,9 +108,11 @@ export const createHoldStore =
     const record: LockRecord = { pid: deps.pid, started: deps.clock.nowIso(), command, ...(mark !== undefined && { mark }) };
     const taken = await take(deps, record);
     if (!taken.ok) return taken;
-    const stop = deps.beat?.start();
+    deps.guard?.keep(lockText(record));
+    const stop = deps.beat?.start(deps.guard?.look);
     const done = await work();
     await stop?.();
+    deps.guard?.free();
     await release(deps, record);
     return ok(done);
   };

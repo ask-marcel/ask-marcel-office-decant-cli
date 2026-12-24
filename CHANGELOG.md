@@ -52,6 +52,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   A lock of 0.3.0 does not hold them: delete such a file by hand if it stays.
 - Two computers, or two containers, that share one knowledge base no longer write at the same time. A run moves the time of
   its lock while it works. A run in another place waits for up to 5 minutes, and takes the lock only when this time stands still.
+  A computer that slept in the middle of its run, and lost its lock, writes nothing more and stops with exit code 4.
 - Two runs that start at the same moment after a run that was cut off no longer both write: only one of them gets the lock.
 - **After a stopped run, the change file names the older version again.** Before, when a run was stopped after it moved a
   note to `_archive/` and before it saved its state, the next row of that note had no `archive_path`, and a note that

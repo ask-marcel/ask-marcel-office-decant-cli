@@ -181,8 +181,8 @@ the other one. So a run changes the time of `kb/.sync.lock` each 15 seconds whil
 lock from another place, it looks at this time for up to 5 minutes. When the time changes, the other run works,
 and this one stops with exit code 4. When the time stands still, the other run is gone, and this one takes the
 lock and goes on. It compares no clocks. This is also so for a container that starts again after a crash. A
-computer that sleeps in the middle of a run for more than 5 minutes looks gone too: do not start a run on the
-second computer in that time.
+computer that sleeps in the middle of a run looks gone too. When it wakes up and another run took its lock, it
+writes nothing more and stops with exit code 4. All that it saved stays, and a later run goes on from there.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 
