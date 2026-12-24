@@ -377,7 +377,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // A channel post renders through the library, the way a mail message does, so a team needs the
   // reader, somewhere to write, and a clock, and none of the conversion machinery.
   const team = given(overrides.team, () => createTeamReaderFromCall(createMarcelCall(api)));
-  const syncTeam = createSyncTeam({ lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown });
+  const syncTeam = lastTries.fromZero(
+    createSyncTeam({ lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
+  );
   // The directory is enumerated through the Teams, so it borrows the team reader's listing.
   const people = given(overrides.people, () => createPeopleReaderFromCall(createMarcelCall(api)));
   const syncPeople = createSyncPeople({ reader: people, teams: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
@@ -389,22 +391,24 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // A chat pulls the files its messages shared the way a mail thread pulls a linked file, so it takes
   // the drive reader and the converter the libraries use.
   const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), child.bytes));
-  const syncChats = createSyncChats({
-    lastTries,
-    reader: chat,
-    drive: reader,
-    convertFile,
-    files,
-    clock,
-    logger,
-    progress,
-    kbRoot: config.kbRoot,
-    timezone: config.timezone,
-    pathBudget,
-    writeDown,
-  });
+  const syncChats = lastTries.fromZero(
+    createSyncChats({
+      lastTries,
+      reader: chat,
+      drive: reader,
+      convertFile,
+      files,
+      clock,
+      logger,
+      progress,
+      kbRoot: config.kbRoot,
+      timezone: config.timezone,
+      pathBudget,
+      writeDown,
+    })
+  );
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
-  const syncNotebook = createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
+  const syncNotebook = lastTries.fromZero(createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
   const syncLists = createSyncLists({ reader: list, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const plan = given(overrides.plan, () => createPlanReaderFromCall(createMarcelCall(api), config.timezone));
