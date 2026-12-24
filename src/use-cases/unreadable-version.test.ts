@@ -199,6 +199,16 @@ describe('a linked PDF whose new version nobody can read', () => {
     expect(cards.filter(([path, text]) => !path.startsWith('kb/_archive/') && text.includes('converted i1'))).toStrictEqual([]);
   });
 
+  it('keeps a text that has no pictures in the archive when its card cannot be read for the moment', async () => {
+    const files = createFilesFake();
+    const good = await linked(files, book('c1'), REFUSED);
+    const readText: FilesFake['readText'] = async (path) =>
+      path.endsWith('/_linked/Costs.xlsx.md') ? { ok: false, error: { kind: 'read-failed', path, message: 'EBUSY' } } : files.readText(path);
+    await linked({ ...files, readText }, book('c1'), NO_ACCESS, good.thread);
+
+    expect(files.written.get(ASIDE.replace('Contract.pdf', 'Costs.xlsx'))).toContain('converted i1');
+  });
+
   it('is put aside one time, not at each later answer', async () => {
     const files = createFilesFake();
     const large = item('c2', { size: 2 * 1024 * 1024 });
