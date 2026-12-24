@@ -434,7 +434,9 @@ const unreadItem = async (deps: LinkDeps, link: LinkedFile, error: DriveReaderEr
   const refused = refusedForGood(error);
   if (!refusedAccess(error)) deps.logger.warn('linked.failed', { itemId: link.itemId, name: link.name, cause: error.kind });
   if (refused !== undefined) {
-    const keeps = held !== undefined && (await holdsGood(deps.files, held));
+    // Without a version the card tells, also in a state from before the versions: one that only gives a reason is
+    // written again with the reason of today.
+    const keeps = held !== undefined && (await holdsGood(deps.files, { ...held, landed: held.version !== undefined }));
     return { skipped: { path: link.name, reason: refused }, refused: true, ...(keeps ? { keepsText: true as const } : {}) };
   }
   return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
