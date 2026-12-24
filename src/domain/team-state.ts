@@ -173,6 +173,30 @@ export const channelWork = (state: TeamState, channelId: string, posts: Readonly
   return { write, archive };
 };
 
+// How far back a read of a channel from its start goes: Teams gives the messages of the last eight months.
+const REACH_MONTHS = 8;
+
+const reachOf = (nowIso: string, since: string | undefined): string => {
+  const back = new Date(nowIso);
+  back.setUTCMonth(back.getUTCMonth() - REACH_MONTHS);
+  const teams = back.toISOString();
+  return since !== undefined && teams < since ? since : teams;
+};
+
+// The posts of a channel that its read from the start should have named and did not. A post that was deleted
+// before the channel had a cursor is one: no later read names it.
+export const unnamedPosts = (
+  state: TeamState,
+  channelId: string,
+  posts: ReadonlyArray<ChannelPost>,
+  nowIso: string,
+  since?: string
+): ReadonlyArray<{ readonly id: string; readonly record: PostRecord }> => {
+  const named = new Set(posts.map((post) => post.id));
+  const reach = reachOf(nowIso, since);
+  return Object.entries(state.channels[channelId]?.posts ?? {}).flatMap(([id, record]) => (named.has(id) || isBefore(record.lastModified, reach) ? [] : [{ id, record }]));
+};
+
 export type PlannedPost = { readonly post: ChannelPost; readonly file: string };
 
 // The day a post was first posted where the knowledge base counts its days, as mail, the calendar and
