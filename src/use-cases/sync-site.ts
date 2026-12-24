@@ -218,6 +218,9 @@ export const createSyncSite =
     let summary = EMPTY;
     let notes = NO_NOTES;
     for (const drive of input.drives) {
+      // The libraries come in the same order in each run: one whose documents never answer would else keep
+      // the later ones from their turn.
+      deps.lastTries?.startAgain?.();
       const tried = await syncDrive(deps, input, drive, state, statePath);
       const outcome = unlisted(tried) ? unread(deps, drive, tried.error) : tried;
       if (!outcome.ok) return outcome;

@@ -43,7 +43,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   come back by themselves. A file of a mail or of a group inbox thread waits until the thread gets a new message; for
   a mail, `ask-marcel-office-sync get` with its address gets the mail with its files. A document waits until somebody
   changes it, if ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source
-  in a row, the run stops these tries for that source, and the next run goes on.
+  in a row, the run stops these tries for that source, and the next run goes on. Each document library of a site
+  counts for itself.
 - **A Planner task that Microsoft 365 refuses for some time costs one question a day.** Before, each run asked for it
   again with all the waits, and after three runs it said nothing. Now a task that failed in three runs is asked for one
   time a day, with no wait, and named on each day that refuses it. Its note comes when Microsoft 365 answers.

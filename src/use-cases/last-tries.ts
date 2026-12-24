@@ -3,8 +3,11 @@ import type { WithoutWaits } from './ports/without-waits.ts';
 // The one try a day of an item out of tries. `busy` tells whether the answer says that Microsoft is busy
 // or does not answer, or nothing when it cannot tell. Nothing comes back for an item that was not asked
 // for: it stays as it was, and the next run asks for it. `patient` keeps the waits, for a read of many
-// pages, which one busy page would end.
-export type LastTries = <T>(work: () => Promise<T>, busy: (answer: T) => boolean | undefined, patient?: boolean) => Promise<T | undefined>;
+// pages, which one busy page would end. `startAgain` starts the count again, for the next part
+// of a source whose parts follow each other in a fixed order.
+export type LastTries = (<T>(work: () => Promise<T>, busy: (answer: T) => boolean | undefined, patient?: boolean) => Promise<T | undefined>) & {
+  readonly startAgain?: () => void;
+};
 
 // The tries of a run. `fromZero` gives the same sync, with its count started again each time it begins.
 export type RunLastTries = LastTries & { readonly fromZero: <I, R>(sync: (input: I) => Promise<R>) => (input: I) => Promise<R> };
@@ -24,11 +27,15 @@ export const createLastTries = (withoutWaits: WithoutWaits): RunLastTries => {
     if (refused !== undefined) inARow = refused ? inARow + 1 : 0;
     return answer;
   };
+  const startAgain = (): void => {
+    inARow = 0;
+  };
   return Object.assign(lastTries, {
+    startAgain,
     fromZero:
       <I, R>(sync: (input: I) => Promise<R>) =>
       async (input: I): Promise<R> => {
-        inARow = 0;
+        startAgain();
         return sync(input);
       },
   });
