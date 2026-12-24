@@ -1825,7 +1825,8 @@ Limits:
   a chat that ask-marcel-office-sync follows already.
 - A pasted picture is at most 800 pixels on its long side, because the library downloads the small
   view that Teams makes (see `docs/request-teams-chat-library.md`).
-- The `--since` day is counted in UTC for a chat, as for mail.
+- The `--since` day is counted in UTC for a chat, as for mail. To write the note of that day again, ask-marcel-office-sync reads
+  the chat from the day before it. It files nothing from before the `--since` day.
 
 ### What a group inbox sync writes
 

@@ -214,13 +214,14 @@ describe('a message that Teams hands over late', () => {
     expect(noteOf(files, DAY_12)).toContain('message late');
   });
 
-  it('no message before the kept day is read for it', async () => {
+  it('on the kept day itself it is filed, with no message from before that day', async () => {
     const files = createFilesFake();
     await run(files, holding([M1, M2]), '2026-11-12');
 
     const { days } = await run(files, holding([M1, LATE, M2, M3]), '2026-11-12');
 
-    expect(days).toEqual([`${BUDGET}:2026-11-12`]);
+    expect(days).toEqual([`${BUDGET}:2026-11-12`, `${BUDGET}:2026-11-11`]);
+    expect(noteOf(files, DAY_12)).toContain('message late');
   });
 
   it('the day before the late day is the kept day itself: it is read, and the late message is filed', async () => {

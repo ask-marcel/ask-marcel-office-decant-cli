@@ -46,6 +46,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   with its next message.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
+- **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
+  a message of the afternoon did not come after a run in the morning, and a picture that failed one time stayed
+  "picture not saved".
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
   `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
   goes on.

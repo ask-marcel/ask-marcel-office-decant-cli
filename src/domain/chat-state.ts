@@ -271,21 +271,44 @@ export const dayWork = (record: ChatRecord | undefined, readFromDay: string | un
 
 // The day to read a chat from again, when the read holds a message that the note of a day it holds only
 // a part of does not: Teams handed it over late, with its own, earlier time. That is the first day of the
-// read, and west of UTC also the day before it. The read then starts one day before the late day, but
-// never before the kept day. A day filed before ask-marcel-office-sync kept the ids of its messages
-// cannot say what it holds, and is read again.
+// read, and west of UTC also the day before it. The read then starts one day before the late day. A day
+// filed before ask-marcel-office-sync kept the ids of its messages cannot say what it holds, and is read
+// again. The last day filed and a day that waits for a file or a picture are read again too when the kept
+// day cut them: the read that starts on the kept day never holds such a day whole, so a new message, the
+// picture or a deletion would never reach its note.
 const holdsLate = (filed: DayRecord, part: DayMessages): boolean => {
   const known = filed.ids;
   return known === undefined || part.messages.some((message) => known[message.id] === undefined);
 };
+
+const daysCut = (record: ChatRecord | undefined, from: string | undefined): ReadonlyArray<string> => {
+  const days = Object.keys(record?.days ?? {}).toSorted(compareText);
+  const open = days.filter((day, at) => record?.days[day]?.hash === '' || at === days.length - 1);
+  return open.filter((day) => !isWhole(day, from)).flatMap((day) => dayBefore(day) ?? []);
+};
+
+// The local day on which the kept day opens can be the day before it, west of UTC, and holding that one
+// whole takes one day more. A day further back is out of reach.
+const inReachOf = (day: string, since: string | undefined): boolean => since === undefined || day >= (dayBefore(dayBefore(since) ?? '') ?? since);
 
 export const lateFrom = (record: ChatRecord | undefined, from: string | undefined, days: ReadonlyArray<DayMessages>, since: string | undefined): string | undefined => {
   const late = days.flatMap((part) => {
     const filed = record?.days[part.day];
     return filed !== undefined && !isWhole(part.day, from) && holdsLate(filed, part) ? (dayBefore(part.day) ?? []) : [];
   });
-  return late.filter((day) => laterOf(day, since) === day).toSorted(compareText)[0];
+  return [...late, ...daysCut(record, from)].filter((day) => inReachOf(day, since)).toSorted(compareText)[0];
 };
+
+// The messages that belong in the notes: a read that starts before the kept day, to hold a day whole, also
+// brings what was said before it. Of that, only what a note holds already stays, so a note never loses the
+// hours that an earlier kept day gave it.
+export const withinKept = (record: ChatRecord | undefined, days: ReadonlyArray<DayMessages>, since: string | undefined): ReadonlyArray<DayMessages> =>
+  days.flatMap(({ day, messages }) => {
+    const filed = record?.days[day];
+    const holds = (message: ChatMessage): boolean => filed !== undefined && (filed.ids === undefined || filed.ids[message.id] !== undefined);
+    const kept = messages.filter((message) => !isBefore(message.sent, since) || holds(message));
+    return kept.length === 0 ? [] : [{ day, messages: kept }];
+  });
 
 // The record of a chat as this run found it: the name follows the chat, the folder stays.
 export const chatRecord = (read: ChatRead, before: ChatRecord | undefined, since: string | undefined, cuts: ReadonlyArray<ZoneCut> = []): ChatRecord => ({

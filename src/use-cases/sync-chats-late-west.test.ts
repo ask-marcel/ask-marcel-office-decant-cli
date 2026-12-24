@@ -82,13 +82,14 @@ describe('a late message in a zone west of UTC', () => {
     expect(noteOf(files, '2026-11-12')).toContain('message late2');
   });
 
-  it('that would need a day before the kept day is left, and the late message of the next day is still filed', async () => {
+  it('on the kept day is filed too, and so is the late message of the next day', async () => {
     const files = createFilesFake();
     await run(files, holding([D11, D12, D13]), '2026-11-11');
 
     const { days } = await run(files, holding([D11, LATE, D12, message('late2', '2026-11-12T17:00'), D13, NEW]), '2026-11-11');
 
-    expect(days).toEqual(['2026-11-12', '2026-11-11']);
+    expect(days).toEqual(['2026-11-12', '2026-11-10']);
+    expect(noteOf(files, '2026-11-11')).toContain('message late');
     expect(noteOf(files, '2026-11-12')).toContain('message late2');
   });
 
