@@ -3,16 +3,20 @@ import {
   datedOn,
   NOTHING_CHOSEN,
   hasNoAccess,
+  isDone,
   isResting,
   justLostAccess,
   missingOfAsked,
   missingOfSource,
+  missesItsList,
   partsMissing,
+  partsMissingOf,
   refusedOn,
   sourceOfKey,
   withAsked,
   withSource,
   withoutAsked,
+  withoutPeople,
   withoutSource,
 } from '../domain/chosen-sources.ts';
 import type { Asked, Chosen, ChosenSource, Part, Refusal } from '../domain/chosen-sources.ts';
@@ -43,7 +47,8 @@ export type FirstCopy = {
   readonly named: (ran: ReadonlyArray<SourceRun>) => ReadonlyArray<SourceRun>;
 };
 
-export type SettledRun = { readonly run?: SourceRun; readonly error?: StepError };
+// `unlisted` is said on the screen, and stops nothing: the source itself was synced.
+export type SettledRun = { readonly run?: SourceRun; readonly error?: StepError; readonly unlisted?: StepError };
 
 // What a lapsed sign-in fails with. It ends a run where any other refusal does not, since every source
 // after it would fail the same way.
@@ -54,8 +59,11 @@ const FULL_DISK = /\b(?:ENOSPC|EDQUOT|EROFS)\b/;
 
 export const stopsTheRun = (error: StepError): boolean => error.cause === SIGNED_OUT || (error.cause === 'write-failed' && FULL_DISK.test(error.message));
 
-// Causes that say there is nothing to wait for: a name nobody answers to, or nothing chosen of a source.
-const NOTHING_TO_WAIT_FOR = new Set(['bad-choice', 'no-library', 'no-channel']);
+// The answer of the person to which libraries or channels to take is no choice.
+const NO_CHOICE = 'bad-choice';
+
+// The list came, and it holds nothing of what was chosen.
+const NOTHING_THERE = new Set(['no-library', 'no-channel']);
 
 const FORBIDDEN = 403;
 
@@ -135,7 +143,7 @@ const refusedPart = (part: Part, refused: RefusedPart | undefined, today: string
 type Settling = { readonly today: string; readonly landed: ReadonlySet<string>; readonly refused: ReadonlyMap<string, RefusedPart> };
 
 const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): { readonly source: ChosenSource | undefined; readonly run: SourceRun } => {
-  if (held.parts === undefined) return { source: run.refusedParts === undefined && held.kind !== 'site' && held.kind !== 'team' ? undefined : held, run };
+  if (held.parts === undefined) return { source: held.kind === 'site' || held.kind === 'team' ? held : undefined, run };
   const left = held.parts.filter((part) => !settling.landed.has(part.id));
   let told = run;
   const parts = left.map((part) => {
@@ -146,7 +154,13 @@ const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): {
     told = partTold(told, part, after, refused, reason);
     return after;
   });
-  return { source: parts.length === 0 ? undefined : { ...held, parts }, run: told };
+  const after = { ...held, parts };
+  return { source: isDone(after) ? undefined : after, run: told };
+};
+
+const withoutDone = (chosen: Chosen, key: string): Chosen => {
+  const held = sourceOfKey(chosen, key);
+  return held === undefined || isDone(held) ? withoutSource(chosen, key) : chosen;
 };
 
 const unchanged = async (): Promise<Result<void, StepError>> => ok(undefined);
@@ -167,6 +181,22 @@ const refusalTold = (source: Named, name: string, before: Refusal, after: Refusa
 
 const afterRefusal = <T extends Refusal>(entry: T, error: StepError, today: string): T => ({ ...(lasts(error) ? refusedOn(entry, today) : entry), reason: errorText(error) });
 
+// A source that was synced while the list of what was chosen of it later was refused.
+const listTold = (run: SourceRun, before: ChosenSource, after: ChosenSource, error: StepError): SourceRun => {
+  const name = sourceLabel(before);
+  const note = { path: name, reason: errorText(error), place: name };
+  if (hasNoAccess(before)) return run;
+  return justLostAccess(before, after) ? withLastRefusal(run, note, error.status, errorText(error)) : withFailure(run, note);
+};
+
+const settledSource = (held: ChosenSource, run: SourceRun, settling: Settling): SettledRun & { readonly source: ChosenSource | undefined; readonly run: SourceRun } => {
+  const { unlisted, ...synced } = run;
+  const settled = settledParts(held, synced, settling);
+  if (unlisted === undefined || settled.source === undefined) return settled;
+  const after = afterRefusal(settled.source, unlisted, settling.today);
+  return { source: after, run: listTold(settled.run, held, after, unlisted), ...(hasNoAccess(after) ? {} : { unlisted }) };
+};
+
 // A kind taken whole is named after its folder, as a source of that folder that failed would be.
 const askedName = (asked: Asked): string => {
   const folders: Readonly<Partial<Record<SourceKind, string>>> = CATEGORY_FOLDER;
@@ -175,18 +205,22 @@ const askedName = (asked: Asked): string => {
 
 const askedSource = (asked: Asked): Named => ({ kind: asked.kind, id: `asked:${JSON.stringify(asked.ask)}`, name: askedName(asked) });
 
-// The rows of what is still missing: one for each library or channel that is known, else one for the whole.
-const rowsOf = (name: string, entry: Refusal, parts: ReadonlyArray<Part> | undefined): ReadonlyArray<ReportEntry> => {
-  const missing = partsMissing(parts);
-  if (missing.length === 0) return [{ path: name, reason: entry.reason ?? NOT_REACHED }];
-  return missing.map((part) => ({ path: part.name, reason: part.reason ?? NOT_REACHED, place: part.name }));
-};
+// The rows of what is still missing: one for each library or channel that is known, and one for a
+// list still to be read.
+const rowsOf = (name: string, entry: Refusal, missing: ReadonlyArray<Part>, whole: boolean): ReadonlyArray<ReportEntry> => [
+  ...(whole ? [{ path: name, reason: entry.reason ?? NOT_REACHED }] : []),
+  ...missing.map((part) => ({ path: part.name, reason: part.reason ?? NOT_REACHED, place: part.name })),
+];
 
 type Left = { readonly source: Named; readonly name: string; readonly rows: ReadonlyArray<ReportEntry> };
 
 const leftOf = (chosen: Chosen): ReadonlyArray<Left> => [
-  ...chosen.asked.filter((one) => missingOfAsked(one).length > 0).map((one) => ({ source: askedSource(one), name: askedName(one), rows: rowsOf(askedName(one), one, one.of) })),
-  ...chosen.sources.filter((one) => missingOfSource(one).length > 0).map((one) => ({ source: one, name: sourceLabel(one), rows: rowsOf(sourceLabel(one), one, one.parts) })),
+  ...chosen.asked
+    .filter((one) => missingOfAsked(one).length > 0)
+    .map((one) => ({ source: askedSource(one), name: askedName(one), rows: rowsOf(askedName(one), one, partsMissing(one.of), one.of === undefined) })),
+  ...chosen.sources
+    .filter((one) => missingOfSource(one).length > 0)
+    .map((one) => ({ source: one, name: sourceLabel(one), rows: rowsOf(sourceLabel(one), one, partsMissingOf(one), missesItsList(one)) })),
 ];
 
 // The run of a source with a row for each part of it that is missing and that it does not name yet.
@@ -200,11 +234,15 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   if (!loaded.ok) return loaded;
   let chosen = loaded.value;
   const change = async (next: (chosen: Chosen) => Chosen): Promise<Result<void, StepError>> => {
-    const changed = datedOn(next(chosen), today);
+    const changed = datedOn(withoutPeople(next(chosen)), today);
     if (JSON.stringify(changed) === JSON.stringify(chosen)) return unchanged();
     chosen = changed;
     return dryRun ? unchanged() : store.save(chosen);
   };
+  // An earlier version kept the people directory.
+  const cleaned = chosen.sources.some(({ kind }) => kind === 'people') ? await change((now) => now) : ok(undefined);
+  if (!cleaned.ok) return cleaned;
+  const atFirst = chosen;
   const told = async (next: (chosen: Chosen) => Chosen, settled: SettledRun): Promise<Result<SettledRun, StepError>> => {
     const kept = await change(next);
     return kept.ok ? ok(settled) : kept;
@@ -212,7 +250,9 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, StepError>> => {
     const key = sourceKey(source);
     const failed: SettledRun = { run: failedRun(source, sourceLabel(source), errorText(error)), error };
-    if (NOTHING_TO_WAIT_FOR.has(error.cause)) return told((now) => withoutSource(now, key), failed);
+    // A typing error leaves what was chosen as it was before this run.
+    if (error.cause === NO_CHOICE) return told(() => atFirst, failed);
+    if (NOTHING_THERE.has(error.cause)) return told((now) => withoutDone(now, key), failed);
     const before = sourceOfKey(chosen, key);
     if (before === undefined) return ok(failed);
     const after = afterRefusal(before, error, today);
@@ -229,8 +269,11 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
       const held = sourceOfKey(chosen, key);
       if (held === undefined) return ok({ run: outcome.value });
       const refused = new Map((outcome.value.refusedParts ?? []).map((part) => [part.id, part]));
-      const settled = settledParts(held, outcome.value, { today, landed: new Set(await landed()), refused });
-      return told((now) => (settled.source === undefined ? withoutSource(now, key) : changedSource(now, key, () => settled.source ?? held)), { run: settled.run });
+      const settled = settledSource(held, outcome.value, { today, landed: new Set(await landed()), refused });
+      return told((now) => (settled.source === undefined ? withoutSource(now, key) : changedSource(now, key, () => settled.source ?? held)), {
+        run: settled.run,
+        unlisted: settled.unlisted,
+      });
     },
     refuse: async (asked, error) => {
       const after = afterRefusal(asked, error, today);

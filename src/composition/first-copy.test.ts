@@ -170,7 +170,7 @@ describe('several sources in one first copy', () => {
 
     const first = await run(world, {}, ['all']);
     expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
-    expect(missing(first)).toBe(`${NOT_COMPLETE} every team, People`);
+    expect(missing(first)).toBe(`${NOT_COMPLETE} every team`);
     expect(first.shown.some((line) => line.includes('Microsoft did not give the list of teams'))).toBe(true);
 
     world.refused.clear();

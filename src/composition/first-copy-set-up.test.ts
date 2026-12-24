@@ -33,7 +33,6 @@ describe('the set-up of an assistant: To Do, mail, calendar, people and chats in
     ['mail', 'Mailbox', 'mailbox', 'listFolders'],
     ['calendar', 'Calendar', 'calendar', 'eventsDelta'],
     ['chats', 'Chats', 'chats', 'listChats'],
-    ['teams', 'People', 'people', 'listTeams'],
   ] as const;
 
   for (const [key, source, kind, step] of STEPS) {
@@ -100,17 +99,17 @@ describe('the set-up of an assistant: To Do, mail, calendar, people and chats in
 
     expect((await run(world, SET_UP)).exit).toBe(EXIT_STOPPED);
 
-    expect(rowsOf(world).map((row) => row.source)).toEqual(['To Do', 'Mailbox', 'Calendar', 'People', 'Chats']);
+    expect(rowsOf(world).map((row) => row.source)).toEqual(['To Do', 'Mailbox', 'Calendar', 'Chats']);
     expect(rowsOf(world)[0]?.message).toBe('failed at listTaskLists: sign in again');
     expect(JSON.parse(world.files.written.get(CHOSEN) ?? '')).toMatchObject({
       version: 1,
       asked: [{ kind: 'todo', name: 'every To Do list', since: '2026-10-12', reason: 'failed at listTaskLists: sign in again' }],
-      sources: [{ kind: 'mailbox', name: 'Mailbox', since: '2026-10-12' }, { kind: 'calendar' }, { kind: 'people' }, { kind: 'chats' }],
+      sources: [{ kind: 'mailbox', name: 'Mailbox', since: '2026-10-12' }, { kind: 'calendar' }, { kind: 'chats' }],
     });
     world.refused.clear();
     const later = await update(world);
     expect(later.exit).toBe(EXIT_DONE);
-    expect(later.runs.map((one) => one.source)).toEqual(['Mailbox', 'Calendar', 'People', 'Chats', 'Tasks']);
+    expect(later.runs.map((one) => one.source)).toEqual(['Mailbox', 'Calendar', 'Chats', 'Tasks']);
   });
 
   it('a group whose plans are refused is a row with its name and the step that was refused', async () => {

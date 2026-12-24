@@ -12,10 +12,16 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
   source. If the file cannot be written, the run stops and copies nothing.
 - An entry goes when its source is in the knowledge base. Thus a run that was refused, stopped or
   killed loses nothing: each `update` goes on with what is in the file. `--only` and `--skip` leave out
-  entries too, and the entries that they leave out stay.
+  entries too, and the entries that they leave out stay. Such an update still names them and ends with 3: for
+  example `update --only mailbox` while a team is missing, although the mailbox itself is complete.
+- What you choose of a site or a team at different times is added together. A wrong answer to the question
+  which libraries or channels to take changes nothing in the file.
 - With two empty lists, or with no file, nothing is missing.
 - A file that ask-marcel-office-sync cannot read stops the run, and stays as it is.
 - A dry run does not write it. A name that no source has is not kept.
+- The people directory is never in it, because each sync of it costs a question for each person. When it is refused,
+  the run names it as failed, and no update asks for it by itself: run `ask-marcel-office-sync --people` again. An
+  entry with the kind `people` from an earlier version goes at the next run.
 - "Every site" means the sites of the day that the list came. A site made later is not added. (To Do is
   different: each update takes every list, if you chose that.)
 
@@ -32,7 +38,7 @@ value is absent.
 
 | Field | In | Value |
 |---|---|---|
-| `kind` | both | The same values as `source_kind` in [problems-file.md](problems-file.md). |
+| `kind` | both | The same values as `source_kind` in [problems-file.md](problems-file.md), without `people`. |
 | `id` | `sources` | The Graph id of the source. |
 | `name` | both | The name of the source, or what was asked for, for example `every team`. |
 | `since` | both | The day it was chosen, `YYYY-MM-DD`. |
@@ -40,6 +46,7 @@ value is absent.
 | `refused` | both | The days, three at most, on which Microsoft 365 gave a refusal that lasts. |
 | `asked` | both | The last of these days, or of the later days on which it was asked for. |
 | `parts` | `sources` | The missing libraries of a site or channels of a team: `id`, `name`, `reason`, `refused`, `asked`. |
+| `unlisted` | `sources` | `true` when `parts` is there and you chose more of the source, but its list of libraries or channels is still to be read. |
 | `of` | `asked` | The groups or sites whose own list is missing, when the others gave theirs. The same fields as `parts`. |
 | `open` | both | `true` when you must still choose the libraries or channels. |
 
@@ -48,6 +55,9 @@ value is absent.
 An entry is missing, except when `refused` has three days. Then you have no access to it, or Microsoft
 365 cannot give it. The same holds for each entry of `parts` and `of`; when none of them is missing, the
 source misses nothing.
+
+With `unlisted`, the `refused`, `asked` and `reason` of the entry are about its list only, and each part counts by
+itself. The source is missing when one of its parts is missing, or when the list has not three days in `refused`.
 
 Example (made-up values):
 
@@ -88,6 +98,9 @@ server error is not one, for any number of days.
   status. From then on it is not missing.
 - After that, ask-marcel-office-sync asks for it one time a day and says nothing. The day it answers, it is
   copied, and the entry goes.
+
+A name that you chose while its list was refused is also asked for on three days, when a group or site
+gives a refusal that lasts: the name can be there. When every list comes and none has the name, the entry goes.
 
 If you choose it again by name or in the picker, the three days start again.
 
