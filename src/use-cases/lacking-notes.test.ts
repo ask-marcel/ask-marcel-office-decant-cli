@@ -96,10 +96,19 @@ describe('a table or a mail of a library whose note lacks a part', () => {
     expect(files.written.get(noteAt('i2'))).toContain('converted i2');
     expect(asked(first.reader).filter((call) => call.startsWith('item:'))).toEqual(['item:i1', 'item:i2']);
     expect(first.run.summary).toMatchObject({ converted: 2, failed: 0, archived: 0 });
-    expect(first.run.remark).toBe('2 files of Leads, copied before, lacked a part of their text. They were read again.');
+    expect(first.run.remark).toBe('2 files of Leads, copied before, lacked a part of their text or could not be read well. They were read again.');
     expect(driveIn(files).lacking).toStrictEqual([]);
     expect(asked(second.reader)).toStrictEqual([]);
     expect(second.run.remark).toBeUndefined();
+  });
+
+  it('is not told as repaired when its new note still lacks the part, and is not asked for each day', async () => {
+    const files = copied();
+    const first = await sync(files, { markdown: { i1: TABLE } });
+
+    expect(files.written.get(noteAt('i1'))).toContain('Table omitted');
+    expect(first.run.remark).toStartWith('1 file of Leads, copied before,');
+    expect(asked((await sync(files)).reader)).toStrictEqual([]);
   });
 
   it('leaves a whole note and every other kind of file as it is', async () => {
@@ -134,6 +143,13 @@ describe('a table or a mail of a library whose note lacks a part', () => {
     expect(driveIn(files).lacking).toStrictEqual([]);
   });
 
+  it('is asked for also when the note of a saved mail holds raw HTML', async () => {
+    const files = copied({ items: { i5: { path: 'Rich.eml', cTag: 'c1', outputs: ['kb/Rich.eml.md'], modified: DATE } } });
+    files.written.set('kb/Rich.eml.md', '---\npath: Rich.eml\n---\n\n**Subject:** Rich\n\n<html><body><p>Hi</p>\n');
+
+    expect(asked((await sync(files, { items: { i5: { ...ITEMS.i1, id: 'i5', name: 'Rich.eml', path: 'Rich.eml' } } })).reader)).toEqual(['item:i5', 'bytes:i5']);
+  });
+
   it('is not counted when it cannot be opened without a password now', async () => {
     const { run } = await sync(copied(), { failItems: { i1: { kind: 'protected', message: 'password' } } });
 
@@ -161,7 +177,7 @@ describe('a table or a mail of a library whose note lacks a part', () => {
     const files = copied({ lacking: ['i1', 'i2'], pending: [{ kind: 'convert', item: ITEMS.i2 }] });
     files.written.set(noteAt('i1'), 'whole');
 
-    expect((await sync(files)).run.remark).toBe('1 file of Leads, copied before, lacked a part of its text. It was read again.');
+    expect((await sync(files)).run.remark).toBe('1 file of Leads, copied before, lacked a part of its text or could not be read well. It was read again.');
     expect(driveIn(files).lacking).toEqual(['i1']);
   });
 });

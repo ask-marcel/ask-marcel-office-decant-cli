@@ -944,6 +944,9 @@ earlier mails in a mail that is a file (`.eml` or `.msg`). The first `update` of
 have already, one time. It asks Microsoft 365 for the CSV files and the saved mails of a library again. A mail that was in a
 zip, or in another saved mail, is read from the zip or the mail on your disk, with no call. A line on the screen says how
 many files were repaired. A run that stops goes on in the next one. A file that is gone at the source keeps its old note.
+A saved mail of a library that is written in HTML only had its raw HTML in the note, and is asked for again too. A large
+CSV file in a zip or in a saved mail is on your disk in full, so its note only says it in plain words: open the file itself.
+A saved HTML mail that was attached to a mail keeps its old note.
 
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are

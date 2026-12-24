@@ -9,8 +9,8 @@ import type { DriveState } from './site-state.ts';
 describe('the line about older files that have their whole text now', () => {
   it('gives the number and the source, and nothing when there was none', () => {
     expect(mendedRemark(0, 'Leads')).toBeUndefined();
-    expect(mendedRemark(1, 'Leads')).toBe('1 file of Leads, copied before, lacked a part of its text. It was read again.');
-    expect(mendedRemark(12, 'Leads')).toBe('12 files of Leads, copied before, lacked a part of their text. They were read again.');
+    expect(mendedRemark(1, 'Leads')).toBe('1 file of Leads, copied before, lacked a part of its text or could not be read well. It was read again.');
+    expect(mendedRemark(12, 'Leads')).toBe('12 files of Leads, copied before, lacked a part of their text or could not be read well. They were read again.');
   });
 });
 

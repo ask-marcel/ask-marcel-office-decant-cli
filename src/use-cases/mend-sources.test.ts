@@ -134,7 +134,7 @@ describe('a sync after its carried mails were made whole', () => {
   };
 
   it('says how many they were under its counts, below the line that it has itself', async () => {
-    const three = '3 files of Mailbox, copied before, lacked a part of their text. They were read again.';
+    const three = '3 files of Mailbox, copied before, lacked a part of their text or could not be read well. They were read again.';
 
     expect((await after({ mended: 3, refused: [] })).done).toEqual(ok({ ...RUN, remark: three }));
     expect((await after({ mended: 3, refused: [] }, ok({ ...RUN, remark: 'Nothing was missing.' }))).done).toMatchObject({ value: { remark: `Nothing was missing.\n${three}` } });

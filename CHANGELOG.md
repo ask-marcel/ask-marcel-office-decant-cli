@@ -114,7 +114,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The first update repairs older notes that lack a part, one time.** In libraries, 0.3.0 left out the table of a CSV file
   with more than 50,000 cells, and the quoted earlier mails of a mail that is a file. These files are asked for again. A mail in
   a zip or in a saved mail is read again from your disk, for libraries, mails, group inboxes and chats. If you used 0.3.0,
-  you have nothing to do. A line on the screen gives the number, and the change file has no row for them.
+  you have nothing to do. A line on the screen gives the number, and the change file has no row for them. A large CSV file
+  in a zip or in a saved mail is not read again: it is on your disk in full, and its note says so in plain words.
+- **The note of a saved mail (`.eml`) that is written in HTML only can be read now.** Before, it held the raw HTML. The first
+  update asks one time for such files of a library again. One that was attached to a mail keeps its old note.
 - **The first update after 0.3.0 looks one time for mail that 0.3.0 did not copy.** It reads the list of the whole
   mailbox, with one question to Microsoft 365 for 100 messages, and files each conversation that is missing. It does
   not write again the mail that is there. A line on the screen says how many conversations were missing. A run that is
