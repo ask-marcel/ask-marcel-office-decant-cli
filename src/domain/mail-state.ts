@@ -112,8 +112,9 @@ export type ConversationRecord = { readonly threadId: string; readonly root: str
 // a render needs is rebuilt from the conversations, which are recorded whether the render worked or
 // not. Without this record a failure disappears, because the folder cursors moved on when the thread
 // was swept and a delta only ever reports what changed since.
-// `asked` is the day of the last try of a thread out of tries that can still arrive.
-export type RetryRecord = { readonly attempts: number; readonly reason: string; readonly asked?: string };
+// `asked` is the day of the last try of a thread out of tries that can still arrive. `newest` is the time
+// of the newest post that this try of a group thread was for: a newer one is worth a try on the same day.
+export type RetryRecord = { readonly attempts: number; readonly reason: string; readonly asked?: string; readonly newest?: string };
 
 export type MailboxState = {
   readonly version: typeof STATE_VERSION;
@@ -234,6 +235,7 @@ export const retryOf = (entry: Record<string, unknown>): RetryRecord => ({
   attempts: typeof entry['attempts'] === 'number' ? entry['attempts'] : 0,
   reason: readString(entry, 'reason') ?? '',
   ...(typeof entry['asked'] === 'string' ? { asked: entry['asked'] } : {}),
+  ...(typeof entry['newest'] === 'string' ? { newest: entry['newest'] } : {}),
 });
 
 export const outOfTries = (record: RetryRecord | undefined): boolean => record !== undefined && record.attempts >= MAX_CONVERSION_ATTEMPTS;
