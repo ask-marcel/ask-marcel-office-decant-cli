@@ -52,6 +52,7 @@ import '../src/infra/without-waits.ts';
 import '../src/composition/build-deps.ts';
 import '../src/composition/config.ts';
 import '../src/composition/exit-code.ts';
+import '../src/composition/given-twice.ts';
 import '../src/composition/kept-zone.ts';
 import '../src/composition/old-names.ts';
 import '../src/composition/options.ts';
