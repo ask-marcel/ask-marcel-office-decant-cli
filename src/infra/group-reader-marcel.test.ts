@@ -143,6 +143,20 @@ describe('reading a group inbox through the ask-marcel library', () => {
     expect(await createGroupReaderFromCall(answer).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'att-1')).toEqual(said);
   });
 
+  it('a mail attached to a post, or saved as a file, is asked for with the mails it quotes', async () => {
+    const asked: Array<Record<string, string>> = [];
+    const from = (attachment: unknown): ReturnType<typeof createGroupReaderFromCall> =>
+      createGroupReaderFromCall(
+        async (name, params) => (name === 'get-group-post-attachment' ? ok(attachment) : (asked.push(params), ok({ text: 'Yes.' }))),
+        async (_bytes, _name, params) => (asked.push({ ...params }), ok({ text: 'Yes.' }))
+      );
+
+    await from({ '@odata.type': '#microsoft.graph.itemAttachment', name: 'Re: Venue' }).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'a1');
+    await from({ '@odata.type': '#microsoft.graph.fileAttachment', name: 'Venue.msg', base64: 'AQI=' }).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'a1');
+
+    expect(asked).toEqual([{ groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', attachmentId: 'a1', keepQuoted: 'true' }, { keepQuoted: 'true' }]);
+  });
+
   it('a file attached to a post is converted in a child process, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];

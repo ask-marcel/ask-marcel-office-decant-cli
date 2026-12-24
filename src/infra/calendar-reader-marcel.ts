@@ -1,4 +1,5 @@
 import { parseCalendarEvent, parseEventDelta, parseOccurrence } from '../domain/calendar-event.ts';
+import { KEEP_QUOTED, quotedPart } from '../domain/library-hints.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment } from '../use-cases/ports/calendar-reader.ts';
@@ -46,8 +47,8 @@ const textOfFile = (raw: Awaited<ReturnType<ConvertBytes>>): Result<string, Cale
 // `convertBytes` converts a file on an event in a child process with a time limit: an invitation comes
 // from outside, and a file made to be slow would hold up the whole run. Absent, the library converts it here.
 export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): CalendarReader => {
-  const markdownFromGraph = async (eventId: string, attachmentId: string): Promise<Result<string, CalendarReaderError>> => {
-    const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true' });
+  const markdownFromGraph = async (eventId: string, attachmentId: string, quoted: Record<string, string> = {}): Promise<Result<string, CalendarReaderError>> => {
+    const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true', ...quoted });
     return raw.ok ? ok(convertedText(raw.value)) : raw;
   };
 
@@ -81,7 +82,8 @@ export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: Co
       const raw = await call('get-calendar-event', { eventId, select: 'id', expand: 'attachments' });
       if (!raw.ok) return raw;
       const file = fileOnEvent(raw.value, attachmentId);
-      return file === undefined ? markdownFromGraph(eventId, attachmentId) : textOfFile(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
+      if (file === undefined) return markdownFromGraph(eventId, attachmentId, KEEP_QUOTED);
+      return textOfFile(await convertBytes(file.bytes, file.name, { includeMetadata: 'true', ...quotedPart(file.name) }));
     },
     // Read whole before it is handed back: half an agenda would read as occurrences that are gone.
     occurrences: (start, end) =>

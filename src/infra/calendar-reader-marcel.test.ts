@@ -107,6 +107,26 @@ describe('reading the calendar through the ask-marcel library', () => {
     });
   });
 
+  it('a mail attached to an invitation, or saved as a file, is asked for with the mails it quotes', async () => {
+    const asked: Array<Record<string, string>> = [];
+    const attachments = [
+      { '@odata.type': '#microsoft.graph.itemAttachment', id: 'att-item', name: 'Re: Venue' },
+      { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-file', name: 'Venue.msg', contentBytes: 'AQI=' },
+    ];
+    const reader = createCalendarReaderFromCall(
+      async (name, params) => (name === 'get-calendar-event' ? ok({ id: 'AAMkAGI-event', attachments }) : (asked.push(params), ok({ text: 'Yes.' }))),
+      async (_bytes, _name, params) => (asked.push({ ...params }), ok({ text: 'Yes.' }))
+    );
+
+    await reader.attachmentMarkdown('AAMkAGI-event', 'att-item');
+    await reader.attachmentMarkdown('AAMkAGI-event', 'att-file');
+
+    expect(asked).toEqual([
+      { eventId: 'AAMkAGI-event', attachmentId: 'att-item', includeMetadata: 'true', keepQuoted: 'true' },
+      { includeMetadata: 'true', keepQuoted: 'true' },
+    ]);
+  });
+
   it('a file on an invitation is converted in a child process with its metadata, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];

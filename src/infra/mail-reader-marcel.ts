@@ -3,6 +3,7 @@ import type { MailFolder } from '../domain/mail-folder.ts';
 import { parseMailDelta } from '../domain/mail-message.ts';
 import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import type { MessageHeader } from '../domain/root-message-id.ts';
+import { KEEP_QUOTED, quotedPart } from '../domain/library-hints.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
@@ -266,8 +267,8 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       const raw = await call('get-mail-attachment', { messageId, attachmentId });
       if (!raw.ok) return raw;
       const file = fileAttachmentOf(raw.value);
-      if (file === undefined) return attachedText('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });
-      return textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
+      if (file === undefined) return attachedText('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true', ...KEEP_QUOTED });
+      return textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true', ...quotedPart(file.name) }));
     },
     attachmentPdf: async (messageId, attachmentId) => bytesOf('convert-mail-attachment-to-pdf', { messageId, attachmentId }),
     attachmentBytes: async (messageId, attachmentId) => bytesOf('get-mail-attachment', { messageId, attachmentId }),
