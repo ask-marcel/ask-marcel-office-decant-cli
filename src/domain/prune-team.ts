@@ -9,9 +9,11 @@ import type { PostRecord, TeamState } from './team-state.ts';
 export type TeamPlace = { readonly kbRoot: string; readonly source: string; readonly teamId: string };
 
 // A post is never live: it is aged by its last activity, the time the sync writes its note at, which a
-// reply or an edit moves.
-const factsOf = (place: TeamPlace, postId: string, record: PostRecord): UnitFacts => {
+// reply or an edit moves. A post owed another try has a reply or an edit that its record does not know, so
+// it stays.
+const factsOf = (state: TeamState, place: TeamPlace, postId: string, record: PostRecord): UnitFacts => {
   const key = keepKey('team', place.source, postId);
+  if (state.retry?.[postId] !== undefined) return { key, unknown: 'state not known' };
   return record.lastModified.length > 0 ? { key, age: record.lastModified } : { key };
 };
 
@@ -33,7 +35,7 @@ export const teamUnits = (state: TeamState, place: TeamPlace): ReadonlyArray<Pru
   Object.entries(state.channels).flatMap(([channelId, channel]) =>
     Object.entries(channel.posts).map(([postId, record]) => {
       const note = relativeTo(place.kbRoot, record.file);
-      return { facts: factsOf(place, postId, record), note, files: [record.file], row: rowOf(place, channelId, postId, note), ageLabel: 'last activity' };
+      return { facts: factsOf(state, place, postId, record), note, files: [record.file], row: rowOf(place, channelId, postId, note), ageLabel: 'last activity' };
     })
   );
 

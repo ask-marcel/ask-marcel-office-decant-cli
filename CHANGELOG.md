@@ -144,6 +144,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **`who` in the change file no longer says `other` when it cannot know.** When Microsoft 365 did not say who you are, a
   group post or a mail of your own was marked as written by another person. Now the value is `unknown`, or `me` when the
   mailbox in the copy knows your addresses. In Teams, each channel asks again.
+- **A prune no longer deletes what a sync still has to write.** When Microsoft 365 was busy, a new reply in an old mail
+  thread could not be written, and a prune in the same run deleted the thread by its old last day. The reply was then
+  missing for good, with no word. Now a mail thread, a post, an event or a task that a sync must try again stays until
+  it is written, as a group thread, a OneNote page and a library file already did.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

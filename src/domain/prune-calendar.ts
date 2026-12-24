@@ -31,9 +31,11 @@ const seriesFacts = (key: string, record: EventRecord, seriesEnd: string): UnitF
 
 // A series master is aged by the end of its rule, an exception and a single event by their own end.
 // An exception of a live series with an old end goes: the table of the specification ages it by its
-// own end alone.
-const factsOf = (id: string, record: EventRecord, age: ItemAge | undefined): UnitFacts => {
+// own end alone. An event owed another try can have a new end that its record does not know, so it stays.
+const factsOf = (state: CalendarState, id: string, record: EventRecord): UnitFacts => {
   const key = keepKey('calendar', CALENDAR_NAME, id);
+  const age = state.ages?.[id];
+  if (state.retry?.[id] !== undefined) return { key, unknown: 'state not known' };
   if (age?.seriesEnd !== undefined) return seriesFacts(key, record, age.seriesEnd);
   if (record.series?.exceptions !== undefined) return { key, unknown: 'date not known' };
   const end = endOf(record, age);
@@ -42,7 +44,7 @@ const factsOf = (id: string, record: EventRecord, age: ItemAge | undefined): Uni
 
 export const calendarUnits = (state: CalendarState, kbRoot: string): ReadonlyArray<PruneUnit> =>
   Object.entries(state.events).map(([id, record]) => ({
-    facts: factsOf(id, record, state.ages?.[id]),
+    facts: factsOf(state, id, record),
     note: relativeTo(kbRoot, record.file),
     files: [...new Set([record.file, ...record.outputs])],
     row: { sourceKind: 'calendar', source: CALENDAR_NAME, key: id, kind: 'pruned', what: [], who: 'unknown', path: relativeTo(kbRoot, record.file) },
