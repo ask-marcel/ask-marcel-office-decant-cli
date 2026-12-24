@@ -1,5 +1,6 @@
 import type { PickerRow, StandingRows } from '../../domain/picker.ts';
 import type { RunSummary } from '../../domain/run-summary.ts';
+import type { SitesLeftOut } from '../../domain/site-list-part.ts';
 import type { SourceKind } from '../../domain/sync-state.ts';
 import type { PeopleNotTaken } from '../../domain/update-scope.ts';
 
@@ -18,6 +19,8 @@ export type PickerView = {
   readonly listsRefused: (kinds: ReadonlyArray<SourceKind>) => string;
   // Said when the search of Microsoft 365 named sites that it then did not find.
   readonly sitesNotFound: (count: number) => string;
+  // Said with a new list of the sites: what it does not have, and no later run asks for.
+  readonly sitesLeftOut: (left: SitesLeftOut) => string;
   readonly sourceFailed: (name: string, step: string, message: string) => string;
   // Said one time by an update that leaves out the people directory the knowledge base holds.
   readonly peopleByOrder: () => string;
