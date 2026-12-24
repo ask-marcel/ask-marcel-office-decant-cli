@@ -15,6 +15,7 @@ import {
   eventFileFor,
   eventMarks,
   eventName,
+  filesOfEvent,
   parseCalendarState,
   serializeCalendarState,
   seriesLinksOf,
@@ -24,7 +25,7 @@ import {
   withoutEvent,
 } from '../domain/calendar-state.ts';
 import type { CalendarState, EventRecord, SeriesLinks } from '../domain/calendar-state.ts';
-import { fitSegment, freeSegment, holdsIgnoringCase, safeSegment } from '../domain/kb-path.ts';
+import { attachmentFolder, attachmentName } from '../domain/event-files.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -67,6 +68,7 @@ import { expiredCursor, notFound } from './graph-status.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
+import { withWholeLists } from './find-cut-events.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'calendar' as const;
@@ -181,22 +183,12 @@ const archiveSuperseded = async (deps: SyncCalendarDeps, before: EventRecord | u
 
 const MARKDOWN = '.md';
 
-// Beside the event, in a folder named after it, the way a thread keeps its `_attachments`.
-const attachmentFolder = (file: string): string => `${file.slice(0, -MARKDOWN.length)}.attachments`;
-
 type Attached = {
   readonly links: ReadonlyArray<EventAttachmentLink>;
   readonly outputs: ReadonlyArray<string>;
   readonly failed: RunNotes['failed'];
   readonly skipped: RunNotes['skipped'];
   readonly busy?: boolean;
-};
-
-const attachmentName = (attachment: EventAttachment, taken: Set<string>, folder: string, budget: number | undefined): string => {
-  const fitted = fitSegment(folder, `${safeSegment(attachment.name)}${MARKDOWN}`, budget);
-  const name = freeSegment(fitted, attachment.id, (candidate) => holdsIgnoringCase(taken, candidate));
-  taken.add(name);
-  return name;
 };
 
 const NONE: Attached = { links: [], outputs: [], failed: [], skipped: [] };
@@ -225,7 +217,7 @@ const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachmen
 
 // The attachment files the event held before, past its own note: all kept when the list will not
 // read this run, since a list that said nothing says nothing of them either.
-const earlierAttachments = (before: EventRecord | undefined): ReadonlyArray<string> => (before === undefined ? [] : before.outputs.filter((path) => path !== before.file));
+const earlierAttachments = (before: EventRecord | undefined): ReadonlyArray<string> => (before === undefined ? [] : filesOfEvent(before));
 
 // Links to the files kept when the list will not read, those in the folder the note links into, named
 // by their file: the name the list would give is out of reach.
@@ -702,6 +694,9 @@ const deltaFor = async (deps: SyncCalendarDeps, state: CalendarState, since: str
   return whole.ok ? ok({ ...whole.value, changes: [...drained.value.changes, ...whole.value.changes] }) : whole;
 };
 
+// One line for all events whose list of files the source did not give: the next run asks again.
+const notListed = (failed: ReadonlyArray<ReportEntry>): Done => ({ ...NOTHING, counted: { failed: failed.length }, notes: { failed } });
+
 // Once each: a delta can name an event twice when it changed twice while the pages were read, and
 // a second fetch of the same event would only find it unchanged.
 const changedIds = (changes: ReadonlyArray<EventChange>): ReadonlyArray<string> => [...new Set(changes.filter((change) => !change.removed).map((change) => change.id))];
@@ -724,18 +719,25 @@ export const createSyncCalendar =
     const loaded: CalendarState = { ...(await loadState(run, `${calendarRoot(run.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
     const deps: SyncCalendarDeps = { ...run, lastRun: loaded.lastRun };
     // A day given by hand that reaches further back than the cursor gets the old events again.
-    const state = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
-    const delta = await deltaFor(deps, state, input.since);
+    const kept = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
+    const delta = await deltaFor(deps, kept, input.since);
     if (!delta.ok) return refusedStep('eventsDelta', delta.error);
     const removed = new Set(delta.value.changes.flatMap((change) => (change.removed ? [change.id] : [])));
     const changed = new Set(changedIds(delta.value.changes));
+    const { state, notRead } = input.dryRun ? { state: kept, notRead: [] } : await withWholeLists(deps, kept, removed, input.concurrency);
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
     const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
     deps.logger.info('calendar.delta', { changed: ids.length, removed: removed.size });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     deps.progress.start(ids.length, CALENDAR_NAME);
-    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), ids, askedFor(state, due));
+    const written = await writeChanged(
+      deps,
+      input,
+      fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, [...gone, notListed(notRead)]),
+      ids,
+      askedFor(state, due)
+    );
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;

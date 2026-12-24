@@ -50,6 +50,8 @@ const pictureKindOfName = (name: string): string | undefined => {
   return ALIASES[extension] ?? extension;
 };
 
+export const isPictureName = (name: string): boolean => pictureKindOfName(name) !== undefined;
+
 const startsWith = (bytes: Uint8Array, signature: ReadonlyArray<number>, from = 0): boolean => signature.every((value, at) => bytes[from + at] === value);
 
 const RIFF = [0x52, 0x49, 0x46, 0x46];
