@@ -80,6 +80,9 @@ export const holdsWholeText = (document: string): boolean => isCard(document) &&
 // The line under the heading of a card, as `bodyOf` writes it with a text below it.
 const CARRIED_LINE = /^Carried(?: by .+)? on [\w-]+\.(?: The file is \[.*\]\(.*\)\.)?$/;
 
+// The line that a part of the file is missing, which the next write says again when it is still so.
+const MISSING = /^Not all of it was read: .*\n\n/;
+
 // The text under one heading of a card, or nothing when the text does not open with one.
 const underHeading = (text: string, heading: string): string | undefined => {
   const [first, gap, carried, ...rest] = text.split('\n');
@@ -97,7 +100,7 @@ export const textOfStored = (document: string): string => {
   const heading = text.split('\n', 1).join('');
   const strip = (from: string): string => {
     const under = underHeading(from, heading);
-    return under === undefined ? from : strip(under);
+    return under === undefined ? from : strip(under.replace(MISSING, ''));
   };
   return strip(text);
 };
