@@ -28,14 +28,21 @@ const onCards = async (deps: FindLostFilesDeps, thread: ThreadRecord): Promise<L
   return undefined;
 };
 
+// The note is read only when the thread shows a picture and has too few files without it.
+const inCutList = async (deps: FindLostFilesDeps, root: string, thread: ThreadRecord): Promise<LostFile | undefined> => {
+  const cut = cutList(thread);
+  if (cut !== undefined || thread.inlineImages.length === 0) return cut;
+  const note = await deps.files.readText(`${root}/${thread.file}`);
+  return note.ok ? cutList(thread, note.value) : undefined;
+};
+
 // The threads of a mailbox or a group that version 0.3.0 left without a file, or can have, each with
-// the first one.
-// It reads the disk and makes no call.
-export const findLostFiles = async (deps: FindLostFilesDeps, threads: Readonly<Record<string, ThreadRecord>>): Promise<ReadonlyMap<string, LostFile>> => {
+// the first one. `root` is the folder of the source. It reads the disk and makes no call.
+export const findLostFiles = async (deps: FindLostFilesDeps, root: string, threads: Readonly<Record<string, ThreadRecord>>): Promise<ReadonlyMap<string, LostFile>> => {
   const named = await inProblemFiles(deps);
   const lost = new Map<string, LostFile>();
   for (const [threadId, thread] of Object.entries(threads)) {
-    const file = (await onCards(deps, thread)) ?? named.get(thread.file) ?? cutList(thread);
+    const file = (await onCards(deps, thread)) ?? named.get(thread.file) ?? (await inCutList(deps, root, thread));
     if (file !== undefined) lost.set(threadId, file);
   }
   return lost;

@@ -1063,8 +1063,9 @@ run names each item that ask-marcel-office-sync gave up on, on each run.
   event, and it reads the files only when one is missing. A picture or a `.zip` that is not in the copy is not missing,
   because an event never keeps one. While Microsoft 365 is busy, one line of the report says how many lists of events
   are not read yet, and the next run asks for these alone. A list that is refused for another reason is named, and
-  asked for one time a day. Two cases cannot be known from the copy: a list that was cut before the
-  tenth file, and an event whose first page held only pictures and archives. Their files come when the thread or the
+  asked for one time a day. Three cases cannot be known from the copy: a list that was cut before the
+  tenth file, a mail whose list held a file that version 0.3.0 left out because its name is a machine id, and an event
+  whose first page held only pictures and archives. Their files come when the thread or the
   event changes.
 
 The report names a file of a mail or of a group inbox thread one time when ask-marcel-office-sync gives up on it.
