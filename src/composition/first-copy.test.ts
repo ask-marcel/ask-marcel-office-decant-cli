@@ -100,6 +100,21 @@ describe('a library or a channel that Microsoft refuses in the first copy', () =
   }
 });
 
+describe('two libraries of one name', () => {
+  it('are both named and counted when both are refused', async () => {
+    const world = worldOf();
+    const twin = { ...DOCS, id: 'drive-twin' };
+    world.drives.set(SITE.id, [DOCS, twin]);
+    for (const drive of [DOCS, twin]) world.refused.set(drive.id, BUSY);
+
+    const first = await run(world, { siteUrl: SITE.webUrl, driveIds: [DOCS.id, twin.id] });
+
+    expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
+    expect(first.runs.map((source) => source.summary.failed)).toStrictEqual([2]);
+    expect(first.runs.flatMap((source) => source.notes.failed.map((note) => note.path))).toStrictEqual([DOCS.name, DOCS.name]);
+  });
+});
+
 describe('several sources in one first copy', () => {
   for (const [name, key, input] of [
     ['a To Do list', 'tasks of list-1', { every: ['todo'] }],
