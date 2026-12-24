@@ -32,16 +32,18 @@ const ENTRIES = Object.assign(
     { path: 'Plan.docx', text: `The plan ${LINK}\n` },
     { path: 'old/a.zip', note: 'nested archives are not unpacked here' },
     { path: 'empty.txt', text: '' },
+    { path: 'b.docx', text: '' },
   ],
   {
     totalEntries: 120,
   }
 );
 const TEXT = [
-  '3 files.\n117 of its 120 files stay in the archive: the converter read the first 3.',
+  '4 files.\n116 of its 120 files stay in the archive: the converter read the first 4.',
   '## Plan.docx\n\nThe plan https://example.com/agenda',
   '## old/a.zip\n\nnested archives are not unpacked here',
   `## empty.txt\n\n${EMPTY_FILE_NOTE}`,
+  '## b.docx\n\n_No text could be read from this file. Open it in the zip beside this note._',
 ].join('\n\n');
 
 const READS: CarriedReader = { localMarkdown: async () => ok(''), localArchive: async () => ok(ENTRIES) };
@@ -78,6 +80,12 @@ describe.each([
 
   it('a zip that does not open has a note that says so', async () => {
     expect(await noteOf({ localArchive: async () => err({ kind: 'permanent', message: 'not a valid zip archive' }) })).toEndWith(`\n\n${UNOPENED_ZIP_NOTE}\n`);
+  });
+
+  it('a zip that was not read for another reason has a note with that reason', async () => {
+    const localArchive: CarriedReader['localArchive'] = async () => err({ kind: 'permanent', message: 'the conversion took longer than 120 s and was stopped' });
+
+    expect(await noteOf({ localArchive })).toContain('_This zip could not be read: the conversion took longer than 120 s and was stopped. Open the file beside this note._');
   });
 
   it('a file with nothing in it has a note that says so, and one that nothing reads has none', async () => {

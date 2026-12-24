@@ -370,6 +370,45 @@ describe('more than one text, and more than one file of a name, in a saved email
     expect(readMime(multipart(['Content-Type: text/plain', '', ' '], TEXT)).parts.map((part) => part.name)).toStrictEqual(['part-2.txt']);
   });
 
+  it('the HTML form is the message when its plain form is empty, alone or beside a file', () => {
+    const both = [
+      'Content-Type: multipart/alternative; boundary="IN"',
+      '',
+      '--IN',
+      'Content-Type: text/plain',
+      '',
+      ' ',
+      '--IN',
+      'Content-Type: text/html',
+      '',
+      '<p>words</p>',
+      '--IN--',
+    ];
+
+    expect(readMime(lines('Subject: S', ...both)).rich).toEqual({ head: '**Subject:** S', html: '<p>words</p>' });
+    expect(readMime(multipart(both, FILE))).toMatchObject({ rich: { html: '<p>words</p>' }, parts: [CARRIED] });
+  });
+
+  it('what a page of the message uses is kept beside it, and is no words of it', () => {
+    const related = [
+      'Content-Type: multipart/related; boundary="IN"',
+      '',
+      '--IN',
+      ...TEXT,
+      '--IN',
+      'Content-Type: text/css',
+      '',
+      'p{}',
+      '--IN',
+      'Content-Type: text/plain',
+      '',
+      'more',
+      '--IN--',
+    ];
+
+    expect(readMime(multipart(related))).toMatchObject({ text: '**Subject:** Carried\n\nthe body', parts: [{ name: 'part-2.css' }, { name: 'part-3.txt' }] });
+  });
+
   it('two files of one name are both kept, also when only the case of a letter differs', () => {
     const upper = ['Content-Type: application/pdf; name="X.pdf"', '', 'other'];
 
