@@ -1783,7 +1783,7 @@ The thread under the front matter is rendered by the library itself, the way a m
 message is: the Teams HTML converted, @mentions flattened to their names, attachment placeholders
 resolved to links, each reply quoted beneath the post oldest first, with `_(edited)_`,
 `_message deleted_` and `_reactions: 👍 2_` markers where they apply. A picture pasted into a post
-is a placeholder; the bytes live in Graph's hosted content and are not fetched.
+is not fetched: `[image: a picture is in this post, open it in Teams]` stands in its place.
 
 ask-marcel-office-sync files a post under the day of the first post, which the id of the post also holds. A reply
 moves the `lastModifiedDateTime` of the root post, so ask-marcel-office-sync writes the whole thread again at the

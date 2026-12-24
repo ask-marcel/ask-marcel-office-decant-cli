@@ -115,6 +115,18 @@ describe('a post of a channel', () => {
 
     expect(await post({ [`${POST}/replies`]: page })).toMatchObject({ ok: true, value: { newestReplies: 10 } });
   });
+
+  it('with a pasted picture says that the picture is in Teams, and names no option of the library', async () => {
+    const picture = { contentType: 'html', content: `<p>The plan</p><img src="${V1}${POST}/hostedContents/1/$value" alt="plan">` };
+
+    const read = await post({ [POST]: { ...root, body: picture }, [`${POST}/replies`]: { value: [{ ...root, id: 'r', body: picture }] } });
+
+    expect(read).toMatchObject({
+      ok: true,
+      value: expect.stringMatching(/The plan[^]*\[image: a picture is in this post, open it in Teams\][^]*The plan[^]*\[image: a picture is in this post, open it in Teams\]/),
+    });
+    expect(read).toMatchObject({ value: expect.not.stringContaining('--') });
+  });
 });
 
 describe('a page of a notebook', () => {
