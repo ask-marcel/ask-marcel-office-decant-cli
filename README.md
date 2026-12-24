@@ -884,7 +884,7 @@ this data and does not delete it:
 - The folder `kb/_meta/ocr` holds the text that OCR read. You can delete it.
 - A note can have OCR text below a picture, and a markdown companion can have a line `ocr: ...`. The
   text and the line stay until ask-marcel-office-sync writes that note again, for example when its source changes.
-- A state file that an older version wrote still loads. ask-marcel-office-sync does not get its pictures again.
+- A state file that an older version wrote still loads. The pictures that OCR read are not fetched again.
 
 A Word document in a library keeps its pictures in the text. ask-marcel-office-sync writes each picture to a
 `<name>.media/` folder adjacent to the markdown, and the text has a link to the file. The names show
