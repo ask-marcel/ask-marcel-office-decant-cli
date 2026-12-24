@@ -350,7 +350,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const pathBudget = config.pathBudget;
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
   const syncSite = lastTries.fromZero(
-    createSyncSite({ lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+    createSyncSite({ saveState: states.save, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
@@ -404,7 +404,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // What asks again, on two later days, for a linked file that the source refused.
   const refusedLinks = { lastTries, probe: reader, files, clock, logger, answers: new Map() };
   const syncMailbox = lastTries.fromZero(
-    createSyncMailbox({ lastTries, reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown, refusedLinks })
+    createSyncMailbox({
+      saveState: states.save,
+      lastTries,
+      reader: mail,
+      files,
+      renderThread,
+      clock,
+      logger,
+      progress,
+      kbRoot: config.kbRoot,
+      timezone: config.timezone,
+      writeDown,
+      refusedLinks,
+    })
   );
   // A group inbox reads through its own commands but renders through the same path, so it gets the
   // same converters with the group reader underneath them, and a renderer per group because each
@@ -428,7 +441,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       kbRoot: config.kbRoot,
     });
   const syncGroup = lastTries.fromZero(
-    createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown, refusedLinks })
+    createSyncGroup({ saveState: states.save, lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown, refusedLinks })
   );
   // A task is text with nothing hanging off it, so it needs none of the conversion machinery the
   // other sources are built out of: the reader, somewhere to write, and a clock to stamp it.
@@ -438,7 +451,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // reader, somewhere to write, and a clock, and none of the conversion machinery.
   const team = given(overrides.team, () => createTeamReaderFromCall(createMarcelCall(api)));
   const syncTeam = lastTries.fromZero(
-    createSyncTeam({ lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
+    createSyncTeam({ saveState: states.save, lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
   );
   // The directory is enumerated through the Teams, so it borrows the team reader's listing.
   const people = given(overrides.people, () => createPeopleReaderFromCall(createMarcelCall(api)));

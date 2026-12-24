@@ -60,6 +60,8 @@ import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SaveState, SavesState } from './paced-states.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -103,6 +105,8 @@ export const MAIL_STATE_FILE = '.sync-state.json';
 export { FILTERED_CEILING } from './filtered-ceiling.ts';
 
 export type SyncMailboxDeps = {
+  // How the state is saved after each item. Absent, it is written each time.
+  readonly saveState?: SaveState;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
   readonly lastTries?: LastTries;
   readonly reader: MailReader;
@@ -191,9 +195,9 @@ const unusable = (logger: Logger, cause: string): MailboxState => {
   return { ...emptyMailboxState(), ...PICTURES_BROUGHT };
 };
 
-const save = async (files: Files, path: string, state: MailboxState, dryRun: boolean): Promise<Result<void, StepError>> => {
+const save = async (deps: SavesState, path: string, state: MailboxState, dryRun: boolean): Promise<Result<void, StepError>> => {
   if (dryRun) return ok(undefined);
-  const written = await files.writeText(path, serializeMailboxState(state));
+  const written = await saveStateWith(deps, path, () => serializeMailboxState(state));
   return written.ok ? ok(undefined) : { ok: false, error: { step: 'saveMailState', cause: written.error.kind, message: written.error.message } };
 };
 
@@ -458,7 +462,7 @@ const queueWork = async (
   // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
   // follows asks for it. The day it read from is kept with it: a later run that reaches further back then
   // reads each folder again, also when this run stops before its end.
-  const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps.files, statePath, { ...kept, since: input.since }, false);
+  const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps, statePath, { ...kept, since: input.since }, false);
   const searched = input.dryRun
     ? ok<Searched>({ state: reached, refused: [] })
     : await searchLostMail(
@@ -501,7 +505,7 @@ const queueWork = async (
 
 // No folder answered. The folders that were not asked for are kept all the same, for the next run to begin with.
 const endedSweep = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, error: MailReaderError): Promise<Result<never, StepError>> => {
-  const saved = await save(deps.files, statePath, state, input.dryRun || state.askFirst === undefined);
+  const saved = await save(deps, statePath, state, input.dryRun || state.askFirst === undefined);
   return saved.ok ? refusedStep('sweepFolder', error) : saved;
 };
 
@@ -647,7 +651,7 @@ const finishQueue = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state
   const fresh = [...swept, ...onceMore];
   const titles = { ...recordedTitles(resolved, [...extra, ...onceMore]), ...titlesOf(resolved, dirty) };
   const queued = withTitles(withPending(cleared(resolved, swept), [...fresh, ...retriedThreads(resolved.retry, fresh, dayOfRun(deps.clock.nowIso()))]), titles);
-  const saved = await save(deps.files, statePath, queued, input.dryRun);
+  const saved = await save(deps, statePath, queued, input.dryRun);
   return saved.ok ? ok(queued) : saved;
 };
 
@@ -935,7 +939,7 @@ const drainQueue = async (
         return false;
       }
       const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
-      const saved = done.left === true ? ok(undefined) : await save(deps.files, statePath, advanced, input.dryRun);
+      const saved = done.left === true ? ok(undefined) : await save(deps, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;
         return false;
@@ -950,7 +954,7 @@ const drainQueue = async (
   deps.progress.done();
   if (unsaved !== undefined) return unsaved;
   const finished = { ...current, lastRun: deps.clock.nowIso() };
-  const saved = await save(deps.files, statePath, finished, input.dryRun);
+  const saved = await save(deps, statePath, finished, input.dryRun);
   if (!saved.ok) return saved;
   await writeIndexes(deps, input, finished);
   const withAbandoned = abandonedNotes(notes, state, finished);
