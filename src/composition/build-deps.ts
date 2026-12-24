@@ -19,6 +19,8 @@ import { createCalendarReaderFromCall } from '../infra/calendar-reader-marcel.ts
 import { createChatReaderFromCall } from '../infra/chat-reader-marcel.ts';
 import type { ChatReader } from '../use-cases/ports/chat-reader.ts';
 import { createBringPictures, syncAfter } from '../use-cases/bring-pictures.ts';
+import type { SourceRun } from '../use-cases/sync-site.ts';
+import { createMendSources, createSyncMended } from '../use-cases/mend-sources.ts';
 import { CHATS_STATE_FILE, chatsRoot, createSyncChats } from '../use-cases/sync-chats.ts';
 import type { CalendarReader } from '../use-cases/ports/calendar-reader.ts';
 import { createSyncCalendar } from '../use-cases/sync-calendar.ts';
@@ -106,6 +108,7 @@ import {
 } from '../domain/sync-window.ts';
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import type { RunSyncDeps, SavedDrive } from '../use-cases/run-sync.ts';
 import { renderSourceStart, renderSourceStop, renderSourceAlive, renderSourceWait, renderWaitRefused } from '../presenter/render-picker.ts';
 import { createPacedStates } from '../use-cases/paced-states.ts';
@@ -508,6 +511,19 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     sizeOf: pruneDisk.sizeOf,
     localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
   });
+  // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
+  const mendSources = createMendSources({ files, logger, reader, kbRoot: config.kbRoot });
+  // Both passes over the files on the disk, and then the sync of the source.
+  const afterPasses = <I extends { readonly dryRun: boolean }, E>(
+    kind: keyof typeof mendSources,
+    stateOf: (input: I) => string,
+    sync: (input: I) => Promise<Result<SourceRun, E>>
+  ): ((input: I) => Promise<Result<SourceRun, E>>) =>
+    createSyncMended({
+      kbRoot: config.kbRoot,
+      mendFirst: async (input: I) => mendSources[kind](stateOf(input)),
+      sync: async (input: I) => syncAfter(input, async () => bringPictures[kind](stateOf(input)), sync),
+    });
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
   const syncNotebook = lastTries.fromZero(createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
@@ -541,11 +557,17 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     savedDrives,
     syncMailbox: seconds.timed(
       'mailbox',
-      watched('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox))
+      watched(
+        'mailbox',
+        afterPasses('mailbox', () => mailStatePath(config.kbRoot), syncMailbox)
+      )
     ),
     syncGroup: seconds.timed(
       'group',
-      watched('group', async (input) => syncAfter(input, async () => bringPictures.group(`${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`), syncGroup))
+      watched(
+        'group',
+        afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`, syncGroup)
+      )
     ),
     syncTodo: seconds.timed('todo', watched('todo', syncTodo)),
     syncTeam: seconds.timed('team', watched('team', syncTeam)),
@@ -553,7 +575,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncCalendar: seconds.timed('calendar', watched('calendar', syncCalendar)),
     syncChats: seconds.timed(
       'chats',
-      watched('chats', async (input) => syncAfter(input, async () => bringPictures.chats(`${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`), syncChats))
+      watched(
+        'chats',
+        afterPasses('chats', () => `${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`, syncChats)
+      )
     ),
     syncNotebook: seconds.timed('notebook', watched('notebook', syncNotebook)),
     syncLists: seconds.timed('lists', watched('lists', syncLists)),

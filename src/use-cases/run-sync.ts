@@ -210,6 +210,10 @@ const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): 
   return ask ? chooseChannels(deps, channels.value) : ok(channels.value);
 };
 
+const showRemark = (deps: RunSyncDeps, done: Result<SourceRun, StepError>): void => {
+  if (done.ok && done.value.remark !== undefined) deps.prompt.show(done.value.remark);
+};
+
 const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSummary, channels: ReadonlyArray<ChannelSummary>): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('team.started', { teamId: team.id, channels: channels.length });
   const summary = await deps.syncTeam({ team, channels, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
@@ -239,6 +243,7 @@ const syncOne = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, dr
     recordChanges: input.recordChanges,
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(site.name, summary.value.summary, input.dryRun));
+  showRemark(deps, summary);
   return summary;
 };
 
@@ -252,7 +257,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
     recordChanges: input.recordChanges,
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(MAILBOX_NAME, summary.value.summary, input.dryRun));
-  if (summary.ok && summary.value.remark !== undefined) deps.prompt.show(summary.value.remark);
+  showRemark(deps, summary);
   return summary;
 };
 
@@ -293,6 +298,7 @@ const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
     recordChanges: input.recordChanges,
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(CHATS_SOURCE.name, summary.value.summary, input.dryRun));
+  showRemark(deps, summary);
   return summary;
 };
 
@@ -932,6 +938,7 @@ const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: Group
     recordChanges: input.recordChanges,
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(`${group.name} (group inbox)`, summary.value.summary, input.dryRun));
+  showRemark(deps, summary);
   return summary;
 };
 
