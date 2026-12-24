@@ -113,7 +113,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   Microsoft 365 does not find is asked for one more time in the next run, before it counts as deleted.
 - **The first update repairs older notes that lack a part, one time.** In libraries, 0.3.0 left out the table of a CSV file
   with more than 50,000 cells, and the quoted earlier mails of a mail that is a file. These files are asked for again, and so
-  are those that were attached to a mail or a post, or that a mail, a post or a chat linked to. A mail in
+  are those that were attached to a mail, a post or a meeting, or that a mail, a post or a chat linked to. A mail in
   a zip or in a saved mail is read again from your disk, for libraries, mails, group inboxes and chats. If you used 0.3.0,
   you have nothing to do. A line on the screen gives the number, and the change file has no row for them. A large CSV file
   in a zip or in a saved mail is not read again: it is on your disk in full, and its note says so in plain words.

@@ -36,6 +36,13 @@ describe('the cards that lack a part of their file', () => {
   ])('%s', (_, name, text, isHeld, expected) => {
     expect(lacksPart(`kb/_attachments/${name}.md`, text, new Set(isHeld ? [`kb/_attachments/${name}`] : []))).toBe(expected);
   });
+
+  it('are of a meeting only when they say so: of a saved mail in one, nothing was lost', () => {
+    const card = 'kb/Calendar/2026-09-12/Offsite.attachments/Talk.eml.md';
+
+    expect(cardsOf([card])).toEqual([card]);
+    expect([lacksPart(card, 'Yes.', new Set()), lacksPart(card, QUOTED, new Set())]).toEqual([false, true]);
+  });
 });
 
 describe('a card that was asked for again', () => {
