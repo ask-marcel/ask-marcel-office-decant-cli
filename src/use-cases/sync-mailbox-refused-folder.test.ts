@@ -55,9 +55,10 @@ type Ran = {
   readonly listed: ReadonlyArray<string>;
 };
 
+const STATE = 'kb/Mailbox/.sync-state.json';
 const FOLDERS = ['Inbox', 'Projects', 'Archive', 'Travel', 'Old'];
 
-const run = async (files: FilesFake, mailbox: Mailbox, folders: ReadonlyArray<string> = FOLDERS.slice(0, 2)): Promise<Ran> => {
+const run = async (files: FilesFake, mailbox: Mailbox, folders: ReadonlyArray<string> = FOLDERS.slice(0, 2), dryRun = false): Promise<Ran> => {
   const rows: Change[] = [];
   const asked: string[] = [];
   const [whole, listed]: [string[], string[]] = [[], []];
@@ -104,7 +105,7 @@ const run = async (files: FilesFake, mailbox: Mailbox, folders: ReadonlyArray<st
     rows.push(...added);
     return ok(undefined);
   };
-  return { outcome: await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: false, recordChanges }), rows, asked, whole, listed };
+  return { outcome: await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun, recordChanges }), rows, asked, whole, listed };
 };
 
 const notesIn = (files: FilesFake): ReadonlyArray<string> =>
@@ -252,6 +253,18 @@ describe('several folders of the mailbox that Microsoft refuses', () => {
 
     expect(second.asked).toEqual(['Travel', 'Old', 'Inbox', 'Projects', 'Archive']);
     expect(notesIn(files)).toHaveLength(2);
+  });
+
+  it('a dry run in which no folder answers writes nothing', async () => {
+    const files = createFilesFake();
+    await run(files, { holds: [] }, FOLDERS);
+    const [before, writes] = [files.written.get(STATE), files.writeLog.length];
+
+    const { outcome } = await run(files, { holds: [], refuse: Object.fromEntries(FOLDERS.map((folder) => [folder, BUSY])) }, FOLDERS, true);
+
+    expect(outcome.ok).toBe(false);
+    expect(files.writeLog).toHaveLength(writes);
+    expect(files.written.get(STATE)).toBe(before);
   });
 
   it('the reason of the first one is given when none answers', async () => {
@@ -446,5 +459,48 @@ describe('the folders inside a folder, when Microsoft refuses the list of them',
     const { outcome } = await run(createFilesFake(), { holds: [], inside, unlisted: { Projects: SIGNED_OUT } }, top);
 
     expect(outcome).toMatchObject({ ok: false, error: { step: 'listFolders', cause: 'auth' } });
+  });
+});
+
+describe('the one search for lost mail while the folders inside a folder are refused', () => {
+  const top = ['Inbox', 'Projects'];
+  const inside = { Projects: ['Alpha'] };
+  // A copy of a version that knew nothing of the search.
+  const owedCopy = async (): Promise<FilesFake> => {
+    const files = createFilesFake();
+    await run(files, { holds: [mail('m1', 'Inbox')], inside }, top);
+    const { lostMailSearched, ...state } = JSON.parse(files.written.get(STATE) ?? '{}');
+    expect(lostMailSearched).toBe(true);
+    files.written.set(STATE, JSON.stringify({ ...state, lostMail: { done: [], at: [], found: [] } }));
+    return files;
+  };
+  const remarkOf = ({ outcome }: Ran): string | undefined => (outcome.ok ? outcome.value.remark : undefined);
+
+  it('reads the nested folder that is known, and says no word of the folders that it cannot know', async () => {
+    const files = await owedCopy();
+    const lost = mail('lost', 'Alpha');
+
+    const ran = await run(files, { holds: [mail('m1', 'Inbox'), lost], news: {}, inside, unlisted: { Projects: DENIED } }, top);
+
+    expect(ran.whole).toEqual(['Inbox', 'Projects', 'Alpha']);
+    expect(ran.rows.map((row) => row.kind)).toEqual(['added']);
+    expect(remarkOf(ran)).toContain('In the folders that it read:');
+  });
+
+  it('says that it read all when every list came', async () => {
+    const ran = await run(await owedCopy(), { holds: [mail('m1', 'Inbox')], news: {}, inside }, top);
+
+    expect(remarkOf(ran)).toContain('Nothing was missing.');
+    expect(remarkOf(ran)).not.toContain('In the folders that it read:');
+  });
+
+  it('is at its end when the nested folder that is known is gone', async () => {
+    const files = await owedCopy();
+    const gone: MailReaderError = { kind: 'permanent', status: 404, message: 'not found' };
+
+    const ran = await run(files, { holds: [mail('m1', 'Inbox')], news: {}, inside, unlisted: { Projects: DENIED }, refuse: { Alpha: gone } }, top);
+
+    expect(ran.outcome.ok && ran.outcome.value.notes.failed.map((note) => note.path)).toEqual(['folder Projects']);
+    expect(JSON.parse(files.written.get(STATE) ?? '{}')).toMatchObject({ lostMailSearched: true });
   });
 });
