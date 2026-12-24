@@ -3,7 +3,7 @@ import { commands, createLocalFileReader, createReadClient } from '@ask-marcel/o
 import { commands as writeCommands, createWriteClient } from '@ask-marcel/office-write';
 import type { SiteRef } from '../domain/site-state.ts';
 import { createSystemClock } from '../infra/clock-system.ts';
-import type { MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
+import type { ConvertBytes, MarcelApi, MarcelCommand } from '../infra/drive-reader-marcel.ts';
 import { createDriveReaderFromApi, createMarcelCall } from '../infra/drive-reader-marcel.ts';
 import { withPdfRenders } from './pdf-renders.ts';
 import { MAILBOX_NAME } from '../domain/mail-state.ts';
@@ -54,7 +54,8 @@ import { withPruneKeysOf } from '../domain/prune-settings.ts';
 import { createSourceWaits } from '../infra/source-waits.ts';
 import type { SourceWaits } from '../infra/source-waits.ts';
 import { withoutWaits } from '../infra/without-waits.ts';
-import { createStderrProgress, createStderrStatus } from '../infra/progress-bar.ts';
+import { createStderrProgress, createStderrStatus, withCount } from '../infra/progress-bar.ts';
+import type { RunProgress } from '../infra/progress-bar.ts';
 import { createStdinPrompt } from '../infra/prompt-stdin.ts';
 import { createConvertAttachment } from '../use-cases/convert-attachment.ts';
 import { createConvertFile } from '../use-cases/convert-file.ts';
@@ -107,8 +108,9 @@ import {
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps, SavedDrive } from '../use-cases/run-sync.ts';
-import { renderSourceStart, renderSourceStop, renderSourceWait, renderWaitRefused } from '../presenter/render-picker.ts';
+import { renderSourceStart, renderSourceStop, renderSourceAlive, renderSourceWait, renderWaitRefused } from '../presenter/render-picker.ts';
 import { createPacedStates } from '../use-cases/paced-states.ts';
+import type { SaveState } from '../use-cases/paced-states.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
 import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
@@ -120,7 +122,7 @@ import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
 import { readSettings } from './old-names.ts';
 import { pickerView } from './picker-view.ts';
-import { createWatchSources } from './watch-sources.ts';
+import { createWatchSources, silenceFor, whileRunning } from './watch-sources.ts';
 
 export type BuiltDeps = {
   readonly runSync: UpdateWhenStale;
@@ -147,7 +149,7 @@ export type DepOverrides = {
   readonly plan?: PlanReader;
   readonly prompt?: Prompt;
   readonly clock?: Clock;
-  readonly progress?: Progress;
+  readonly progress?: Progress & Partial<Pick<RunProgress, 'aside'>>;
   // The commands of the libraries, and the child process that converts a file: a test of the readers
   // built here gives both, so it asks nothing of Microsoft and starts no process.
   readonly api?: MarcelApi;
@@ -172,25 +174,24 @@ const realApi = (child: ChildConversion, logger: Logger, interactive: boolean): 
   return { graph: createReadClient({ interactive }), fs: createLocalFileReader(), commands: registry, notify: status, warn: logger.warn, convertBytes: child.bytes };
 };
 
-const MINUTE_MS = 60_000;
-
-// A person can take many minutes to sign in, and no call answers while the browser waits for them.
-const realWaits = (prompt: Prompt, clock: Clock, interactive: boolean, sleep: (ms: number) => Promise<void>): SourceWaits =>
-  createSourceWaits({
+const realWaits = (prompt: Prompt, progress: RunProgress, clock: Clock, config: Config, sleep: (ms: number) => Promise<void>): SourceWaits => {
+  const show = (line: string): void => progress.aside(() => prompt.show(line));
+  return createSourceWaits({
     now: () => performance.now(),
     sleep,
     every: (ms, look) => {
       const timer = setInterval(look, ms);
       return () => clearInterval(timer);
     },
-    silenceMs: (interactive ? 20 : 10) * MINUTE_MS,
+    silenceMs: silenceFor(config),
     say: {
-      wait: (kind, ms) => prompt.show(renderSourceWait(clock.nowIso(), kind, ms)),
-      refused: (kind, ms) => prompt.show(renderWaitRefused(clock.nowIso(), kind, ms)),
-      alive: () => {},
-      stop: (kind) => prompt.show(renderSourceStop(clock.nowIso(), kind)),
+      wait: (kind, ms) => show(renderSourceWait(clock.nowIso(), kind, ms)),
+      refused: (kind, ms) => show(renderWaitRefused(clock.nowIso(), kind, ms)),
+      alive: (kind) => show(renderSourceAlive(clock.nowIso(), kind, progress.counted().done, progress.counted().total)),
+      stop: (kind) => show(renderSourceStop(clock.nowIso(), kind)),
     },
   });
+};
 
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
 // name alone would hand the second site the first one's libraries to refresh.
@@ -335,23 +336,26 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
   const states = createPacedStates(kept, () => performance.now());
   const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
-  const files = ledger.files;
-  const writeDown = ledger.writeDown;
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
   const prompt = given(overrides.prompt, () => createStdinPrompt(() => console));
+  const progress = withCount(given(overrides.progress, () => createStderrProgress()));
   const graph = given(overrides.api, () => realApi(child, logger, config.interactive));
-  const waits = realWaits(prompt, clock, config.interactive, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
-  const api = { ...graph, waits };
+  const waits = realWaits(prompt, progress, clock, config, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
+  // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
+  const files = whileRunning(ledger.files, waits.onDisk);
+  const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
+  const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
+  const convertBytes: ConvertBytes = async (...given) => waits.here(async () => child.bytes(...given));
+  const api = { ...graph, waits, ...(graph.convertBytes === undefined ? {} : { convertBytes }) };
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   // Counts the refusals in a row, for each source by itself.
   const lastTries = createLastTries(withoutWaits);
-  const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), child.bytes));
-  const progress = given(overrides.progress, () => createStderrProgress());
+  const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), convertBytes));
   const pathBudget = config.pathBudget;
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
   const syncSite = lastTries.fromZero(
-    createSyncSite({ saveState: states.save, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+    createSyncSite({ saveState, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
@@ -406,7 +410,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const refusedLinks = { lastTries, probe: reader, files, clock, logger, answers: new Map() };
   const syncMailbox = lastTries.fromZero(
     createSyncMailbox({
-      saveState: states.save,
+      saveState,
       lastTries,
       reader: mail,
       files,
@@ -423,7 +427,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // A group inbox reads through its own commands but renders through the same path, so it gets the
   // same converters with the group reader underneath them, and a renderer per group because each
   // one writes into its own folder.
-  const group = given(overrides.group, () => createGroupReaderFromCall(createMarcelCall(api), child.bytes));
+  const group = given(overrides.group, () => createGroupReaderFromCall(createMarcelCall(api), convertBytes));
   const convertGroupAttachment = createConvertAttachment({ reader: group, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
   const renderGroupThreadFor = (root: string, name: string): ReturnType<typeof createRenderThread> =>
     createRenderThread({
@@ -442,7 +446,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       kbRoot: config.kbRoot,
     });
   const syncGroup = lastTries.fromZero(
-    createSyncGroup({ saveState: states.save, lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown, refusedLinks })
+    createSyncGroup({ saveState, lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown, refusedLinks })
   );
   // A task is text with nothing hanging off it, so it needs none of the conversion machinery the
   // other sources are built out of: the reader, somewhere to write, and a clock to stamp it.
@@ -452,22 +456,22 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // reader, somewhere to write, and a clock, and none of the conversion machinery.
   const team = given(overrides.team, () => createTeamReaderFromCall(createMarcelCall(api)));
   const syncTeam = lastTries.fromZero(
-    createSyncTeam({ saveState: states.save, lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
+    createSyncTeam({ saveState, lastTries, reader: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, timezone: config.timezone, writeDown })
   );
   // The directory is enumerated through the Teams, so it borrows the team reader's listing.
   const people = given(overrides.people, () => createPeopleReaderFromCall(createMarcelCall(api)));
   const syncPeople = createSyncPeople({ reader: people, teams: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   // The calendar counts its days where the mailbox counts them.
-  const calendar = given(overrides.calendar, () => createCalendarReaderFromCall(createMarcelCall(api), child.bytes));
+  const calendar = given(overrides.calendar, () => createCalendarReaderFromCall(createMarcelCall(api), convertBytes));
   const syncCalendar = lastTries.fromZero(
     createSyncCalendar({ lastTries, reader: calendar, files, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown })
   );
   // A chat pulls the files its messages shared the way a mail thread pulls a linked file, so it takes
   // the drive reader and the converter the libraries use.
-  const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), child.bytes));
+  const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), convertBytes));
   const syncChats = lastTries.fromZero(
     createSyncChats({
-      saveState: states.save,
+      saveState,
       lastTries,
       reader: chat,
       drive: reader,
@@ -571,7 +575,13 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     return ran;
   };
   const runFolders = given(overrides.runFolders, () => ({ appendText: appendTextAt, removeFolder: removeFolderAt }));
-  const openChangeLog = createOpenChangeLog({ ...runFolders, files, logger, kbRoot: config.kbRoot });
+  const openChangeLog = createOpenChangeLog({
+    ...runFolders,
+    appendText: async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text)),
+    files,
+    logger,
+    kbRoot: config.kbRoot,
+  });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
   const today = (): string => dayIn(clock.nowIso(), config.timezone);
   const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
