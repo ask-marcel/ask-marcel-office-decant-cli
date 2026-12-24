@@ -128,6 +128,11 @@ describe('the time of a lock file', () => {
 });
 
 describe('the clock of the system', () => {
+  // With a sleep that waits for nothing, the looks at a lock are over at once, and a living run loses it.
+  it('really sleeps between two looks', () => {
+    expect(TICKS.sleep).toBe(Bun.sleep);
+  });
+
   it('calls again and again, and no more after its stop', async () => {
     const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const calls = { first: 0, second: 0 };
