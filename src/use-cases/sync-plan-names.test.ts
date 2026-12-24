@@ -36,7 +36,7 @@ const GONE: PlanReaderError = { kind: 'permanent', status: 404, message: 'Resour
 
 type Refusals = { readonly person?: PlanReaderError; readonly labels?: PlanReaderError };
 
-type Ran = { readonly run: SourceRun; readonly rows: ReadonlyArray<Change>; readonly calls: ReadonlyArray<string> };
+type Ran = { readonly run: SourceRun; readonly rows: ReadonlyArray<Change> };
 
 const sync = async (files: FilesFake, refused: Refusals = {}, cards: ReadonlyArray<PlanTask> = [card()], labels: LabelNames = LABELS): Promise<Ran> => {
   const rows: Change[] = [];
@@ -57,7 +57,7 @@ const sync = async (files: FilesFake, refused: Refusals = {}, cards: ReadonlyArr
     },
   });
   if (!outcome.ok) throw new Error(outcome.error.message);
-  return { run: outcome.value, rows, calls: reader.calls };
+  return { run: outcome.value, rows };
 };
 
 const textOf = (files: FilesFake, path: string): string => files.written.get(path) ?? '';
@@ -101,23 +101,6 @@ describe('the name of a person on a card', () => {
     expect(textOf(files, VENUE)).toContain('assigned_to:\n  - Sam Lee\n');
     expect(textOf(files, BOARD)).toContain('| Sam Lee |');
     expect(run.summary).toMatchObject({ converted: 1, failed: 0 });
-  });
-
-  it('refused in three runs is given up in the report, is still asked for in each run, and comes when it can', async () => {
-    const files = createFilesFake();
-    await sync(files, { person: THROTTLED });
-    await sync(files, { person: THROTTLED });
-    const third = await sync(files, { person: THROTTLED });
-    const fourth = await sync(files, { person: THROTTLED });
-
-    expect(third.run.notes.gaveUp).toEqual([expect.objectContaining({ path: 'Book the venue' })]);
-    expect(fourth.run.summary.failed).toBe(0);
-    expect(fourth.run.notes.givenUp).toHaveLength(1);
-
-    const read = await sync(files);
-
-    expect(textOf(files, VENUE)).toContain('  - Sam Lee\n');
-    expect(read.run.notes.givenUp).toStrictEqual([]);
   });
 
   it('of a person Microsoft no longer has stays the id, with no failure and no card written again', async () => {

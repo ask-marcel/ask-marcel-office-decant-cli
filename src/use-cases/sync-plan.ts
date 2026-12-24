@@ -37,7 +37,7 @@ import { CURSOR_FILE_NAME } from './cursor-files.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
 import { planNames } from '../domain/plan-names.ts';
-import { boardShowsId, labelsOfPlan, peopleOfPlan, readNames, showsId, unreadNames, withIdsShown } from './plan-names.ts';
+import { boardShowsId, labelsOfPlan, owedNames, peopleOfPlan, readNames, showsId, unreadNames, withIdsShown } from './plan-names.ts';
 import type { Labels, People } from './plan-names.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
@@ -441,10 +441,10 @@ export const createSyncPlan =
     const read = await listed(deps, input.plan);
     if (!read.ok) return read;
     const plan = { ...read, value: { ...read.value, tasks: prunedOut(loaded, read.value.tasks) } };
-    const labels = await labelsOfPlan(deps, input.plan, loaded);
+    const today = dayOfRun(deps.clock.nowIso());
+    const labels = await labelsOfPlan(deps, input.plan, loaded, today);
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, loaded, deps.pathBudget);
-    const today = dayOfRun(deps.clock.nowIso());
     const ordered = inReadOrder(placed, loaded.retry);
     const entries = await inWindows(ordered, input.concurrency, async (planned): Promise<Writing> => ({
       read: await readDetails(deps, loaded.retry, planned.task, today),
@@ -452,7 +452,7 @@ export const createSyncPlan =
     }));
     if (input.dryRun)
       return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: owed(loaded, entries, labels, today).length }, notes: NO_NOTES });
-    const people = await peopleOfPlan(deps, plan.value.tasks, input.concurrency, loaded);
+    const people = await peopleOfPlan(deps, plan.value.tasks, input.concurrency, loaded, today);
     const names: Names = { people, labels };
     const shown = await withIdsShown(deps, loaded, plan.value.tasks);
     const state: PlanState = { ...shown, names: planNames(people.names, labels.known ? labels.names : undefined) };
@@ -464,7 +464,7 @@ export const createSyncPlan =
     deps.progress.done();
     if (!written.ok) return written;
     const gone = goneTasks(state, plan.value.tasks);
-    const held = new Set([...plan.value.tasks, ...owing].map((entry) => entry.id));
+    const held = new Set([...plan.value.tasks.map((task) => task.id), ...owedNames(plan.value.tasks, labels, people)]);
     const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, input, entry))));
     // A task the plan no longer holds leaves the ledger too: given up on, it would be named in every report.
     // The age of each task listed, written or not, so a prune can tell when a done task was completed.
@@ -472,9 +472,9 @@ export const createSyncPlan =
       ...folded,
       state: { ...folded.state, retry: heldAttempts(folded.state.retry, held), ages: agesOf(plan.value.tasks, planAge) },
     };
-    // A task whose details were refused still has its card, and the board is drawn again with it; a plan that
+    // A task whose details were refused by this run still has its card, and the board is drawn again with it; a plan that
     // moved draws it in its new folder. A name that was refused changes nothing on it.
-    const changed = work.length + gone.length + entries.filter((entry) => !hasDetails(entry)).length;
+    const changed = work.length + gone.length + unreadTasks(entries.map((entry) => entry.read)).length;
     const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former), state.board);
     const finished = await finish(deps, input, roots, state, { ...done, state: { ...done.state, board } });
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
