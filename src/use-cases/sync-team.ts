@@ -411,11 +411,13 @@ const inTurn = (deps: SyncTeamDeps, state: TeamState, channels: ReadonlyArray<Ch
     return days.toSorted(compareText)[0];
   });
 
-// The posts of a channel that did not answer were asked for on this day, in vain. One of no known channel
+const isNamed = (delta: PostsDelta, id: string): boolean => delta.posts.some((post) => post.id === id);
+
+// The posts of a channel that did not answer, and that it did not name, were asked for on this day, in vain. One of no known channel
 // is still to be looked for in the others.
-const askedInVain = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary, { own, lost }: DuePosts): TeamState => {
+const askedInVain = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary, due: ReadonlyArray<string>): TeamState => {
   const asked = dayOfRun(deps.clock.nowIso());
-  const retry = [...own, ...lost].reduce<TeamState['retry']>((ledger, id) => {
+  const retry = due.reduce<TeamState['retry']>((ledger, id) => {
     const attempt = ledger?.[id];
     if (attempt === undefined) return ledger;
     return recordAttempt(ledger, id, isLost(attempt) ? { ...attempt, searchRefused: { ...attempt.searchRefused, [channel.id]: asked } } : { ...attempt, asked });
@@ -457,7 +459,7 @@ const postsFor = async (
   if (!drained.ok) return drained;
   const onCursor: PostsRead = { delta: drained.value, whole: known?.deltaLink === undefined };
   const owed = owesWhole(known, input.since);
-  if (!owed && (!again || onCursor.whole)) return ok(onCursor);
+  if (onCursor.whole || (!owed && !again)) return ok(onCursor);
   const whole = await tried(
     deps.lastTries,
     !owed,
@@ -516,7 +518,18 @@ const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Pr
   const { own, lost } = duePosts(deps, carried.state, channel);
   const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
   if (!read.ok) return read.error.kind === 'auth' ? refusedStep('postsDelta', read.error) : unread(deps, input, withRefusedPart(carried, channel, read.error), channel, read.error);
-  const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, channel, { own, lost }) } : carried;
+  const known =
+    read.value.refused === true
+      ? {
+          ...carried,
+          state: askedInVain(
+            deps,
+            carried.state,
+            channel,
+            [...own, ...lost].filter((id) => !isNamed(read.value.delta, id))
+          ),
+        }
+      : carried;
   return filePosts(context, known, read.value, { own, lost });
 };
 
