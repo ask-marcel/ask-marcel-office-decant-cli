@@ -5,7 +5,9 @@ import { err, ok } from '../domain/result.ts';
 import type { AppendText } from './ports/files.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
 
-export type ProblemLogDeps = { readonly appendText: AppendText; readonly kbRoot: string };
+// `onDisk` makes a change of the disk for a source: one that had to stop begins none, and waits for the one that
+// it had begun. Absent, each change is made.
+export type ProblemLogDeps = { readonly appendText: AppendText; readonly kbRoot: string; readonly onDisk?: <T>(change: () => Promise<T>) => Promise<T> };
 
 // The problem file of one run while its sources write. `lines` is what is on disk so far, for the
 // writer that ends the file.
@@ -29,21 +31,35 @@ const remember = (seen: Seen, notes: ReportNotes): void => {
   for (const entry of notes.gaveUp ?? []) seen.gaveUp.add(entry);
 };
 
+const textOf = (lines: ReadonlyArray<string>): string => lines.map((line) => `${line}\n`).join('');
+
 export const createOpenProblemLog =
-  (deps: ProblemLogDeps): OpenProblemLog =>
+  ({ appendText, kbRoot, onDisk = async (change) => change() }: ProblemLogDeps): OpenProblemLog =>
   ({ startedAt, dryRun }) => {
-    const path = `${deps.kbRoot}/${RUNS_FOLDER}/${runFolderName(startedAt)}/${PROBLEM_FILE}`;
+    const path = `${kbRoot}/${RUNS_FOLDER}/${runFolderName(startedAt)}/${PROBLEM_FILE}`;
     const written = new Set<string>();
     const seen: Seen = { skipped: new WeakSet(), failed: new WeakSet(), gaveUp: new WeakSet() };
     return {
-      record: async (source) => {
+      record: async (source, landed) => {
         const notes = newSince(seen, source.notes);
         const lines = dryRun ? [] : problemLines(startedAt, [{ ...source, notes }]).filter((line) => !written.has(line));
-        const appended = lines.length === 0 ? ok(undefined) : await deps.appendText(path, lines.map((line) => `${line}\n`).join(''));
-        if (!appended.ok) return err({ step: 'recordProblems', cause: appended.error.kind, message: appended.error.message });
-        remember(seen, notes);
-        for (const line of lines) written.add(line);
-        return ok(undefined);
+        const known = (): void => {
+          remember(seen, notes);
+          for (const line of lines) written.add(line);
+          landed?.();
+        };
+        if (lines.length === 0) {
+          known();
+          return ok(undefined);
+        }
+        // What is on disk is known inside the change: the end of the file leaves out no row of a source that
+        // had to stop while the row was on its way.
+        const appended = await onDisk(async () => {
+          const done = await appendText(path, textOf(lines));
+          if (done.ok) known();
+          return done;
+        });
+        return appended.ok ? ok(undefined) : err({ step: 'recordProblems', cause: appended.error.kind, message: appended.error.message });
       },
       lines: () => [...written],
     };

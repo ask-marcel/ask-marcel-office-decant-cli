@@ -306,7 +306,8 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
 export const NO_FIRST_COPY: FirstCopy = {
   held: () => NOTHING_CHOSEN,
   change: async () => ok(undefined),
-  settle: async (source, outcome) => ok(outcome.ok ? { run: outcome.value } : { run: withSaved(failedRun(source, sourceLabel(source), errorText(outcome.error)), outcome.error.saved), error: outcome.error }),
+  settle: async (source, outcome) =>
+    ok(outcome.ok ? { run: outcome.value } : { run: withSaved(failedRun(source, sourceLabel(source), errorText(outcome.error)), outcome.error.saved), error: outcome.error }),
   refuse: async (asked, error) => {
     const source = askedSource(asked);
     return ok({ run: failedRun(source, source.name, errorText(error)), error });

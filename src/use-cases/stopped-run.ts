@@ -25,7 +25,9 @@ export const withSaved = (run: SourceRun, saved: ProblemSource | undefined): Sou
 };
 
 // What the report names of a run: the sources that ran, and what the last one saved before it stopped.
-export const reportedOf = (outcome: { readonly ok: true; readonly value: ReadonlyArray<SourceRun> } | { readonly ok: false; readonly error: StepError & { readonly ran?: ReadonlyArray<SourceRun> } }): ReadonlyArray<SourceRun> => {
+export const reportedOf = (
+  outcome: { readonly ok: true; readonly value: ReadonlyArray<SourceRun> } | { readonly ok: false; readonly error: StepError & { readonly ran?: ReadonlyArray<SourceRun> } }
+): ReadonlyArray<SourceRun> => {
   if (outcome.ok) return outcome.value;
   const { ran = [], saved } = outcome.error;
   return saved === undefined ? ran : [...ran, savedRun(saved)];

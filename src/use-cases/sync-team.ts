@@ -335,7 +335,9 @@ const save = async (deps: SyncTeamDeps, input: SyncTeamInput, progressing: Progr
   const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
   const recorded = await recordAll(input, rows, { kind: KIND, source: input.team.name, notes });
   if (!recorded.ok) return err(recorded.error);
-  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () => serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
+  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () =>
+    serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() })
+  );
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 
