@@ -32,6 +32,12 @@ const PASSING_WRITE = /(?:^|: )write-failed(?:: |$)/;
 // file. It says nothing of Microsoft, and the same file can say it on every day.
 export const NOT_CONVERTED = 'the file arrived, but it could not be converted: ';
 
+// What a file landed without, when the source refused it. Slides that Microsoft 365 does not render are
+// no such part: they stay so, and the text of the document says it.
+const REFUSED_PART = /: (?:throttled|transient|auth|permanent): /;
+
+export const lacksRefusedPart = (lost: string): boolean => REFUSED_PART.test(lost);
+
 // The list of the files of a message was refused: which files it has is not known, so one of them can still
 // arrive. These reasons hold no kind.
 const UNLISTED = /^could not list what it /;

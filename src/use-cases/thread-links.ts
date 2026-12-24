@@ -17,6 +17,7 @@ import { heldInPlace, putBack, setAside, withEarlier } from './put-aside.ts';
 import type { PutAsideDeps, SetAside } from './put-aside.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { versionOf } from '../domain/drive-item.ts';
+import { lacksRefusedPart } from '../domain/retry-policy.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import { ATTACHMENTS_FOLDER } from './thread-files.ts';
@@ -419,14 +420,10 @@ const leftOutOf = (name: string, outcome: Extract<ConvertOutcome, { readonly kin
   return { leftOut: { path: name, reason: room.said(unreadReason(outcome.unread)) } };
 };
 
-// A refusal that a later try can change. Slides that Microsoft 365 does not render stay so, and the text
-// of the document says it.
-const REFUSED_PART = /: (?:throttled|transient|auth|permanent): /;
-
 // A document that landed without its pictures or its pages is named as failed. Its version is not
 // recorded, so the next write of the thread pulls it again.
 const landedAs = (name: string, version: string, lost: string | undefined): Pick<Pulled, 'partly' | 'version'> =>
-  lost !== undefined && REFUSED_PART.test(lost) ? { partly: { path: name, reason: lost } } : { version };
+  lost !== undefined && lacksRefusedPart(lost) ? { partly: { path: name, reason: lost } } : { version };
 
 // The same route a file found by walking a library takes. A linked document is read for its own
 // metadata first, because the name in the link cannot say which version it is, how big it is, or what
