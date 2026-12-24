@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
-import { createPacedStates } from './paced-states.ts';
+import { createPacedStates, saveStateWith } from './paced-states.ts';
 import type { PacedStates } from './paced-states.ts';
 
 const STATE = 'kb/Chats/.sync-state.json';
@@ -11,8 +11,8 @@ const NOTE = 'kb/Chats/Offsite/2026-09-01.md';
 type Bench = { readonly disk: FilesFake; readonly states: PacedStates; readonly pass: (ms: number) => void; readonly fill: () => void };
 
 // A disk where each write takes `cost`, on a clock that nothing else moves.
-const bench = (cost: number): Bench => {
-  let time = 1_000;
+const bench = (cost: number, start = 1_000): Bench => {
+  let time = start;
   let full = false;
   const disk = createFilesFake();
   const writeText: FilesFake['writeText'] = async (path, content) => {
@@ -67,6 +67,63 @@ describe('the saves of a state that takes long to write', () => {
       for (const text of ['1', '2']) await dear.states.files.writeText(NOTE, text);
       expect(dear.disk.written.get(NOTE)).toBe('2');
     });
+  });
+
+  it('land again after exactly ten times the cost of the last one', async () => {
+    const at = bench(100);
+    await at.states.during(async () => {
+      await at.states.files.writeText(STATE, '1');
+      at.pass(999);
+      await at.states.files.writeText(STATE, '2');
+      expect(at.disk.written.get(STATE)).toBe('1');
+      at.pass(1);
+      await at.states.files.writeText(STATE, '3');
+      expect(at.disk.written.get(STATE)).toBe('3');
+    });
+  });
+
+  it('wait from a cost of five milliseconds on, and the first one never waits', async () => {
+    for (const [cost, landed] of [
+      [4, '2'],
+      [5, '1'],
+    ] as const) {
+      const { states, disk } = bench(cost, 0);
+      await states.during(async () => {
+        await states.files.writeText(STATE, '1');
+        expect(disk.written.get(STATE)).toBe('1');
+        await states.files.writeText(STATE, '2');
+        expect(disk.written.get(STATE)).toBe(landed);
+      });
+    }
+  });
+
+  it('are paced for the state itself, and not for a file whose name ends like it', async () => {
+    const { states, disk } = bench(5_000);
+    const other = 'kb/Chats/my.sync-state.json';
+    await states.during(async () => {
+      for (const text of ['1', '2']) await states.files.writeText(other, text);
+      expect(disk.written.get(other)).toBe('2');
+    });
+  });
+
+  it('go through the pace when the run hands it over, else to the disk at once', async () => {
+    const files = createFilesFake();
+    const paced: string[] = [];
+    await saveStateWith({ files }, STATE, () => 'plain');
+    await saveStateWith(
+      {
+        files,
+        saveState: async (_, text) => {
+          paced.push(text());
+          return ok(undefined);
+        },
+      },
+      STATE,
+      () => 'paced'
+    );
+
+    expect(files.written.get(STATE)).toBe('plain');
+    expect(paced).toEqual(['paced']);
   });
 
   it('make their text only when they land', async () => {
