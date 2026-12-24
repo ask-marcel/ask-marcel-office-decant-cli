@@ -7,6 +7,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { ChatReader, ChatReaderError } from '../use-cases/ports/chat-reader.ts';
 import type { EmbeddedImage } from '../use-cases/ports/drive-reader.ts';
+import { openLink } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { readString } from './mail-reader-marcel.ts';
 
@@ -154,7 +155,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     },
     // On Graph and the sign-in every other source uses, so its errors stay as they come.
     fileLink: async (file) => {
-      const raw = await call('resolve-drive-share-link', { url: file.url });
+      const raw = await openLink(call, file.url);
       if (!raw.ok) return raw;
       const driveId = readString(raw.value, 'driveId');
       const itemId = readString(raw.value, 'itemId');

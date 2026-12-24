@@ -71,6 +71,34 @@ describe('a link that the library could not open for a message', () => {
     });
   });
 
+  it('is in another organization too when that one gives no token or cannot be found, and waits for nobody', async () => {
+    const elsewhere = 'it is in another organization, whose files this tool does not read';
+    const answers: ReadonlyArray<GraphErrorShape> = [
+      {
+        type: 'auth_failed',
+        code: 'secondary_token_unavailable',
+        message: 'The token helper gave no guest token: exit code 2, errorCode secondary_token_unavailable, 211 bytes on stdout.',
+      },
+      { type: 'auth_failed', code: 'secondary_token_unavailable', message: 'tenant 0000 refused a guest token (AADSTS50020): you may not be a guest in that tenant' },
+      { type: 'api_error', status: 502, code: 'guest_tenant_unresolved', message: '--url points at a tenant you are only a guest in, and that tenant could not be identified' },
+    ];
+    for (const error of answers) {
+      const { mail, group, pauses } = await linksIn(refused, [{ ok: false, error }]);
+
+      expect(mail).toEqual({ ok: true, value: [{ url: SHARED, name: 'https://contoso.sharepoint.com/:w:/s/team/EaB1', reason: elsewhere }] });
+      expect(group).toEqual(mail);
+      expect(pauses).toBe(0);
+    }
+  });
+
+  it('is not in another organization when the sign-in lapsed or the service is down', async () => {
+    const lapsed: GraphErrorShape = { type: 'auth_failed', code: 'secondary_token_unavailable', message: 'The token helper gave no basic token: exit code 1' };
+    const down: GraphErrorShape = { type: 'api_error', status: 502, message: 'Bad gateway' };
+
+    expect((await linksIn(refused, [{ ok: false, error: lapsed }])).mail).toMatchObject({ value: [{ error: { kind: 'auth' } }] });
+    expect((await linksIn(refused, [{ ok: false, error: down }])).mail).toMatchObject({ value: [{ error: { kind: 'transient' } }] });
+  });
+
   it('is counted when the message holds more links than the library opens, and an opened link is not asked for again', async () => {
     const { mail, opened } = await linksIn({ links: [{ url: SHARED, ...FILE }], truncated: true, skippedCount: 3 }, []);
 

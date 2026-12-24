@@ -3,6 +3,7 @@ import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { Result } from '../domain/result.ts';
 import { unlistedSiteUrls } from '../domain/shared-site.ts';
+import { OTHER_ORGANIZATION_REASON } from '../domain/report.ts';
 import { parseSiteMembers, siteAccessOf } from '../domain/site-members.ts';
 import { err, ok } from '../domain/result.ts';
 import { NOT_CONVERTED } from '../domain/retry-policy.ts';
@@ -81,7 +82,16 @@ const CURED_BY_SIGN_IN = new Set(['not_authenticated', 'secondary_token_unavaila
 
 const signInHint = (code: string | undefined): string => (CURED_BY_SIGN_IN.has(code ?? '') ? ' Run `ask-marcel-office-auth login` to sign in.' : '');
 
-const translate = (error: GraphErrorShape): DriveReaderError => {
+const IN_ANOTHER_ORGANIZATION: DriveReaderError = { kind: 'permanent', message: OTHER_ORGANIZATION_REASON, elsewhere: true };
+
+// The library asks another organization only after Graph said that a link leads there. Then it finds out
+// which one (502 with this code when it cannot, whatever the cause) and asks for a guest token (an
+// `auth_failed` that names it, with the code of a sign-in that lapsed, when the person is no guest there).
+// Neither says that Microsoft is busy, and no sign-in cures it. The code is not enough for the token: a
+// lapsed sign-in has the same one, and only the message names the token.
+const leadsElsewhere = (error: GraphErrorShape): boolean => error.code === 'guest_tenant_unresolved' || (error.type === 'auth_failed' && /\bguest token\b/.test(error.message));
+
+const kindOf = (error: GraphErrorShape): DriveReaderError => {
   if (error.type === 'auth_failed') return { kind: 'auth', message: `${error.message}${signInHint(error.code)}` };
   if (isProtected(error)) return { kind: 'protected', message: error.message };
   if (error.type === 'network_error') return { kind: 'transient', message: error.message };
@@ -94,6 +104,8 @@ const translate = (error: GraphErrorShape): DriveReaderError => {
   if (error.status === 406 || error.status === 415) return { kind: 'unrenderable', message: error.message };
   return error.status !== undefined && error.status >= 500 ? serverError(error) : { kind: 'permanent', status: error.status, message: error.message };
 };
+
+const translate = (error: GraphErrorShape): DriveReaderError => (leadsElsewhere(error) ? IN_ANOTHER_ORGANIZATION : kindOf(error));
 
 const isWorthRetrying = (error: DriveReaderError): boolean => error.kind === 'throttled' || error.kind === 'transient';
 
@@ -150,6 +162,13 @@ export const mediaOf = (value: unknown): ReadonlyArray<EmbeddedImage> => {
     const base64 = readString(entry, 'base64');
     return path === undefined || base64 === undefined ? [] : [{ path, bytes: new Uint8Array(Buffer.from(base64, 'base64')) }];
   });
+};
+
+// The file a sharing link leads to, as the library found it. It names the organization only when that is
+// not the one of the person.
+export const openLink = async (call: MarcelCall, url: string): Promise<Result<unknown, DriveReaderError>> => {
+  const raw = await call('resolve-drive-share-link', { url });
+  return raw.ok && readString(raw.value, 'tenantId') !== undefined ? err(IN_ANOTHER_ORGANIZATION) : raw;
 };
 
 const toBytes = (value: unknown): Result<Uint8Array, DriveReaderError> => {
@@ -378,7 +397,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       return parsed === undefined ? missing('drive item') : ok(parsed);
     },
     fromLink: async (url) => {
-      const raw = await call('resolve-drive-share-link', { url });
+      const raw = await openLink(call, url);
       if (!raw.ok) return raw;
       const driveId = readString(raw.value, 'driveId');
       const itemId = readString(raw.value, 'itemId');

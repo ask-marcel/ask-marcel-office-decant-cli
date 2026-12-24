@@ -14,7 +14,8 @@ export type DriveReaderError =
   | { readonly kind: 'protected'; readonly message: string }
   // The file is readable, but the source will not hand it over in the format that was asked for.
   | { readonly kind: 'unrenderable'; readonly message: string }
-  | { readonly kind: 'permanent'; readonly status?: number; readonly message: string };
+  // `elsewhere`: the file is in another organization, whose files this tool does not read.
+  | { readonly kind: 'permanent'; readonly status?: number; readonly message: string; readonly elsewhere?: true };
 
 export type SiteSummary = { readonly id: string; readonly name: string; readonly webUrl: string };
 
