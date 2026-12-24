@@ -15,6 +15,7 @@ import type { SourceRun } from './sync-site.ts';
 
 const ID = '19:aaa111@thread.v2';
 const FOLDER = 'kb/Chats/Budget review';
+const STATE = 'kb/Chats/.sync-state.json';
 const SINCE = '2026-11-13';
 
 // Tokyo is nine hours ahead of UTC: the kept day opens there at 09:00, when the local day is half gone.
@@ -95,6 +96,16 @@ describe('the first day that a knowledge base keeps', () => {
     expect(noteOf(files, SINCE)).toContain('_inline/shown-1.png');
   });
 
+  it('gets its picture also when a later day has its note already', async () => {
+    const files = createFilesFake();
+    const both = [message('shown', '2026-11-13T09:00', { text: pictureMarker(0), pictures: 1 }), message('next', '2026-11-14T09:00')];
+    await run(files, both, { seed: { failPicturesOf: ['shown'] } });
+
+    await run(files, [...both, message('later', '2026-11-14T10:00')], { seed: { pictures: { shown: [{ path: 'media/image1.png', bytes: new Uint8Array([1]) }] } } });
+
+    expect(noteOf(files, SINCE)).toContain('_inline/shown-1.png');
+  });
+
   it('loses a message that was deleted, and goes when none is left', async () => {
     const files = createFilesFake();
     await run(files, [MORNING, AFTERNOON]);
@@ -140,6 +151,20 @@ describe('the first day that a knowledge base keeps', () => {
 
     await run(files, [early, ten, message('noon', '2026-11-13T03:00')], { zone: EAST });
 
+    for (const id of ['early', 'ten', 'noon']) expect(noteOf(files, SINCE)).toContain(`message ${id}`);
+  });
+
+  // An old state does not say which messages a day holds, so nothing of that day is taken out of its note.
+  it('keeps the hours it has also when the state does not say which messages it holds', async () => {
+    const files = createFilesFake();
+    const both = [message('early', '2026-11-12T20:00'), message('ten', '2026-11-13T01:00')];
+    await run(files, both, { zone: EAST, since: '2026-11-01' });
+    const saved = files.written.get(STATE) ?? '';
+    files.written.set(STATE, saved.replaceAll('"ids"', '"unknown"'));
+
+    await run(files, [...both, message('noon', '2026-11-13T03:00')], { zone: EAST });
+
+    expect(saved).toContain('"ids"');
     for (const id of ['early', 'ten', 'noon']) expect(noteOf(files, SINCE)).toContain(`message ${id}`);
   });
 
