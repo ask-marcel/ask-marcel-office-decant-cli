@@ -1,10 +1,11 @@
 import { htmlToText } from '../domain/html-text.ts';
 import { parseNotebook, parseNotebookPage, parseNotebookSection } from '../domain/onenote.ts';
+import { addressKindOf } from '../domain/address-kind.ts';
 import { picturesLeft } from '../domain/notebook-pictures.ts';
 import type { LostPicture } from '../domain/notebook-pictures.ts';
 import type { Notebook, NotebookSite } from '../domain/onenote.ts';
 import { err, ok } from '../domain/result.ts';
-import type { NotebookReader } from '../use-cases/ports/notebook-reader.ts';
+import type { NotebookReader, NotebookReaderError } from '../use-cases/ports/notebook-reader.ts';
 import { textFrom } from './drive-reader-marcel.ts';
 import type { GraphErrorShape, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry } from './every-page.ts';
@@ -45,13 +46,18 @@ const lostPictures = (answer: unknown, text: string): ReadonlyArray<LostPicture>
   return Array.isArray(missing) ? missing.flatMap(lostPicture) : picturesLeft(text);
 };
 
+// A OneDrive that never held a notebook answers 404. The notebooks of the person come from the person's own list
+// all the same, so nothing is missing.
+const hasNoNotebooks = (site: { readonly webUrl?: string }, error: NotebookReaderError): boolean =>
+  error.kind === 'permanent' && error.status === 404 && addressKindOf(site.webUrl ?? '') === 'onedrive';
+
 export const createNotebookReaderFromCall = (call: MarcelCall): NotebookReader => {
   // One site's notebooks. A site that refuses (a tenant that has hit OneNote's item limit answers
   // every read with a refusal) costs its own notebooks and not the listing, which is what a picker
   // drawn short is for.
-  const siteNotebooks = async (site: NotebookSite, refused: Parameters<NotebookReader['listNotebooks']>[1]): Promise<ReadonlyArray<Notebook>> => {
+  const siteNotebooks = async (site: NotebookSite & { readonly webUrl?: string }, refused: Parameters<NotebookReader['listNotebooks']>[1]): Promise<ReadonlyArray<Notebook>> => {
     const listed = await everyEntry(call, { name: 'list-sharepoint-site-onenote-notebooks', params: { siteId: site.id } }, (entry) => parseNotebook(entry, site));
-    if (!listed.ok) refused?.(site, listed.error);
+    if (!listed.ok && !hasNoNotebooks(site, listed.error)) refused?.(site, listed.error);
     return listed.ok ? listed.value : [];
   };
 
