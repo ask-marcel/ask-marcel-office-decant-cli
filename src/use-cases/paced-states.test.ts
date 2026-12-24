@@ -53,7 +53,7 @@ describe('the saves of a state that takes long to write', () => {
   });
 
   it('come one for one when they cost little, outside a source, and for any other file', async () => {
-    const cheap = bench(10);
+    const cheap = bench(3);
     await cheap.states.during(async () => {
       for (const text of ['1', '2', '3']) await cheap.states.files.writeText(STATE, text);
       expect(cheap.disk.written.get(STATE)).toBe('3');
