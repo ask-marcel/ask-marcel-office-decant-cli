@@ -97,7 +97,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   for your own notebooks. A page that 0.3.0 wrote in this way is written again when somebody changes it.
 - **A PDF of a library, or one that a message links to, stays also when a password closes it.** Its note says so. Before,
   the PDF of a library was on the disk with no note and was not in the state. Such a PDF of an older version gets its note
-  when somebody changes it.
+  in the next run, with about three calls for each one.
 - **A linked file that Microsoft 365 gives only in part is named, and is asked for again.** Before, refused pictures of a
   workbook, or refused pages of a scanned PDF, were missing with no word in the report. This is for the files that
   mails, group inbox posts and chats point at. A file of an older version gets them when it changes.
