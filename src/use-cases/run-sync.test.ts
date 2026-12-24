@@ -1336,6 +1336,17 @@ describe('stopping with the step and reason named', () => {
     expect(error).toBe('no such choice: 9');
   });
 
+  it.each([{ siteId: 'contoso,1,2' }, { siteUrl: 'https://tenant.sharepoint.com/sites/contoso' }])(
+    'a site named alone in a run that asks nothing gives all its libraries: %j',
+    async (site) => {
+      const { ok: succeeded, calls, prompt } = await run([], { ...site, assumeYes: true });
+
+      expect(succeeded).toBe(true);
+      expect(prompt.asked).toStrictEqual([]);
+      expect(calls.map((call) => call.drives.map((drive) => drive.name))).toEqual([['Documents', 'Site Assets']]);
+    }
+  );
+
   it('a library number the site does not offer stops the run at the pickLibraries step', async () => {
     const { ok: succeeded, error, step } = await run(['1', '9']);
 
