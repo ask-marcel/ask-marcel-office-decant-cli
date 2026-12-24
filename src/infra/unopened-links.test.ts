@@ -96,6 +96,8 @@ describe('a link that the library could not open for a message', () => {
     const down: GraphErrorShape = { type: 'api_error', status: 502, message: 'Bad gateway' };
 
     expect((await linksIn(refused, [{ ok: false, error: lapsed }])).mail).toMatchObject({ value: [{ error: { kind: 'auth' } }] });
+    const words: GraphErrorShape = { type: 'api_error', status: 400, message: 'bad guest token in the address' };
+    expect((await linksIn(refused, [{ ok: false, error: words }])).mail).toMatchObject({ value: [{ error: { kind: 'permanent', status: 400 } }] });
     expect((await linksIn(refused, [{ ok: false, error: down }])).mail).toMatchObject({ value: [{ error: { kind: 'transient' } }] });
   });
 
