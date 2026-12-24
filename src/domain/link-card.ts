@@ -27,14 +27,16 @@ export type LinkCard = {
   readonly body?: string;
   // The document itself, beside this, when a copy of it was kept.
   readonly original?: string;
+  // Why there is no text, or, beside a text, what the source refused of the document.
   readonly note?: string;
 };
 
 const pointedAt = (card: LinkCard): string => `Pointed at on ${dayIn(card.inMessage, card.zone)}.`;
 
 const bodyOf = (card: LinkCard): string => {
-  const pointed = card.body === undefined ? `${pointedAt(card)} ${card.note ?? 'It was not pulled into the knowledge base.'}` : pointedAt(card);
-  return card.body === undefined ? pointed : `${pointed}\n\n${card.body}`;
+  if (card.body === undefined) return `${pointedAt(card)} ${card.note ?? 'It was not pulled into the knowledge base.'}`;
+  const missing = card.note === undefined ? '' : `Not all of it was read: ${card.note}\n\n`;
+  return `${pointedAt(card)}\n\n${missing}${card.body}`;
 };
 
 export const renderLinkCard = (card: LinkCard): string =>

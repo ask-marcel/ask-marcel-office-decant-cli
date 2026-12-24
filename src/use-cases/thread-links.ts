@@ -62,6 +62,8 @@ type Pulled = {
   readonly modifiedBy?: string;
   readonly skipped?: ReportEntry;
   readonly failed?: ReportEntry;
+  // What the source refused of a document that landed, which the next write asks for again.
+  readonly partly?: ReportEntry;
   // The files a zip the library read in part kept back, which only the report names: the zip was read.
   readonly leftOut?: ReportEntry;
   // The version of the document whose files this write holds, pulled now or kept from the write before.
@@ -163,7 +165,7 @@ const referenceOf = (link: LinkedFile, message: LinkingMessage, asName: string, 
   paths: pulled.record?.paths ?? [],
   lastModified: pulled.lastModified,
   modifiedBy: pulled.modifiedBy,
-  note: (pulled.skipped ?? pulled.failed)?.reason ?? pulled.note,
+  note: (pulled.skipped ?? pulled.failed ?? pulled.partly)?.reason ?? pulled.note,
 });
 
 // The name a document was given already, in this write or the one before, if it was.
@@ -221,7 +223,8 @@ const followLink = async (deps: LinkDeps, following: Following, message: Linking
   const linkedBy = { messageId: message.id, url: link.url };
   if (pulled.skipped !== undefined) following.skipped.push({ ...pulled.skipped, ...linkedBy });
   if (pulled.leftOut !== undefined) following.skipped.push(pulled.leftOut);
-  if (pulled.failed !== undefined) following.failed.push({ ...pulled.failed, ...linkedBy });
+  const missed = pulled.failed ?? pulled.partly;
+  if (missed !== undefined) following.failed.push({ ...missed, ...linkedBy });
   const kept = pulled.failed !== undefined && following.recorded[key] !== undefined;
   if (kept) addAll(following.unread, [`${following.here}/${LINKED_FOLDER}/${asName}`]);
   keepVersion(following, key, kept ? following.before[key] : pulled.version);
@@ -358,6 +361,15 @@ const unreadItem = (deps: LinkDeps, link: LinkedFile, error: DriveReaderError): 
 // What the library left in an archive it read in part, named for the report by the file's name.
 const leftOutOf = (name: string, leftOut: ArchiveCut | undefined): Pick<Pulled, 'leftOut'> => (leftOut === undefined ? {} : { leftOut: cutArchiveEntry(name, leftOut) });
 
+// A refusal that a later try can change. Slides that Microsoft 365 does not render stay so, and the text
+// of the document says it.
+const REFUSED_PART = /: (?:throttled|transient|auth|permanent): /;
+
+// A document that landed without its pictures or its pages is named as failed. Its version is not
+// recorded, so the next write of the thread pulls it again.
+const landedAs = (name: string, version: string, lost: string | undefined): Pick<Pulled, 'partly' | 'version'> =>
+  lost !== undefined && REFUSED_PART.test(lost) ? { partly: { path: name, reason: lost } } : { version };
+
 // The same route a file found by walking a library takes. A linked document is read for its own
 // metadata first, because the name in the link cannot say which version it is, how big it is, or what
 // kind of thing it is: the version decides whether a thread that holds it pulls it again, the size
@@ -390,7 +402,8 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
     asName,
   });
   // An archive the library read in part lands, and what it left in the archive goes to the report.
-  if (outcome.kind === 'converted') return { record: { paths: outcome.outputs }, lastModified, modifiedBy, version, ...leftOutOf(name, outcome.leftOut) };
+  if (outcome.kind === 'converted')
+    return { record: { paths: outcome.outputs }, lastModified, modifiedBy, ...landedAs(name, version, outcome.lost), ...leftOutOf(name, outcome.leftOut) };
   deps.logger.warn(outcome.kind === 'skipped' ? 'linked.skipped' : 'linked.failed', { itemId, name, cause: causeKind(outcome.reason) });
   if (outcome.kind === 'failed') return { failed: { path: name, reason: outcome.reason } };
   // The reason names the file at the SOURCE, not the link. A message can point at a document under

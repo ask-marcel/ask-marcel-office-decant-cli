@@ -7,7 +7,7 @@ import type { MimePart } from '../domain/mime.ts';
 import { readMime } from '../domain/mime.ts';
 import { byteString } from '../domain/mime-text.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
-import { NO_SLIDES_NOTE, NO_TEXT_NOTE, PICTURE_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import { NO_SLIDES_NOTE, NO_TEXT_NOTE, PICTURE_NOTE, PROTECTED_PDF_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
 import { fitSegment, safeRelPath, safeSegment } from '../domain/kb-path.ts';
 import type { ArchiveCut, SkipReason } from '../domain/report.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
@@ -81,7 +81,8 @@ const saying = (context: Context, what: string): void => {
 };
 
 // A file that needs a password is not a failed read to try again: the bytes arrived and cannot be
-// turned into text by anyone without it, so it is left out the way an unsupported type is.
+// turned into text by anyone without it, so it is left out the way an unsupported type is. Only a PDF
+// lands all the same (`readPdf`).
 const failure = (error: DriveReaderError | FilesError): ConvertOutcome =>
   error.kind === 'protected' ? { kind: 'skipped', reason: 'protected' } : { kind: 'failed', reason: `${error.kind}: ${error.message}` };
 
@@ -216,11 +217,13 @@ const withSlideText = async (context: Context, pdfPath: string): Promise<Convert
   return written.ok ? { kind: 'converted', outputs: [pdfPath, ...written.value] } : failure(written.error);
 };
 
+type PdfReading = { readonly body: string; readonly paths: ReadonlyArray<string> };
+
 // A PDF with a text layer yields it straight. One without (a scan) holds pictures of its pages and no
 // text at all, so the note stands in for the text and the pages are asked for and linked below it, the
 // same call and the same folder a document's diagrams already go through. An agent that reads a
 // picture opens a page there.
-const pdfText = async (context: Context, ref: ItemRef, extracted: string): Promise<Result<{ readonly body: string; readonly paths: ReadonlyArray<string> }, FilesError>> => {
+const pdfText = async (context: Context, ref: ItemRef, extracted: string): Promise<Result<PdfReading, FilesError>> => {
   if (extracted.trim().length > 0) return ok({ body: extracted, paths: [] });
   saying(context, 'reading the pages');
   const pages = await context.deps.reader.images(ref);
@@ -228,6 +231,14 @@ const pdfText = async (context: Context, ref: ItemRef, extracted: string): Promi
   if (!pages.ok || pages.value.length === 0) return ok({ body: SCANNED_PDF_NOTE, paths: [] });
   const placed = await placeImages(context.deps, context.dir, context.name, pages.value, (what) => saying(context, what));
   return placed.ok ? ok({ body: `${SCANNED_PDF_NOTE}${placed.value.section}`, paths: placed.value.paths }) : placed;
+};
+
+// One closed by a password lands with a note that says so, as a PDF attached to a mail does: its owner can
+// open it. Any other refusal says nothing about the PDF, and the next run asks again.
+const readPdf = async (context: Context, ref: ItemRef, text: Result<string, DriveReaderError>): Promise<Result<PdfReading, DriveReaderError | FilesError>> => {
+  if (text.ok) return pdfText(context, ref, text.value);
+  if (text.error.kind === 'unrenderable') return pdfText(context, ref, '');
+  return text.error.kind === 'protected' ? ok({ body: PROTECTED_PDF_NOTE, paths: [] }) : text;
 };
 
 const convertPdf = async (context: Context): Promise<ConvertOutcome> => {
@@ -240,8 +251,7 @@ const convertPdf = async (context: Context): Promise<ConvertOutcome> => {
   // A scanned PDF is refused rather than answered with an empty body. The file is already on disk, so
   // take out its pages instead of giving up on it.
   const text = await context.deps.reader.markdown(ref);
-  if (!text.ok && text.error.kind !== 'unrenderable') return failure(text.error);
-  const read = await pdfText(context, ref, text.ok ? text.value : '');
+  const read = await readPdf(context, ref, text);
   if (!read.ok) return failure(read.error);
   const stamp = { ...context.stamp, pdf: `./${context.name}` };
   const written = await writeMarkdown(context, `${context.name}.md`, stamp, read.value.body);

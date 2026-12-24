@@ -660,6 +660,19 @@ describe('the files shared in a chat', () => {
     expect(stateOf(first.files).retry).toBeUndefined();
   });
 
+  it('a shared file whose pictures are refused is named, and the next run writes its day again with them', async () => {
+    const drive = { items: { i1: BUDGET_ITEM }, markdown: { i1: '| Line | Amount |' } };
+    const reason = 'the pictures could not be read: throttled: slow down';
+    const first = await run({ reader: withFile(), drive: { ...drive, failImages: { kind: 'throttled', message: 'slow down' } } });
+    const card = first.files.written.get(`${LINKED}/Budget.xlsx.md`);
+    const second = await run({ onto: first.files, reader: withFile(), drive: { ...drive, images: { i1: [{ path: 'xl/media/a.png', bytes: new Uint8Array([1]) }] } } });
+
+    expect(first.notes.failed.map((entry) => [entry.item, entry.reason])).toEqual([['Budget.xlsx', reason]]);
+    expect(card).toContain(`Not all of it was read: ${reason}\n\n| Line | Amount |`);
+    expect(second.notes.failed).toStrictEqual([]);
+    expect(second.files.written.get(`${LINKED}/Budget.xlsx.md`)).toContain('![image-01.png](./Budget.xlsx.media/image-01.png)');
+  });
+
   it('a chat file you have no access to gives a no-access entry with the id of the message, the link of the file, the chat and the day', async () => {
     const { notes } = await run({ reader: withFile({ failLinks: { [XLSX_URL]: NO_ACCESS } }) });
 

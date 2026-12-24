@@ -84,6 +84,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
   is not found, on three days is not asked for after that. A note does not lose a picture that it has. This is
   for your own notebooks. A page that 0.3.0 wrote in this way is written again when somebody changes it.
+- **A PDF of a library, or one that a message links to, stays also when a password closes it.** Its note says so. Before,
+  the PDF of a library was on the disk with no note and was not in the state. Such a PDF of an older version gets its note
+  when somebody changes it.
+- **A linked file that Microsoft 365 gives only in part is named, and is asked for again.** Before, refused pictures of a
+  workbook, or refused pages of a scanned PDF, were missing with no word in the report. This is for the files that
+  mails, group inbox posts and chats point at. A file of an older version gets them when it changes.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
