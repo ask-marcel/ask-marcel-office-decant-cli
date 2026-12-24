@@ -104,6 +104,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   that comes shorter than its size is asked for a second time, but not a text that lacks only its byte order mark. What 0.3.0 wrote without its words comes back when
   the document or the page changes.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
+- **A calendar event whose note cannot be written is named by its subject** in `_sync-report.md` and `problems.jsonl`.
+  Before, both gave its long Microsoft id. An event with no subject is named as its note is: `event` and the id.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
   either direction, each chat message is in one current note. When the old zone cannot be written down with the
   chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.

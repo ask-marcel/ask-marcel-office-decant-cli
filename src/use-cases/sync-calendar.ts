@@ -14,6 +14,7 @@ import {
   eventDay,
   eventFileFor,
   eventMarks,
+  eventName,
   parseCalendarState,
   serializeCalendarState,
   seriesLinksOf,
@@ -325,9 +326,9 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
   const written = await deps.files.writeText(file, document);
   if (!written.ok) {
     deps.logger.warn('event.failed', { event: event.id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, event.id, written.error.message, dayOfRun(deps.clock.nowIso()));
+    const attempt = nextAttempt(state.retry?.[event.id], event.lastModified, eventName(event), written.error.message, dayOfRun(deps.clock.nowIso()));
     // Out of tries now: named under its own heading, not as a failure the next run will try again.
-    const own = isGivenUp(attempt, event.lastModified) ? [] : [{ path: event.id, reason: written.error.message }];
+    const own = isGivenUp(attempt, event.lastModified) ? [] : [{ path: eventName(event), reason: written.error.message }];
     return {
       apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, event.id, attempt) }),
       counted: { failed: 1 + attached.failed.length },
