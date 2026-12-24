@@ -487,7 +487,7 @@ export const USAGE = [
   '  --refresh           list the sites afresh instead of showing the ones last seen',
   '  --timezone <zone>   IANA zone the knowledge base counts its days in, and keep it for every later run',
   "                      (default the zone an earlier run kept, else this machine's)",
-  '  --yes, -y           take the saved choices instead of asking',
+  '  --yes, -y           take the saved choices instead of asking; a site named alone gives all its libraries',
   '  --version           print the version and do nothing else',
   '  --help, -h          print this and do nothing else',
 ].join('\n');

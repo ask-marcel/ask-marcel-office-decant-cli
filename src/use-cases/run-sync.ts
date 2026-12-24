@@ -131,6 +131,8 @@ export type WholeKind = 'site' | 'loop' | 'team' | 'group' | 'todo' | 'notebook'
 
 export type RunSyncInput = {
   readonly command: 'sync' | 'update';
+  // Nobody answers a question of this run.
+  readonly assumeYes?: boolean;
   // The kinds of source an update takes and leaves out. Absent, it takes every source it holds.
   readonly scope?: UpdateScope;
   readonly siteId?: string;
@@ -1144,9 +1146,9 @@ const showRefused = (deps: RunSyncDeps, lookings: ReadonlyArray<Looking>, ran: R
   for (const run of ran.filter((one) => keys.has(one.id))) run.notes.failed.forEach((note) => deps.prompt.show(`${run.source}: ${note.reason}`));
 };
 
-// A site named by itself, with no library named, is asked which libraries to take.
+// A site named by itself, with no library named, is asked which libraries to take, when somebody is there to answer.
 const asksLibraries = (input: RunSyncInput, looked: ReadonlyArray<Looking>, standing: ReadonlyArray<unknown>): boolean =>
-  looked.length === 1 && standing.length === 0 && (input.siteId !== undefined || input.siteUrl !== undefined) && input.driveIds.length === 0;
+  input.assumeYes !== true && looked.length === 1 && standing.length === 0 && (input.siteId !== undefined || input.siteUrl !== undefined) && input.driveIds.length === 0;
 
 // Only a site named by itself is asked which libraries to take. A team named on the command line is
 // a team meant for a script, and a kind taken whole is taken whole, so neither asks.

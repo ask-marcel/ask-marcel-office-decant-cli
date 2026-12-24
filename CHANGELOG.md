@@ -46,6 +46,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changed
 
+- **A site named alone in a run with `--yes` gives all its libraries**, as it does beside another source. Before, the run asked
+  which ones to take, nobody answered, and nothing was copied.
 - A run that stops because nothing has the name of `--team`, `--todo-list`, `--notebook`, `--plan`, `--group-id` or `--lists`
   now says how to see the right names.
 - **The board of a plan counts the cards that it shows.** After a prune, `tasks` in `_board.md` still had the number from

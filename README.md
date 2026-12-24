@@ -620,6 +620,9 @@ takes one name. For two teams, run the command one time for each, and each later
 team, give `--teams all`. A command that gives such a flag, or a setting such as `--since`, more than once does
 nothing and ends with exit code 2, and so does one with both `--site-id` and `--site-url`.
 
+A site that you name alone (`--site-id` or `--site-url`, with no `--drive-id`) is asked about: you choose its
+libraries. With `--yes`, or beside another source, ask-marcel-office-sync takes all of them and asks nothing.
+
 | Option | Meaning |
 |---|---|
 | `--site-id <id>` | Sync this site without showing the picker |
