@@ -62,6 +62,9 @@ export type CalendarState = {
   // The events that could not be fetched or written, by event id, three runs at most on the same
   // version.
   readonly retry?: Attempts;
+  // The events whose whole list of files is still to be read: version 0.3.0 read only the first page of
+  // it. A file with neither this nor `wholeLists` is of that version, and each event with a file counts.
+  readonly unlisted?: ReadonlyArray<string>;
 } & PruneMark;
 
 export type CalendarStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -73,7 +76,8 @@ export const emptyCalendarState = (): CalendarState => ({
   events: {},
 });
 
-export const serializeCalendarState = (state: CalendarState): string => `${JSON.stringify(state, undefined, 2)}\n`;
+export const serializeCalendarState = ({ unlisted = [], ...state }: CalendarState): string =>
+  `${JSON.stringify({ ...state, ...(unlisted.length > 0 ? { unlisted } : { wholeLists: true }) }, undefined, 2)}\n`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -113,19 +117,31 @@ const eventsOf = (raw: unknown): Readonly<Record<string, EventRecord>> => {
   return Object.fromEntries(Object.entries(raw).flatMap(([key, entry]) => (isRecord(entry) ? [[key, recordOf(entry)] as const] : [])));
 };
 
+// The files an event holds, past its own note.
+export const filesOfEvent = (record: EventRecord): ReadonlyArray<string> => record.outputs.filter((path) => path !== record.file);
+
+const unlistedOf = (raw: Readonly<Record<string, unknown>>, events: CalendarState['events']): Pick<CalendarState, 'unlisted'> => {
+  if (raw['wholeLists'] === true) return {};
+  const holding = Object.entries(events).flatMap(([id, record]) => (filesOfEvent(record).length > 0 ? [id] : []));
+  const unlisted = Array.isArray(raw['unlisted']) ? stringList(raw['unlisted']) : holding;
+  return unlisted.length > 0 ? { unlisted } : {};
+};
+
 export const parseCalendarState = (raw: unknown): Result<CalendarState, CalendarStateError> => {
   if (!isRecord(raw)) return err({ kind: 'malformed', message: 'state is not an object' });
   const source = raw['source'];
   if (!isRecord(source) || readString(source, 'kind') !== 'calendar') return err({ kind: 'malformed', message: 'state is not the calendar' });
   if (raw['version'] !== CALENDAR_STATE_VERSION) return err({ kind: 'malformed', message: `state is version ${String(raw['version'])}, not ${CALENDAR_STATE_VERSION}` });
   const deltaLink = readString(raw, 'deltaLink');
+  const events = eventsOf(raw['events']);
   return ok({
     ...emptyCalendarState(),
     lastRun: readString(raw, 'lastRun') ?? '',
     ...(deltaLink === undefined ? {} : { deltaLink }),
     since: readString(raw, 'since'),
-    events: eventsOf(raw['events']),
+    events,
     retry: parseAttempts(raw['retry']),
+    ...unlistedOf(raw, events),
     ...pruneMarkOf(raw),
   });
 };
