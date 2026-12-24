@@ -1,13 +1,25 @@
 // The time of the lock file of a knowledge base. The Bun file API cannot set the time of a file: the boundary carve-out of rule 20,
 // as in `files-bun.ts`.
 import { stat, utimes } from 'node:fs/promises';
+import { LOOK_MS, MOVE_MS } from '../domain/store-lock.ts';
 import type { LockBeat } from '../use-cases/ports/lock-file.ts';
 
 type Pace = { readonly moveMs: number; readonly lookMs: number };
-// `hold-store.ts` counts the looks: 60 of them are 20 moves.
-const PACE: Pace = { moveMs: 15_000, lookMs: 5000 };
+const PACE: Pace = { moveMs: MOVE_MS, lookMs: LOOK_MS };
 
-export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE): LockBeat => {
+// The clock of the system: `every` gives what stops it.
+export type Ticks = { readonly every: (ms: number, run: () => void) => () => void; readonly sleep: (ms: number) => Promise<void> };
+const TICKS: Ticks = {
+  every: (ms, run) => {
+    const timer = setInterval(run, ms);
+    // A run that ends in an error does not live on for its sign of life.
+    timer.unref();
+    return () => clearInterval(timer);
+  },
+  sleep: async (ms) => Bun.sleep(ms),
+};
+
+export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE, ticks: Ticks = TICKS): LockBeat => {
   // It fails when the lock is gone, and makes no file.
   const move = async (): Promise<void> => {
     try {
@@ -26,13 +38,11 @@ export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE): L
         moving = undefined;
       };
       // On a slow disk a move can take longer than the time between two of them. The next one waits for its turn.
-      const timer = setInterval(() => {
+      const end = ticks.every(moveMs, () => {
         moving ??= lookAndMove();
-      }, moveMs);
-      // A run that ends in an error does not live on for its sign of life.
-      timer.unref();
+      });
       return async () => {
-        clearInterval(timer);
+        end();
         await moving;
       };
     },
@@ -43,6 +53,6 @@ export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE): L
         return undefined;
       }
     },
-    pause: async () => Bun.sleep(lookMs),
+    pause: async () => ticks.sleep(lookMs),
   };
 };

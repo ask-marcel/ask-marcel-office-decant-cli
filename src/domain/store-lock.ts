@@ -65,6 +65,12 @@ export const isOwnerGone = (text: string, where: string, alive: (pid: number) =>
   return place.join(' ') === where && Number.isInteger(Number(id)) && !alive(Number(id));
 };
 
+// A run moves the time of its lock each `MOVE_MS`, and a run that waits looks each `LOOK_MS`. So a lock whose time stands
+// still for `LOOKS` looks has no run. The three belong together: the wait has to be many moves long, or a slow run loses its lock.
+export const MOVE_MS = 15_000;
+export const LOOK_MS = 5000;
+export const LOOKS = 60;
+
 export const watchingMessage = (kbRoot: string): string => `Another computer or container left ${kbRoot}/${LOCK_FILE}. Looking for up to 5 minutes if it still runs...`;
 
 export const lostMessage = (kbRoot: string): string =>
