@@ -122,9 +122,15 @@ const channelIn = (state: TeamState, channelId: string, name: string): ChannelSt
 const withChannel = (state: TeamState, channelId: string, channel: ChannelState): TeamState => ({ ...state, channels: { ...state.channels, [channelId]: channel } });
 
 // The day a cursor was taken reaching back to moves with it, and stays behind with it: no day means
-// it reached everything. Each cursor is taken with the replies.
+// it reached everything. Each cursor is taken with the replies. A channel with no cursor yet keeps the day
+// of its last read, which says what a prune mark was made under.
 export const withChannelCursor = (state: TeamState, channelId: string, name: string, deltaLink: string | undefined, since?: string): TeamState =>
-  withChannel(state, channelId, { ...channelIn(state, channelId, name), name, ...(deltaLink === undefined ? {} : { deltaLink, since, replies: true }) });
+  withChannel(state, channelId, { ...channelIn(state, channelId, name), name, ...cursorParts(state.channels[channelId], deltaLink, since) });
+
+const cursorParts = (known: ChannelState | undefined, deltaLink: string | undefined, since: string | undefined): Partial<ChannelState> => {
+  if (deltaLink !== undefined) return { deltaLink, since, replies: true };
+  return known?.deltaLink === undefined ? { since } : {};
+};
 
 // The marks of the posts that the delta gave again with the same change time, kept for a post on
 // record that has none: its note stays as it is, and its next change gives a row with ids.
