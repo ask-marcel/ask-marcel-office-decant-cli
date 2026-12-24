@@ -18,10 +18,18 @@ const HTML_CID = /!\[[^\]]*\]\(cid:([^)\s]+)\)/g;
 export const namedPictures = (markdown: string, parts: ReadonlyArray<{ readonly name: string; readonly contentId?: string }>): string =>
   markdown.replace(HTML_CID, (_whole, id: string) => `[cid:${parts.find((part) => part.contentId === id)?.name ?? id}]`);
 
-// Whether the note of a saved mail holds the HTML of its body as it came, which versions before 0.4.0 wrote.
-const RAW_HTML = /^(?:\*\*\w+:\*\* .*\n)*\s*<(?:!doctype|html|head|meta|style|body|div|p|table|span|font)\b/i;
+// Whether the note of a saved mail holds the HTML of its body as it came, which versions before 0.4.0 wrote. A line of
+// text can begin with an address in the same brackets, so only the tags that a body begins with count.
+const HEAD_LINES = /^(?:\*\*\w+:\*\* .*\n)*/;
+const FIRST_TAG = /^<([a-z][a-z0-9]*)[\s>/]/i;
+const TAGS: ReadonlySet<string | undefined> = new Set(
+  'html head meta title style body div p table span font center h1 h2 h3 h4 h5 h6 br b i u a img ul ol strong em blockquote pre'.split(' ')
+);
 
-export const holdsRawHtml = (body: string): boolean => RAW_HTML.test(body);
+export const holdsRawHtml = (note: string): boolean => {
+  const body = note.replace(HEAD_LINES, '').trimStart();
+  return /^<(?:!|\?xml)/i.test(body) || TAGS.has(FIRST_TAG.exec(body)?.[1]?.toLowerCase());
+};
 
 // `name` is the file itself; `opens` is what a reader should be sent to, which is the reading of it
 // when the converter made one and the file when it did not.

@@ -91,8 +91,18 @@ describe('the pictures and the notes of such mails', () => {
   });
 
   it('a note with raw HTML is known by how its body begins', () => {
-    const raw = ['<html><body>', `${HEAD}\n\n<div class="x">`, `${HEAD}\n\n<!DOCTYPE html>`, '\n<p>x</p>'];
-    const whole = [`${HEAD}\n\nHi <b>there</b>`, `${HEAD}\n\n<https://example.com>`, 'text\n<p>', `${HEAD}\n\n<pre-order>`, ''];
+    const raw = [
+      '<html><body>',
+      `${HEAD}\n\n<div class="x">`,
+      `${HEAD}\n\n<!DOCTYPE html>`,
+      '\n<p>x</p>',
+      '<!-- a -->',
+      '<h1>x</h1>',
+      '<BR/>',
+      '<a href="x">',
+      '<?xml version="1.0"?>',
+    ];
+    const whole = [`${HEAD}\n\nHi <b>there</b>`, `${HEAD}\n\n<https://example.com>`, 'text\n<p>', `${HEAD}\n\n<pre-order>`, '<b@example.com>', ''];
 
     expect([raw.map(holdsRawHtml), whole.map(holdsRawHtml)]).toEqual([raw.map(() => true), whole.map(() => false)]);
   });
