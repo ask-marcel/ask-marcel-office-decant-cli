@@ -183,6 +183,8 @@ and this one stops with exit code 4. When the time stands still, the other run i
 lock and goes on. It compares no clocks. This is also so for a container that starts again after a crash. A
 computer that sleeps in the middle of a run looks gone too. When it wakes up and another run took its lock, it
 writes nothing more and stops with exit code 4. All that it saved stays, and a later run goes on from there.
+The folder must let a run change the time of a file. On a disk that refuses this, a run that works looks gone after 5
+minutes, and it stops when a run from another place takes the lock.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 

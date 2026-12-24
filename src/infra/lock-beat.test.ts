@@ -48,6 +48,25 @@ describe('the time of a lock file', () => {
     expect(seen[1]).toBeGreaterThan(OLD.getTime());
   });
 
+  it('starts no move while a slow one still works, and the stop waits for that one', async () => {
+    const path = lockIn('slow');
+    const state = { now: 0, most: 0, ended: 0 };
+    const stop = createLockBeat(path, FAST).start(async () => {
+      state.now += 1;
+      state.most = Math.max(state.most, state.now);
+      await Bun.sleep(40);
+      state.now -= 1;
+      state.ended += 1;
+    });
+    await until(() => state.ended > 1 && state.now === 1);
+    await stop();
+
+    expect([state.most, state.now]).toEqual([1, 0]);
+    utimesSync(path, OLD, OLD);
+    await Bun.sleep(80);
+    expect(statSync(path).mtimeMs).toBe(OLD.getTime());
+  });
+
   it('makes no lock again that is gone, and does not fail for it', async () => {
     const path = lockIn('gone');
     rmSync(path);
