@@ -1024,13 +1024,13 @@ failed runs, such a thing is still read, but it is not named as a failure again.
 If ask-marcel-office-sync cannot read the pictures, the slide render or the scanned pages of a document, it writes
 the document without them. The report names the document in the list of failures, and the next run
 converts it again, three runs in all. When an edit makes a document too large, or locks it with a
-password, ask-marcel-office-sync does not convert it. Its line in the report then gives the folder in `_archive/`
+password and it is not a PDF, ask-marcel-office-sync does not convert it. Its line in the report then gives the folder in `_archive/`
 that holds its earlier version.
 
 A password is
 the one refusal that never becomes readable by trying again, so such a file is left out the way an
-unsupported type is, rather than queued afresh on every run. A PDF attached to
-a mail or to a group inbox post is kept all the same, and its card says that a password protects it. A `~$Budget.xlsx` sitting beside
+unsupported type is, rather than queued afresh on every run. A PDF is kept all the same: of a library, attached to
+a mail or to a group inbox post, or linked in a message. Its note says that a password protects it. A `~$Budget.xlsx` sitting beside
 `Budget.xlsx` is the same case decided earlier: Office writes it while the workbook is open and it
 holds the editor's name rather than the document, so it is named for what it is instead of reaching
 the converter, failing as a malformed workbook, and coming back on every run. A run that converted everything writes nothing there, so a nightly sync does not bury
@@ -1979,7 +1979,9 @@ When ask-marcel-office-sync writes a thread again, for example for a new message
 metadata of each linked file. If the source has the version that the thread holds, ask-marcel-office-sync keeps the
 card and the files. It does not get or convert the file again. If the file has a new version, ask-marcel-office-sync
 gets the new version. ask-marcel-office-sync also gets each file that it did not get before. If the record of the
-thread has no versions, ask-marcel-office-sync gets each linked file again.
+thread has no versions, ask-marcel-office-sync gets each linked file again. If Microsoft 365 refused the pictures or
+the scanned pages of a linked file, its card says what is missing, the report names the file as failed, and the
+next write gets it again.
 
 Each message's own section names the files that message carried, linking each card, so a reader
 following a conversation sees what arrived with which reply rather than one list at the head of
