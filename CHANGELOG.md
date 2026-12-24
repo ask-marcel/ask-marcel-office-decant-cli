@@ -127,7 +127,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   stderr. Before, nothing said it.
 - **A Planner card no longer shows an id in place of the name of a person for good.** When Microsoft 365 did not give
   a name one time, the card kept the id until the task changed. Now the name is asked for again in the next run, and the
-  card is written when the name comes. Labels that could not be read no longer go away from the cards,
+  card is written when the name comes. After three runs, it is asked for one time a day, with no wait. Labels that could not be read no longer go away from the cards,
   and a board that was drawn without them, or that the disk refused, is drawn again by the next run that can.
 - **A document in a folder that was moved is no longer left at its old place without a word.** When Microsoft 365 did not
   let the tool read such a document, the note stayed under the old folder name for good. Now the document is named as failed
