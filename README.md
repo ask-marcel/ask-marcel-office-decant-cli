@@ -898,6 +898,12 @@ also gets the section `## Images`. The converter of an attachment cannot put the
 text. The head of a thread does not show these pictures, because the markdown of the document has a
 link to each picture.
 
+Version 0.3.0 left out the pictures of some workbooks and scanned PDFs of mails, group inbox posts and chats. The
+first `update` of a later version gets them one time from the files on your disk, with no call to Microsoft 365. A run
+that stops goes on from where it was. A file larger than 20 MB is left, because its pictures can use more than half a
+gigabyte of memory: the report names it. To get its pictures, copy the file out of the export folder and give the
+path of the copy: `ask-marcel-office-sync get "<path of the copy>"`. The result goes in `kb/Picked/Local/`.
+
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
 on the disk in a file that you can open.

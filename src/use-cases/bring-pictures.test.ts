@@ -141,7 +141,17 @@ describe('a file beside its card that version 0.3.0 left without its pictures', 
     const later = await passOver(files, { sizeOf }).pass.mailbox(STATE);
 
     expect(first.read).toEqual([`text:${SCAN}`, `images:${SCAN}`]);
-    expect(notes).toEqual({ skipped: [{ path: BOOK.slice('kb/'.length), reason: 'its pictures were left in the file: larger than the 20 MB cap' }], failed: [], givenUp: [] });
+    expect(notes).toEqual({
+      skipped: [
+        {
+          path: BOOK.slice('kb/'.length),
+          reason:
+            'its pictures were left in the file: larger than the 20 MB cap. To get them, copy the file out of the export folder and run ask-marcel-office-sync get with the path of the copy',
+        },
+      ],
+      failed: [],
+      givenUp: [],
+    });
     expect(later).toStrictEqual({ skipped: [], failed: [], givenUp: [] });
   });
 
@@ -209,12 +219,15 @@ describe('the card of a PDF that says it has no text layer', () => {
     expect(read).toEqual([`text:${SCAN}`]);
   });
 
-  it('says that a password closes it when that is so', async () => {
+  it.each([
+    ['a password closes it', { kind: 'protected', message: 'locked' }, 'protected by a password'],
+    ['it is damaged', { kind: 'unrenderable', message: 'pdf text extraction failed: Invalid PDF structure' }, 'seems to be damaged'],
+  ] as const)('says that %s when that is so', async (_, refusal, said) => {
     const files = holding({ [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD });
 
-    await passOver(files, { localMarkdown: async () => err({ kind: 'protected', message: 'locked' }) }).pass.mailbox(STATE);
+    await passOver(files, { localMarkdown: async () => err(refusal) }).pass.mailbox(STATE);
 
-    expect(files.written.get(`${SCAN}.md`)).toContain('protected by a password');
+    expect(files.written.get(`${SCAN}.md`)).toContain(said);
     expect(files.written.get(`${SCAN}.md`)).not.toContain(SCANNED_PDF_NOTE);
   });
 
