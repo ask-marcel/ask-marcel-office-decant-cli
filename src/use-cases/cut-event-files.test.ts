@@ -11,6 +11,8 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
+import { emptyCalendarState } from '../domain/calendar-state.ts';
+import { withWholeLists } from './find-cut-events.ts';
 import { createLastTries } from './last-tries.ts';
 import type { EventAttachment } from './ports/calendar-reader.ts';
 import { createSyncCalendar } from './sync-calendar.ts';
@@ -257,5 +259,67 @@ describe('the list of files of an event that version 0.3.0 read only the first p
 
     expect(ran.calls.filter((call) => call === 'attachments:a')).toHaveLength(1);
     expect(filesIn(files)).toHaveLength(2);
+  });
+});
+
+const QUOTED = 'Yes.\n\n[Quoted reply chain removed — pass --keep-quoted true to include it]';
+const TABLE = "> _Table omitted: this sheet's used range is ~60,006 cells (10,001 rows × 6 cols), over the guard_";
+const LARGE = '_This sheet is too large for this note: about 60,006 cells (10,001 rows, 6 columns). Open the file itself to read it._';
+const TALK = file('Talk.msg');
+const SEATS = file('Seats.csv');
+const ONE = '1 file of Calendar, copied before, lacked a part of its text or could not be read well. It was read again.';
+
+// The copy as version 0.3.0 left it, with these words in the note of each file.
+const cutBy030 = async (words: Readonly<Record<string, string>>): Promise<FilesFake> => {
+  const files = createFilesFake();
+  const attachments = { a: Object.keys(words).map((name) => file(name)) };
+  const markdown = Object.fromEntries(Object.entries(words).map(([name, text]) => [`id-${name}`, text]));
+  await sync(files, '2026-09-10T10:00:00Z', { changes: [{ id: 'a', removed: false }], attachments, markdown });
+  files.written.set(STATE_PATH, JSON.stringify({ ...stateOf(files), wholeLists: undefined }));
+  return files;
+};
+
+describe('a file of an event whose note version 0.3.0 cut', () => {
+  it('is read again one time, and the run says it with no row in the change file', async () => {
+    const files = await cutBy030({ 'Talk.msg': QUOTED });
+    const seed = { attachments: { a: [TALK] }, markdown: { 'id-Talk.msg': 'Yes.\n\n> Shall we meet?' } };
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', seed);
+
+    expect(files.written.get(`${FOLDER}/Talk.msg.md`)).toContain('> Shall we meet?');
+    expect([first.run.remark, first.rows.length, files.moves.length]).toEqual([ONE, 0, 0]);
+    const second = await sync(files, '2026-09-12T10:00:00Z', seed);
+    expect([second.calls.length, second.run.remark]).toEqual([0, undefined]);
+  });
+
+  it('is named with the way to its table when it is a large CSV, which a meeting does not keep', async () => {
+    const files = await cutBy030({ 'Seats.csv': TABLE });
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [SEATS] }, markdown: { 'id-Seats.csv': LARGE } });
+
+    expect(files.written.get(`${FOLDER}/Seats.csv.md`)).toContain('Open the file itself to read it.');
+    expect(first.run.notes.skipped).toEqual([{ path: 'Offsite/Seats.csv, the table (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' }]);
+    expect([first.run.remark, first.run.summary.failed]).toEqual([undefined, 0]);
+  });
+
+  it('keeps its note and is named while Microsoft refuses it, and comes later', async () => {
+    const files = await cutBy030({ 'Talk.msg': QUOTED });
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [TALK] }, refuseLists: true });
+
+    expect(files.written.get(`${FOLDER}/Talk.msg.md`)).toContain('[Quoted reply chain removed');
+    expect(first.run.notes.gaveUp?.map((entry) => entry.path)).toEqual(['Offsite/attachments']);
+    await sync(files, '2026-09-12T10:00:00Z', { attachments: { a: [TALK] }, markdown: { 'id-Talk.msg': 'Yes.\n\n> Shall we meet?' } });
+    expect(files.written.get(`${FOLDER}/Talk.msg.md`)).toContain('> Shall we meet?');
+  });
+
+  it('stands in the state by its event and its name until it was asked for', async () => {
+    const files = await cutBy030({ 'Talk.msg': QUOTED });
+    const parsed = parseCalendarState(stateOf(files));
+    const state = parsed.ok ? parsed.value : emptyCalendarState();
+
+    const looked = await withWholeLists({ files, reader: createCalendarReaderFake() }, state, new Set(), 1);
+
+    expect(looked.state.retry?.['a']).toMatchObject({ name: 'Offsite/Talk.msg', reason: 'an earlier version left out a part of its text' });
   });
 });
