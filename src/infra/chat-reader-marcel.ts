@@ -10,6 +10,7 @@ import type { EmbeddedImage } from '../use-cases/ports/drive-reader.ts';
 import { openLink } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { readString } from './mail-reader-marcel.ts';
+import { remembered } from './remembered.ts';
 
 // Chats read through the Teams substrate, not Graph: the token the library holds has no `Chat.Read`,
 // so Graph refuses `/chats/{id}/messages`. The substrate is Microsoft's own, undocumented, and has a
@@ -90,11 +91,7 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
   };
 
   // Who is signed in, asked of Graph once for the reader: the chats and the messages both need it.
-  let signedIn: Promise<Result<unknown, ChatReaderError>> | undefined;
-  const me = async (): Promise<Result<unknown, ChatReaderError>> => {
-    signedIn ??= call('get-current-user', { select: 'id' });
-    return signedIn;
-  };
+  const me = remembered(async () => call('get-current-user', { select: 'id' }));
 
   // The first page of a chat asked for with no retry, when nothing follows it: it is the whole read, or it
   // was refused. Nothing when Teams answers and has more.
