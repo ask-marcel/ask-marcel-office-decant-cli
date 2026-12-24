@@ -1,127 +1,15 @@
 import { describe, expect, it } from 'bun:test';
-import type { MailMessage } from '../domain/mail-message.ts';
-import { ok } from '../domain/result.ts';
-import { createClockFake } from '../test-helpers/clock-fake.ts';
-import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
-import { createGroupReaderFake } from '../test-helpers/group-reader-fake.ts';
-import { createLoggerFake } from '../test-helpers/logger-fake.ts';
-import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
-import { createProgressFake } from '../test-helpers/progress-fake.ts';
-import type { ProgressFake } from '../test-helpers/progress-fake.ts';
-import { createBringPictures } from './bring-pictures.ts';
-import type { BringPictures } from './bring-pictures.ts';
-import { createConvertAttachment } from './convert-attachment.ts';
-import { createConvertFile } from './convert-file.ts';
-import type { MailReaderError, ThreadReader } from './ports/mail-reader.ts';
-import { createRenderThread } from './render-thread.ts';
-import type { RenderThread, RenderThreadDeps } from './render-thread.ts';
-import { createSyncGroup } from './sync-group.ts';
-import { createSyncMailbox } from './sync-mailbox.ts';
-import type { SourceRun } from './sync-site.ts';
-
-const MAIL_STATE = 'kb/Mailbox/.sync-state.json';
-const GROUP_STATE = 'kb/Group inboxes/Leads/.sync-state.json';
-const SENT = '2026-09-08T09:00:00Z';
-const BUSY: MailReaderError = { kind: 'throttled', message: 'TooManyRequests: busy' };
-const DENIED: MailReaderError = { kind: 'permanent', status: 403, message: 'ErrorAccessDenied: refused' };
-const BUDGET = { m1: [{ id: 'a1', name: 'Budget.docx', contentType: '', size: 10, isInline: false }] };
-
-const message: MailMessage = {
-  id: 'm1',
-  conversationId: 'c1',
-  subject: 'RE: Offsite',
-  received: SENT,
-  hasAttachments: true,
-  from: { name: 'Jane Doe', address: 'jane@example.com' },
-  to: [],
-  isDeleted: false,
-};
-
-const passOver = (files: FilesFake): BringPictures =>
-  createBringPictures({
-    files,
-    logger: createLoggerFake(),
-    progress: createProgressFake(),
-    kbRoot: 'kb',
-    sizeOf: async () => 1,
-    localImages: async () => ok([]),
-    localMarkdown: async () => ok(''),
-  });
-
-type Turn = { readonly now: string; readonly refused?: MailReaderSeed; readonly first?: boolean };
-type Ran = { readonly run: SourceRun; readonly calls: ReadonlyArray<string> };
-
-type Deps = Pick<RenderThreadDeps, 'files' | 'clock' | 'logger' | 'progress' | 'timezone'> & {
-  readonly files: FilesFake;
-  readonly progress: ProgressFake;
-  readonly kbRoot: string;
-};
-
-const depsAt = (files: FilesFake, now: string): Deps => ({
-  files,
-  clock: createClockFake(now),
-  logger: createLoggerFake(),
-  progress: createProgressFake(),
-  kbRoot: 'kb',
-  timezone: 'UTC',
-});
-
-const renderFrom = (files: FilesFake, now: string, reader: ThreadReader, mailboxRoot: string): RenderThread => {
-  const deps = depsAt(files, now);
-  const drive = createDriveReaderFake();
-  return createRenderThread({
-    ...deps,
-    reader,
-    drive,
-    mailboxRoot,
-    sourceName: 'Mailbox',
-    convertAttachment: createConvertAttachment({ ...deps, reader, unpackArchive: drive.localArchive, convertLocal: drive.localMarkdown }),
-    convertFile: createConvertFile({ ...deps, reader: drive }),
-  });
-};
-
-const LIMITS = { maxBytes: 1024, concurrency: 1, dryRun: false };
-
-const mailRun = async (files: FilesFake, { now, refused = {}, first = false }: Turn): Promise<Ran> => {
-  const reader = createMailReaderFake({
-    folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
-    pages: [{ messages: first ? [message] : [], skipped: 0, deltaLink: 'cursor' }],
-    conversations: { c1: [message] },
-    attachments: BUDGET,
-    ...refused,
-  });
-  const done = await createSyncMailbox({ ...depsAt(files, now), reader, renderThread: renderFrom(files, now, reader, 'kb/Mailbox') })(LIMITS);
-  if (!done.ok) throw new Error(done.error.message);
-  return { run: done.value, calls: reader.calls };
-};
-
-// The newer thread lands, so the runs after it no longer reach the older one by its date.
-const THREADS = [
-  { id: 'newer', topic: 'Newer', lastDelivered: '2026-09-09T09:00:00Z', hasAttachments: false },
-  { id: 'c1', topic: 'Offsite', lastDelivered: SENT, hasAttachments: true },
-];
-
-const groupRun = async (files: FilesFake, { now, refused = {} }: Turn): Promise<Ran> => {
-  const newer = { ...message, id: 'm2', conversationId: 'newer', received: '2026-09-09T09:00:00Z', hasAttachments: false };
-  const reader = createGroupReaderFake({ threads: { g1: THREADS }, conversations: { 'g1|c1': [message], 'g1|newer': [newer] }, attachments: BUDGET, ...refused });
-  const sync = createSyncGroup({ ...depsAt(files, now), reader, renderThreadFor: () => renderFrom(files, now, reader, 'kb/Group inboxes/Leads') });
-  const done = await sync({ ...LIMITS, group: { id: 'g1', name: 'Leads', mail: 'leads@example.com' } });
-  if (!done.ok) throw new Error(done.error.message);
-  return { run: done.value, calls: reader.calls };
-};
-
-const SOURCES = [
-  { name: 'a mail', run: mailRun, state: MAIL_STATE, bring: async (files: FilesFake) => passOver(files).mailbox(MAIL_STATE) },
-  { name: 'a group conversation', run: groupRun, state: GROUP_STATE, bring: async (files: FilesFake) => passOver(files).group(GROUP_STATE) },
-];
+import { BUSY, DENIED, message, SOURCES } from '../test-helpers/thread-sources.ts';
+import type { Ran, ThreadSource } from '../test-helpers/thread-sources.ts';
+import type { MailReaderError } from './ports/mail-reader.ts';
 
 const cardOf = (files: FilesFake): string => [...files.written].find(([path]) => path.endsWith('/_attachments/Budget.docx.md'))?.[1] ?? '';
 
 // Three runs that are refused, and the state as version 0.3.0 left it after them: no entry, no mark.
-const leftBy030 = async (source: (typeof SOURCES)[number], error: MailReaderError): Promise<FilesFake> => {
+const leftBy030 = async (source: ThreadSource, error: MailReaderError): Promise<FilesFake> => {
   const files = createFilesFake();
   for (const hour of ['10', '11', '12']) await source.run(files, { now: `2026-09-10T${hour}:00:00Z`, refused: { failCalls: { attachmentBytes: error } }, first: hour === '10' });
   const state = JSON.parse(files.written.get(source.state) ?? '');
@@ -176,4 +64,31 @@ describe('a file that version 0.3.0 gave up', () => {
       expect([asked(first), asked(second), second.run.summary.failed]).toEqual([true, false, 0]);
     });
   }
+
+  it('of a mail that is gone at the source goes under the archive with its note, as each deleted mail', async () => {
+    const [mail] = SOURCES;
+    const files = await leftBy030(mail, BUSY);
+    const note = [...files.written].find(([path]) => path.includes('/threads/') && !path.includes('/_attachments/')) ?? ['', ''];
+    await mail.bring(files);
+
+    const ran = await mail.run(files, { now: '2026-09-11T10:00:00Z', refused: { conversations: {} } });
+
+    expect(ran.run.summary).toMatchObject({ archived: 1, failed: 0 });
+    expect(files.moves.map((move) => move.from)).toContain(note[0]);
+    expect([...files.written].filter(([path]) => path.startsWith('kb/_archive/')).map(([, text]) => text)).toContain(note[1]);
+    expect(JSON.parse(files.written.get(mail.state) ?? '')).toMatchObject({ threads: {}, retry: {} });
+  });
+
+  it('leaves the rest of a conversation as it is when only the mail with the file is gone', async () => {
+    const [mail] = SOURCES;
+    const files = await leftBy030(mail, BUSY);
+    await mail.bring(files);
+
+    const reply = { ...message, id: 'm9', received: '2026-09-08T10:00:00Z', hasAttachments: false };
+    const ran = await mail.run(files, { now: '2026-09-11T10:00:00Z', refused: { conversations: { c1: [reply] } } });
+
+    expect(ran.run.summary).toMatchObject({ converted: 1, failed: 0 });
+    expect(files.moves.map((move) => move.from.split('/').at(-1))).toEqual(['Budget.docx.md']);
+    expect(JSON.parse(files.written.get(mail.state) ?? '').retry).toStrictEqual({});
+  });
 });
