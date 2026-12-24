@@ -33,6 +33,8 @@ import type { Files, FilesError } from './ports/files.ts';
 import type { MailAttachment, MailReaderError, ThreadReader } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import { placeImages } from './place-images.ts';
+import { savedMailText } from './saved-mail-text.ts';
+import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
 export type ConvertAttachmentDeps = {
   readonly reader: ThreadReader;
@@ -44,6 +46,8 @@ export type ConvertAttachmentDeps = {
   readonly convertLocal: (path: string) => Promise<Result<string, { readonly kind: string; readonly message: string }>>;
   // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
+  // Reads the body of a saved mail written in HTML alone. Absent, its HTML is kept as it came.
+  readonly htmlToMarkdown?: HtmlToMarkdown;
 };
 
 export type ConvertAttachmentInput = {
@@ -322,7 +326,7 @@ const asMessage = async (context: Context): Promise<AttachmentOutcome> => {
   const carried = await writeParts(context, folder, read.parts);
   if (!carried.ok) return failure(carried.error);
   const message = `${folder}/${context.name}.md`;
-  const text = unwrapSafelinks(read.text);
+  const text = await savedMailText(read, context.deps.htmlToMarkdown);
   const body = text.trim().length === 0 && carried.value.carried.length === 0 ? NO_TEXT_NOTE : savedMailBody(text, carried.value.carried);
   const wrote = await context.deps.files.writeText(message, kbDocument(context.input.stamp, body));
   return wrote.ok ? { kind: 'converted', outputs: [message, ...carried.value.paths], primary: message, media: [] } : failure(wrote.error);

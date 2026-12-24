@@ -43,6 +43,7 @@ import { createMailReaderFromCall } from '../infra/mail-reader-marcel.ts';
 import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
 import { createDisk } from '../infra/disk.ts';
+import { createHtmlToMarkdown } from '../infra/html-to-markdown.ts';
 import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-reader.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createPruneDisk } from '../infra/prune-disk.ts';
@@ -366,12 +367,21 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const lastTries = createLastTries(withoutWaits);
   const mail = given(overrides.mail, () => createMailReaderFromCall(createMarcelCall(api), convertBytes));
   const pathBudget = config.pathBudget;
-  const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget });
+  const htmlToMarkdown = createHtmlToMarkdown(convertBytes);
+  const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget, htmlToMarkdown });
   const syncSite = lastTries.fromZero(
     createSyncSite({ saveState, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
-  const convertAttachment = createConvertAttachment({ reader: mail, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
+  const convertAttachment = createConvertAttachment({
+    reader: mail,
+    files,
+    logger,
+    unpackArchive: reader.localArchive,
+    convertLocal: reader.localMarkdown,
+    pathBudget,
+    htmlToMarkdown,
+  });
   // Hoisted only to keep the call below on one line: Bun reports the inner lines of a multi-line
   // expression as never executed, so splitting it reads as coverage lost. See the comment further
   // down and the journal entry for the same trap in `progress-bar.ts`.
@@ -415,7 +425,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     // A file of the disk is read with no Graph call, so this get needs no sign-in.
     getLocal: createGetLocal({
       local: createBunLocalFiles(),
-      convertFor: (path) => createConvertFile({ reader: createDiskFileReader(createMarcelCall(api), path), files, clock, logger, progress, pathBudget }),
+      convertFor: (path) => createConvertFile({ reader: createDiskFileReader(createMarcelCall(api), path), files, clock, logger, progress, pathBudget, htmlToMarkdown }),
       kbRoot: config.kbRoot,
     }),
   });
@@ -441,7 +451,15 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // same converters with the group reader underneath them, and a renderer per group because each
   // one writes into its own folder.
   const group = given(overrides.group, () => createGroupReaderFromCall(createMarcelCall(api), convertBytes));
-  const convertGroupAttachment = createConvertAttachment({ reader: group, files, logger, unpackArchive: reader.localArchive, convertLocal: reader.localMarkdown, pathBudget });
+  const convertGroupAttachment = createConvertAttachment({
+    reader: group,
+    files,
+    logger,
+    unpackArchive: reader.localArchive,
+    convertLocal: reader.localMarkdown,
+    pathBudget,
+    htmlToMarkdown,
+  });
   const renderGroupThreadFor = (root: string, name: string): ReturnType<typeof createRenderThread> =>
     createRenderThread({
       reader: group,

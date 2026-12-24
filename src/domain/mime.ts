@@ -34,9 +34,16 @@ const parameterOf = (header: string, pattern: RegExp): string | undefined => {
   return value === undefined ? undefined : decodeHeader(value.replace(/^"|"$/g, ''));
 };
 
-export type MimePart = { readonly name: string; readonly contentType: string; readonly bytes: Uint8Array };
+// `contentId` is what the HTML of the message shows a picture by, `<img src="cid:…">`.
+export type MimePart = { readonly name: string; readonly contentType: string; readonly bytes: Uint8Array; readonly contentId?: string };
 
-export type MimeMessage = { readonly text: string; readonly parts: ReadonlyArray<MimePart> };
+// `rich` is a message written in HTML alone: its header lines, and the HTML of its body apart, to be read as a mail
+// body is. `text` then holds the HTML as it came, for when nothing can read it.
+export type MimeMessage = {
+  readonly text: string;
+  readonly parts: ReadonlyArray<MimePart>;
+  readonly rich?: { readonly head: string; readonly html: string };
+};
 
 type Section = { readonly headers: Headers; readonly body: string };
 
@@ -79,15 +86,22 @@ const nameOf = (headers: Headers, at: number): string => {
   return named ?? `part-${at}.${EXTENSION_BY_KIND.get(kindOf(headers)) ?? 'bin'}`;
 };
 
-type Gathered = { readonly text: ReadonlyArray<string>; readonly parts: ReadonlyArray<MimePart> };
+type Body = { readonly text: string; readonly html: boolean };
+
+type Gathered = { readonly text: ReadonlyArray<Body>; readonly parts: ReadonlyArray<MimePart> };
 
 const gather = (section: Section, at: number): Gathered => {
   const boundary = parameterOf(contentTypeOf(section.headers), BOUNDARY);
   if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary));
   if (kindOf(section.headers).startsWith('text/'))
-    return { text: [decodeText(section.body, encodingOf(section.headers), CHARSET.exec(contentTypeOf(section.headers))?.[1])], parts: [] };
+    return {
+      text: [{ text: decodeText(section.body, encodingOf(section.headers), CHARSET.exec(contentTypeOf(section.headers))?.[1]), html: kindOf(section.headers) === 'text/html' }],
+      parts: [],
+    };
   const bytes = decodeBytes(section.body, encodingOf(section.headers));
-  return { text: [], parts: bytes === undefined || bytes.length === 0 ? [] : [{ name: nameOf(section.headers, at), contentType: kindOf(section.headers), bytes }] };
+  if (bytes === undefined || bytes.length === 0) return { text: [], parts: [] };
+  const contentId = headerOf(section.headers, 'content-id')?.replace(/^<|>$/g, '');
+  return { text: [], parts: [{ name: nameOf(section.headers, at), contentType: kindOf(section.headers), bytes, ...(contentId === undefined ? {} : { contentId }) }] };
 };
 
 // A `multipart/alternative` offers the same message twice; the plain one is the one worth reading,
@@ -118,5 +132,8 @@ const asLines = (text: string): string => text.replace(/\r\n/g, '\n').trim();
 export const readMime = (raw: string): MimeMessage => {
   const section = sectionOf(raw);
   const gathered = gather(section, 1);
-  return { text: asLines([...headerBlock(section.headers), '', asLines(gathered.text.join('\n'))].join('\n')), parts: gathered.parts };
+  const [body] = gathered.text;
+  const head = headerBlock(section.headers).join('\n');
+  const text = asLines([head, '', asLines(body?.text ?? '')].join('\n'));
+  return { text, parts: gathered.parts, ...(body?.html === true ? { rich: { head, html: asLines(body.text) } } : {}) };
 };
