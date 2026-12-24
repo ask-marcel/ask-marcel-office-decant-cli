@@ -33,6 +33,7 @@ import '../src/infra/notebook-reader-marcel.ts';
 import '../src/infra/output.ts';
 import '../src/infra/people-reader-marcel.ts';
 import '../src/infra/plan-reader-marcel.ts';
+import '../src/infra/process-start.ts';
 import '../src/infra/progress-bar.ts';
 import '../src/infra/prompt-stdin.ts';
 import '../src/infra/prune-disk.ts';
