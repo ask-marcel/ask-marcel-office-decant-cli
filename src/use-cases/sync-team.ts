@@ -27,6 +27,8 @@ import type { ChannelState, PlannedPost, PostRecord, TeamState } from '../domain
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { latestById, widens } from '../domain/sync-window.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SaveState } from './paced-states.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -68,6 +70,8 @@ const KIND = 'team' as const;
 export const TEAM_STATE_FILE = '.sync-state.json';
 
 export type SyncTeamDeps = {
+  // How the state is saved after each item. Absent, it is written each time.
+  readonly saveState?: SaveState;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
   readonly lastTries?: LastTries;
   readonly reader: TeamReader;
@@ -322,7 +326,7 @@ const forgetting = (progressing: Progressing, posts: ReadonlyArray<ChannelPost>,
 });
 
 const save = async (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, serializeTeamState({ ...state, lastRun: deps.clock.nowIso() }));
+  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () => serializeTeamState({ ...state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 

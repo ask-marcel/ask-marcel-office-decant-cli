@@ -152,6 +152,7 @@ const SOURCES: ReadonlyArray<Source> = [
       let read = 0;
       const sync = createSyncMailbox({
         ...shared,
+        saveState: on.states.save,
         reader,
         renderThread: async (input) => {
           on.tick();

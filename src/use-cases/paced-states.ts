@@ -12,6 +12,12 @@ const CHEAP_MS = 5;
 // Saves a state whose text is made only when it lands: making the text of a large one takes long too.
 export type SaveState = (path: string, text: () => string) => Promise<Result<void, FilesError>>;
 
+// How a sync saves its state: paced when the run hands that over, else written each time.
+export type SavesState = { readonly files: Files; readonly saveState?: SaveState };
+
+export const saveStateWith = async ({ files, saveState }: SavesState, path: string, text: () => string): Promise<Result<void, FilesError>> =>
+  saveState === undefined ? files.writeText(path, text()) : saveState(path, text);
+
 export type PacedStates = {
   readonly files: Files;
   readonly save: SaveState;
