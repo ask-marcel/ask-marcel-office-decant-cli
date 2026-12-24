@@ -11,6 +11,18 @@ import { linkDestination } from './markdown-link.ts';
 // filename, which is what the part is written under, so the two join up by name alone.
 const CID = /\[cid:([^\]]+)\]/g;
 
+// How the markdown of an HTML body points at one: by the id of the part. It is given the form of the plain text, with
+// the name of the part when the message has it.
+const HTML_CID = /!\[[^\]]*\]\(cid:([^)\s]+)\)/g;
+
+export const namedPictures = (markdown: string, parts: ReadonlyArray<{ readonly name: string; readonly contentId?: string }>): string =>
+  markdown.replace(HTML_CID, (_whole, id: string) => `[cid:${parts.find((part) => part.contentId === id)?.name ?? id}]`);
+
+// Whether the note of a saved mail holds the HTML of its body as it came, which versions before 0.4.0 wrote.
+const RAW_HTML = /^(?:\*\*\w+:\*\* .*\n)*\s*<(?:!doctype|html|head|meta|style|body|div|p|table|span|font)\b/i;
+
+export const holdsRawHtml = (body: string): boolean => RAW_HTML.test(body);
+
 // `name` is the file itself; `opens` is what a reader should be sent to, which is the reading of it
 // when the converter made one and the file when it did not.
 export type CarriedPart = { readonly name: string; readonly opens: string; readonly picture: boolean };
