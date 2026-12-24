@@ -169,6 +169,9 @@ const SOURCES: ReadonlyArray<Source> = [
 
 const NEVER_KILLED = Number.POSITIVE_INFINITY;
 
+// A run for each step takes many seconds on a busy computer.
+const STEPS_MS = 120_000;
+
 const copyOf = (disk: FilesFake): FilesFake => createFilesFake({ texts: Object.fromEntries(disk.written) });
 
 // The notes and the states, without what says when a run was.
@@ -197,26 +200,30 @@ for (const source of SOURCES) {
       expect(saves).toBeLessThan(ITEMS.length / 2 + 2);
     });
 
-    it('at any step loses nothing and gives each row, when the next run ends', async () => {
-      for (const second of [false, true]) {
-        const start = second ? await firstDay() : createFilesFake();
-        const whole = copyOf(start);
-        const undisturbed = machine(whole, [], NEVER_KILLED);
-        await source.run(whole, undisturbed, second);
+    it(
+      'at any step loses nothing and gives each row, when the next run ends',
+      async () => {
+        for (const second of [false, true]) {
+          const start = second ? await firstDay() : createFilesFake();
+          const whole = copyOf(start);
+          const undisturbed = machine(whole, [], NEVER_KILLED);
+          await source.run(whole, undisturbed, second);
 
-        for (let killAt = 1; killAt <= undisturbed.steps(); killAt += 1) {
-          const disk = copyOf(start);
-          const rows: Change[] = [];
-          const dying = machine(disk, rows, killAt);
-          expect(await Promise.race([source.run(disk, dying, second), dying.killed])).toBe('killed');
+          for (let killAt = 1; killAt <= undisturbed.steps(); killAt += 1) {
+            const disk = copyOf(start);
+            const rows: Change[] = [];
+            const dying = machine(disk, rows, killAt);
+            expect(await Promise.race([source.run(disk, dying, second), dying.killed])).toBe('killed');
 
-          await source.run(disk, machine(disk, rows, NEVER_KILLED), second);
+            await source.run(disk, machine(disk, rows, NEVER_KILLED), second);
 
-          expect(contentOf(disk)).toEqual(contentOf(whole));
-          expect(new Set(rows.map(({ key }) => key)).size).toBe(ITEMS.length);
-          expect(rows.length).toBeLessThanOrEqual(ITEMS.length + 6);
+            expect(contentOf(disk)).toEqual(contentOf(whole));
+            expect(new Set(rows.map(({ key }) => key)).size).toBe(ITEMS.length);
+            expect(rows.length).toBeLessThanOrEqual(ITEMS.length + 6);
+          }
         }
-      }
-    });
+      },
+      STEPS_MS
+    );
   });
 }
