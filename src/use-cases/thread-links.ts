@@ -7,7 +7,7 @@ import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { GONE_REASON, NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason } from '../domain/report.ts';
+import { GONE_REASON, NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason, withLastRead, withPerhapsLastRead } from '../domain/report.ts';
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
@@ -290,7 +290,8 @@ const neverOpens = (error: DriveReaderError): string | undefined =>
 const nameUnopened = (deps: LinkDeps, following: Following, messageId: string, link: UnopenedLink): void => {
   const entry = { path: link.name, messageId, ...(link.url === undefined ? {} : { url: link.url }) };
   const never = 'reason' in link ? link.reason : neverOpens(link.error);
-  if (never !== undefined) following.skipped.push({ ...entry, reason: never });
+  const holdsCopies = !('reason' in link) && Object.keys(following.recorded).length > 0;
+  if (never !== undefined) following.skipped.push({ ...entry, reason: holdsCopies ? withPerhapsLastRead(never) : never });
   if ('reason' in link) return;
   if (never === undefined) {
     deps.logger.warn('linked.unopened', { messageId, cause: link.error.kind });
@@ -437,7 +438,7 @@ const unreadItem = async (deps: LinkDeps, link: LinkedFile, error: DriveReaderEr
     // Without a version the card tells, also in a state from before the versions: one that only gives a reason is
     // written again with the reason of today.
     const keeps = held !== undefined && (await holdsGood(deps.files, { ...held, landed: held.version !== undefined }));
-    return { skipped: { path: link.name, reason: refused }, refused: true, ...(keeps ? { keepsText: true as const } : {}) };
+    return { skipped: { path: link.name, reason: keeps ? withLastRead(refused) : refused }, refused: true, ...(keeps ? { keepsText: true as const } : {}) };
   }
   return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
 };
