@@ -72,6 +72,13 @@ describe('the start of a process', () => {
     expect(new Set([none, one, two]).size).toBe(3);
   });
 
+  it.skipIf(process.platform !== 'linux')('Linux takes the id of the computer from its file, and a mark is one line', async () => {
+    const [usual, named] = [await createProcessStart('linux').own(), await createProcessStart('linux', askSystem, '/etc/machine-id').own()];
+
+    expect(usual?.where).toBe(named?.where ?? 'none');
+    expect(usual?.process).not.toContain('\n');
+  });
+
   it('Windows gives it in steps from the year 1601, with the one of this process', async () => {
     const { asked, ask } = answering(`12 133485408000000000\r\n${process.pid} ${stepsOf(performance.timeOrigin)}`);
 

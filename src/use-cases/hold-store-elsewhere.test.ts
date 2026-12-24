@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'bun:test';
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { ProcessMark } from '../domain/store-lock.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createLockFileFake } from '../test-helpers/lock-file-fake.ts';
+import type { HoldStoreDeps } from './hold-store.ts';
 import { createHoldStore } from './hold-store.ts';
+import type { FilesError } from './ports/files.ts';
 import type { LockBeat } from './ports/lock-file.ts';
 
 // The lock of a run on another computer, or in another container, that shares the folder.
@@ -123,6 +127,75 @@ describe('a lock from another computer or container', () => {
     const { shown } = await runOn({ text: lockAt(THERE) });
 
     expect(shown).toEqual(['Another computer or container left C:/kb/.sync.lock. Looking for up to 5 minutes if it still runs...', '']);
+  });
+});
+
+describe('a program that leaves a part out', () => {
+  const LEFT = { alive: () => false, pid: 1, clock: createClockFake(), kbRoot: 'C:/kb' };
+
+  it('with no sign of life, judges a lock from another place by its process at once', async () => {
+    const lock = createLockFileFake({ text: lockAt(THERE) });
+
+    expect((await createHoldStore({ ...LEFT, lock })('prune', async () => 'worked')).ok).toBe(true);
+  });
+
+  it('with nobody to show it to, watches a lock from another place all the same', async () => {
+    const lock = createLockFileFake({ text: lockAt(THERE) });
+    let pauses = 0;
+    const beat: LockBeat = {
+      start: () => async () => undefined,
+      look: async () => 0,
+      pause: async () => {
+        pauses += 1;
+      },
+    };
+
+    expect((await createHoldStore({ ...LEFT, lock, beat })('prune', async () => 'worked')).ok).toBe(true);
+    expect(pauses).toBe(60);
+  });
+});
+
+describe('a lock that this run cannot judge or delete', () => {
+  const HOLD = { pid: 2, clock: createClockFake(), kbRoot: 'C:/kb' };
+  const messageOf = async (deps: Pick<HoldStoreDeps, 'lock' | 'alive' | 'start'>): Promise<string> => {
+    const done = await createHoldStore({ ...HOLD, ...deps })('prune', async () => 'worked');
+    return done.ok ? done.value : done.error.message;
+  };
+  const refusal = { kind: 'write-failed', path: 'C:/kb/.sync.lock', message: 'the disk is full' } as const;
+
+  it('stops the run with the cause, when the old lock cannot be deleted', async () => {
+    const lock = createLockFileFake({ text: lockAt(HERE) });
+
+    expect(await messageOf({ lock: { ...lock, remove: async () => err(refusal) }, alive: () => false })).toBe(
+      'ask-marcel-office-sync cannot take over C:/kb/.sync.lock: the disk is full'
+    );
+  });
+
+  it('is deleted as an empty one when it cannot be read', async () => {
+    const asked: Array<string | undefined> = [];
+    const remove = async (only?: string): Promise<Result<void, FilesError>> => {
+      asked.push(only);
+      return err(refusal);
+    };
+    await messageOf({ lock: { create: async () => ok('exists'), read: async () => err(refusal), remove }, alive: () => false });
+
+    expect(asked).toEqual(['']);
+  });
+
+  it('holds while a process has its id, when nobody can tell the start of that process', async () => {
+    expect(await messageOf({ lock: createLockFileFake({ text: lockAt(HERE) }), alive: () => true })).toStartWith('C:/kb is in use');
+  });
+
+  it('is of 0.3.0: no start is asked for its process, since there is nothing to compare it with', async () => {
+    const asked: number[] = [];
+    const of = async (pid: number): Promise<undefined> => {
+      asked.push(pid);
+      return undefined;
+    };
+    const start = { own: async () => undefined, of };
+
+    expect(await messageOf({ lock: createLockFileFake({ text: lockAt() }), alive: () => true, start })).toStartWith('C:/kb is in use');
+    expect(asked).toStrictEqual([]);
   });
 });
 
