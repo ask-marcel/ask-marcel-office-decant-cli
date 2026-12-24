@@ -132,6 +132,17 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
   const plan = createPlanReaderFake({ groupPlans: { [NORTH.id]: [OFFSITE], [SOUTH.id]: [BUDGET] } });
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files: world.files,
+    // Two test runs at the same time would else share one folder of the real disk.
+    runFolders: {
+      appendText: async (path, text) => {
+        world.files.written.set(path, `${world.files.written.get(path) ?? ''}${text}`);
+        return ok(undefined);
+      },
+      removeFolder: async (folder) => {
+        for (const path of [...world.files.written.keys()].filter((one) => one.startsWith(`${folder}/`))) world.files.written.delete(path);
+        return ok(undefined);
+      },
+    },
     prompt,
     logger: createLoggerFake(),
     reader: {
