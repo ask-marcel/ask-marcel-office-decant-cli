@@ -12,6 +12,8 @@ export type PickerView = {
   // How long one source took, for a caller to read by its start. No name for a source that failed.
   readonly sourceSeconds: (seconds: number, kind: SourceKind, name: string | undefined) => string;
   readonly sourceFailed: (name: string, step: string, message: string) => string;
+  // Said one time by an update that leaves out the people directory the knowledge base holds.
+  readonly peopleByOrder: () => string;
   readonly reportPointer: (left: { readonly skipped: number; readonly failed: number }, path: string) => string;
   readonly sinceQuestion: () => string;
   readonly sinceRefused: (answer: string) => string;

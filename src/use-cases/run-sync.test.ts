@@ -583,9 +583,13 @@ describe('choosing what to sync', () => {
     expect(prompt.asked).toStrictEqual([]);
   });
 
-  it('an update refreshes the people directory when it is already in the knowledge base, and leaves it alone when it is not', async () => {
-    const refreshed = await run([], { command: 'update' }, { synced: [{ kind: 'people', id: 'people', name: 'People', lastRun: '2026-09-11T09:00:00Z', fileCount: 97 }] });
-    const untouched = await run([], { command: 'update' }, { synced: [] });
+  it('an update that names the people directory refreshes it when it is already in the knowledge base, and leaves it alone when it is not', async () => {
+    const refreshed = await run(
+      [],
+      { command: 'update', scope: { only: ['people'] } },
+      { synced: [{ kind: 'people', id: 'people', name: 'People', lastRun: '2026-09-11T09:00:00Z', fileCount: 97 }] }
+    );
+    const untouched = await run([], { command: 'update', scope: { only: ['people'] } }, { synced: [] });
 
     expect(refreshed.peopleRuns).toHaveLength(1);
     expect(untouched.peopleRuns).toHaveLength(0);
@@ -958,8 +962,8 @@ describe('choosing what to sync', () => {
     const { prompt } = await run(['all']);
 
     // Two sites, each reported once for its libraries and once for its lists, then the mailbox, the
-    // calendar, the people and the chats: `all` takes every row and every letter.
-    expect(prompt.shown.filter((text) => text.includes('converted'))).toHaveLength(8);
+    // calendar and the chats: `all` takes every row and every letter but the people.
+    expect(prompt.shown.filter((text) => text.includes('converted'))).toHaveLength(7);
   });
 
   it('pasting a site address reaches a site the list does not show', async () => {
@@ -1659,10 +1663,10 @@ describe('stopping where a source fails, and nowhere else', () => {
     syncedAs('plan', PLAN.id, PLAN.title),
   ];
   // The runs carried back, in the order an update takes the kinds.
-  const UPDATED = ['me', 'calendar', 'people', 'site!one', GROUP.id, TODO.id, TEAM.id, NOTEBOOK.id, 'lists:contoso,3,4', PLAN.id];
+  const UPDATED = ['me', 'calendar', 'site!one', GROUP.id, TODO.id, TEAM.id, NOTEBOOK.id, 'lists:contoso,3,4', PLAN.id];
   // The runs `all` at the picker carries back: both sites for their libraries, one of every other kind, both sites for their lists,
-  // then the mailbox, the calendar, the people and the chats, drawn after the numbered rows.
-  const PICKED = ['site!one', 'site!one', GROUP.id, TODO.id, TEAM.id, NOTEBOOK.id, 'lists:contoso,1,2', 'lists:contoso,3,4', PLAN.id, 'me', 'calendar', 'people', 'chats'];
+  // then the mailbox, the calendar and the chats, drawn after the numbered rows.
+  const PICKED = ['site!one', 'site!one', GROUP.id, TODO.id, TEAM.id, NOTEBOOK.id, 'lists:contoso,1,2', 'lists:contoso,3,4', PLAN.id, 'me', 'calendar', 'chats'];
   const RUN_OF: Readonly<Record<FailingKind, string>> = {
     calendar: 'calendar',
     people: 'people',
@@ -1691,7 +1695,7 @@ describe('stopping where a source fails, and nowhere else', () => {
     expect(skipping.summaries?.map((summary) => summary.id)).toEqual(UPDATED.filter((id) => id !== 'people'));
   });
 
-  for (const kind of ['calendar', 'people', 'group', 'todo', 'team', 'notebook'] as const) {
+  for (const kind of ['calendar', 'group', 'todo', 'team', 'notebook'] as const) {
     it(`an update carries on past a ${kind} that fails, naming it and counting it failed, and syncs every source after it`, async () => {
       const {
         ok: succeeded,
@@ -1707,6 +1711,20 @@ describe('stopping where a source fails, and nowhere else', () => {
       expect(planRuns).toEqual([PLAN.title]);
     });
   }
+
+  it('a people directory that fails costs an update that names it nothing else, and stops a run that names it by its flag', async () => {
+    const seed = { synced: EVERY_KIND, savedPlan: PLAN, failing: ['people' as const] };
+
+    const updated = await run([], { command: 'update', scope: { only: ['people', 'plan'] } }, seed);
+    const named = await run([], { mailbox: true, people: true, chats: true }, seed);
+
+    expect(updated.summaries?.map(({ id, summary }) => [id, summary.failed])).toEqual([
+      ['people', 1],
+      [PLAN.id, 0],
+    ]);
+    expect(updated.prompt.shown).toContain('People: failed at people: Graph is busy');
+    expect([named.ok, named.step, named.reported[0]?.ran.map((ran) => ran.id), named.chatRuns]).toEqual([false, 'people', ['me'], []]);
+  });
 
   it('every source taken with all at the picker is synced once, in the order the picker drew them, and every run is carried back', async () => {
     const { ok: succeeded, summaries, prompt } = await run(['all'], {}, ALL_OFFERED);
@@ -1727,7 +1745,7 @@ describe('stopping where a source fails, and nowhere else', () => {
     });
   }
 
-  for (const kind of ['calendar', 'people', 'chats'] as const) {
+  for (const kind of ['calendar', 'chats'] as const) {
     it(`all at the picker stops at a ${kind} that fails, after every numbered source has run`, async () => {
       const { ok: succeeded, step, reported, planRuns } = await run(['all'], {}, { ...ALL_OFFERED, failing: [kind] });
 
