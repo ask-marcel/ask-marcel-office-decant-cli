@@ -51,5 +51,6 @@ describe('what the command line hands to a run', () => {
     expect(named).toMatchObject({ since: '2026-01-01', keepRunsDays: 3, concurrency: 2, refresh: true });
     expect(inputOf('--site-url https://contoso.sharepoint.com/sites/espace').siteUrl).toBe('https://contoso.sharepoint.com/sites/espace');
     expect(inputOf('--mailbox --since-days 7').sinceDays).toBe(7);
+    expect([inputOf('--mailbox').assumeYes, inputOf('--mailbox --yes').assumeYes]).toEqual([false, true]);
   });
 });

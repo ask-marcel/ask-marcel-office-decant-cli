@@ -20,6 +20,7 @@ export const runInputOf = (options: Options, prune?: PruneRequest): UpdateInput 
   maxBytes: options.maxSizeMb * MB,
   concurrency: options.concurrency,
   dryRun: options.dryRun,
+  assumeYes: options.assumeYes,
   mailbox: options.mailbox,
   people: options.people,
   calendar: options.calendar,
