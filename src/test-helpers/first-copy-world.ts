@@ -4,6 +4,7 @@ import type { ChannelPost } from '../domain/channel-post.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import type { Plan } from '../domain/planner.ts';
 import { refusedSource } from '../domain/site-list-part.ts';
+import type { SitesLeftOut } from '../domain/site-list-part.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { createCalendarReaderFake } from './calendar-reader-fake.ts';
@@ -89,6 +90,8 @@ export type World = {
   short: DriveReaderError | undefined;
   // How many sites the search named that Microsoft then did not find.
   unfound: number;
+  // What Microsoft refused and no later run asks for.
+  leftOut: SitesLeftOut | undefined;
 };
 
 // The folders are those the files are in, so the store of one run is the store of the next.
@@ -117,6 +120,7 @@ export const worldOf = (files: FilesFake = liveFiles()): World => ({
   day: '2026-10-12',
   short: undefined,
   unfound: 0,
+  leftOut: undefined,
 });
 
 export type Ran = { readonly exit: number; readonly runs: ReadonlyArray<SourceRun>; readonly shown: ReadonlyArray<string>; readonly message: string | undefined };
@@ -150,10 +154,11 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
     logger: createLoggerFake(),
     reader: {
       ...drive,
-      listSites: async (refused, notFound) => {
+      listSites: async (refused, notFound, leftOut) => {
         world.asked.push('sites');
         if (world.short !== undefined) refused?.(SHARED_PART, world.short);
         if (world.unfound > 0) notFound?.(world.unfound);
+        if (world.leftOut !== undefined) leftOut?.(world.leftOut);
         return ok(world.short === undefined ? [SITE, OTHER] : [SITE]);
       },
       siteByUrl: async (url) => answer(url, url === SITE.webUrl ? SITE : OTHER),
