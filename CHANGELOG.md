@@ -75,8 +75,6 @@ line under `Unreleased` in the same pull request. A release gives that section t
   for the attachments of mails and of group inbox posts. A card that has the whole text of its file is not replaced by
   one that has less. A PDF that 0.3.0 gave the false sentence, also above pictures of its pages, gets its text when its
   conversation is written again.
-- **The card of an attachment has one head.** Before, each new message in a conversation put the name of the file and the line
-  "Carried by" one more time at the top of each card. The next write of the conversation takes the extra ones away.
 - The card of a PDF attachment that a password closes says "This PDF is protected by a password". Before, it said that the
   PDF carries no text layer. The PDF stays beside its card, and a card of an older version is put right when its
   conversation is written again.
