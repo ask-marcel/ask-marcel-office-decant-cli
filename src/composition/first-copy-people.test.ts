@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'bun:test';
+import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, EXIT_STOPPED } from './exit-code.ts';
+import { BUSY, CHOSEN, SIGNED_OUT, chosen, missing, nothingLeft, rowsOf, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
+
+const AGAIN = 'People: no update asks for it by itself. To ask again, run ask-marcel-office-sync --people.';
+
+describe('the people directory, which costs a call for each person', () => {
+  for (const [what, input, answers] of [
+    ['named beside another source', { people: true, mailbox: true }, []],
+    ['taken with all in the picker', {}, ['all']],
+  ] as const) {
+    it(`${what} and refused is named as failed with the way to ask again, and no later run owes it`, async () => {
+      const world = worldOf();
+      world.refused.set('teams', BUSY);
+
+      const first = await run(world, input, answers);
+
+      expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
+      expect(rowsOf(world)).toContainEqual(expect.objectContaining({ source_kind: 'people', source: 'People', list: 'failed', message: 'failed at listTeams: HTTP 429' }));
+      expect(first.shown).toContain(AGAIN);
+      expect(world.files.written.get(CHOSEN)).not.toContain('"people"');
+      expect(missing(first) ?? '').not.toContain('People');
+
+      world.refused.clear();
+      const later = await update(world);
+
+      expect(later.exit).toBe(EXIT_DONE);
+      expect(later.runs.map((one) => one.kind)).not.toContain('people');
+      nothingLeft(world);
+    });
+  }
+
+  it('refused by a sign-in that ended says only that', async () => {
+    const world = worldOf();
+    world.refused.set('teams', SIGNED_OUT);
+
+    const { exit, message, shown } = await run(world, { people: true, mailbox: true });
+
+    expect([exit, message]).toEqual([EXIT_STOPPED, 'sign in again']);
+    expect(shown).not.toContain(AGAIN);
+  });
+
+  it('that an earlier version kept as missing leaves the file at the next run, and nobody asks for it', async () => {
+    const world = worldOf();
+    const sources = [
+      { kind: 'people', id: 'people', name: 'People', since: '2026-10-11' },
+      { kind: 'group', id: 'group-1', name: 'North', since: '2026-10-11' },
+    ];
+    const kept = JSON.stringify({ version: 1, sources, asked: [] });
+    world.files.written.set(CHOSEN, kept);
+    await update(world, { dryRun: true });
+    expect(world.files.written.get(CHOSEN)).toBe(kept);
+    world.refused.set('threads of group-1', BUSY);
+
+    const ran = await update(world);
+
+    expect(missing(ran)).not.toContain('People');
+    expect(chosen(world).sources.map(({ id }) => id)).toEqual(['group-1']);
+    expect(world.asked).not.toContain('teams');
+  });
+
+  it('that is all an earlier version kept as missing leaves an empty file', async () => {
+    const world = worldOf();
+    world.files.written.set(CHOSEN, JSON.stringify({ version: 1, sources: [{ kind: 'people', id: 'people', name: 'People', since: '2026-10-11' }], asked: [] }));
+
+    expect((await update(world)).exit).toBe(EXIT_DONE);
+    nothingLeft(world);
+  });
+});
