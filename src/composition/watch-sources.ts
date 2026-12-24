@@ -3,9 +3,26 @@ import { err } from '../domain/result.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 import type { SourceWaits } from '../infra/source-waits.ts';
 import type { PacedStates } from '../use-cases/paced-states.ts';
+import type { Files } from '../use-cases/ports/files.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
+import type { Config } from './config.ts';
 
 type Sync<I, R> = (input: I) => Promise<Result<R, StepError>>;
+
+const MINUTE_MS = 60_000;
+
+// How long a source goes on with no good answer. A person can take many minutes to sign in, and no call answers
+// while the browser waits for them; and one download may take longer when the environment gives it more time.
+export const silenceFor = ({ interactive, downloadTimeoutMs }: Pick<Config, 'interactive' | 'downloadTimeoutMs'>): number =>
+  Math.max((interactive ? 20 : 10) * MINUTE_MS, (downloadTimeoutMs ?? 0) + MINUTE_MS);
+
+// The files as a source changes them: once it has stopped, each change it would still make never begins.
+export const whileRunning = (files: Files, onDisk: SourceWaits['onDisk']): Files => ({
+  ...files,
+  writeText: async (path, content) => onDisk(async () => files.writeText(path, content)),
+  writeBytes: async (path, bytes) => onDisk(async () => files.writeBytes(path, bytes)),
+  move: async (from, to) => onDisk(async () => files.move(from, to)),
+});
 
 export type WatchSourcesDeps = {
   readonly waits: Pick<SourceWaits, 'source'>;

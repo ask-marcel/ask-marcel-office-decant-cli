@@ -6,14 +6,17 @@ import type { FilesError } from '../use-cases/ports/files.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createGroupReaderFake } from '../test-helpers/group-reader-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import { createPromptFake } from '../test-helpers/prompt-fake.ts';
-import type { MarcelCommand } from '../infra/drive-reader-marcel.ts';
+import type { ConvertBytes, MarcelCommand } from '../infra/drive-reader-marcel.ts';
+import { createProgressBar } from '../infra/progress-bar.ts';
 import { buildDeps } from './build-deps.ts';
+import type { BuiltDeps } from './build-deps.ts';
 import { readConfig } from './config.ts';
-import { createWatchSources } from './watch-sources.ts';
+import { createWatchSources, silenceFor } from './watch-sources.ts';
 
 type Step = { readonly step: string; readonly cause: string };
 
@@ -56,59 +59,172 @@ describe('one source of a run, watched', () => {
   });
 });
 
-describe('a wired update while Microsoft asks for waits of ten minutes', () => {
-  const COUNT = 40;
-  const NAMES = Array.from({ length: COUNT }, (_, at) => `Chat ${at}`);
-  const throttled = err({ type: 'api_error' as const, status: 429, message: 'TooManyRequests', retryAfterSeconds: 600 });
+describe('how long a source goes on with no good answer', () => {
+  const silence = (interactive: boolean, timeout?: string): number =>
+    silenceFor(readConfig({ env: { ASKMARCEL_BINARY_TIMEOUT_MS: timeout }, interactive, timezone: '', machineTimezone: 'UTC' })) / 60_000;
+
+  it('is ten minutes, twenty when a person can sign in, and never less than one download may take', () => {
+    expect([silence(false), silence(true)]).toEqual([10, 20]);
+    expect([silence(false, '300000'), silence(false, '1800000'), silence(true, '1800000'), silence(false, 'soon')]).toEqual([10, 31, 31, 10]);
+  });
+});
+
+type Wired = { readonly deps: BuiltDeps; readonly shown: ReadonlyArray<string>; readonly reads: () => number };
+
+// Work that begins before Microsoft refuses anything, and ends when the test says so.
+type Late = { readonly begin: () => Promise<void>; readonly begun: Promise<void>; readonly end: () => void };
+
+const lateWork = (): Late => {
+  let [started, end] = [(): void => {}, (): void => {}];
+  const begun = new Promise<void>((resolve) => (started = resolve));
+  const ended = new Promise<void>((resolve) => (end = resolve));
+  return {
+    begun,
+    begin: async () => {
+      started();
+      await ended;
+    },
+    end: () => end(),
+  };
+};
+
+const slowConverter = (late: Late): { readonly convert: ConvertBytes; readonly conversions: () => number } => {
+  let conversions = 0;
+  const convert: ConvertBytes = async () => {
+    conversions += 1;
+    await late.begin();
+    return ok({ text: 'Hello' });
+  };
+  return { convert, conversions: () => conversions };
+};
+
+type Extra = { readonly content?: string; readonly messages?: number; readonly late?: Late; readonly progress?: ReturnType<typeof createProgressBar>; readonly screen?: string[] };
+
+const NAMES = Array.from({ length: 12 }, (_, at) => `Chat ${at}`);
+const LAST = '2026-09-08T09:00:00Z';
+const HOUR = err({ type: 'api_error' as const, status: 429, message: 'TooManyRequests', retryAfterSeconds: 3600 });
+
+// The wired program over chats with one message each. Microsoft gives the history of the first `gives` chats.
+const wired = (files: FilesFake, gives: number, convert: ConvertBytes, { content = '<p>Hello</p>', messages = 1, late, progress, screen }: Extra = {}): Wired => {
+  const asked = createPromptFake();
+  const prompt = screen === undefined ? asked : { ...asked, show: (line: string) => screen.push(line) };
+  let reads = 0;
   const list: MarcelCommand = {
     execute: async () =>
-      ok({
-        chats: NAMES.map((title) => ({ id: `19:${title}@thread.v2`, title, chatType: 'chat', members: [], lastMessage: { composeTime: '2026-09-08T09:00:00Z' } })),
-        hasMoreData: false,
-      }),
+      ok({ chats: NAMES.map((title) => ({ id: `19:${title}@thread.v2`, title, chatType: 'chat', members: [], lastMessage: { composeTime: LAST } })), hasMoreData: false }),
   };
+  const history: MarcelCommand = {
+    execute: async () => {
+      reads += 1;
+      if (reads <= gives)
+        return ok({
+          messages: Array.from({ length: messages }, (_, at) => ({ id: `m${at}`, composetime: LAST, messagetype: 'RichText/Html', imdisplayname: 'Jane Doe', content })),
+          hasMore: false,
+        });
+      await late?.begun;
+      return HOUR;
+    },
+  };
+  const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' }), {
+    files,
+    prompt,
+    ...(progress === undefined ? {} : { progress }),
+    logger: createLoggerFake(),
+    mail: createMailReaderFake(),
+    group: createGroupReaderFake(),
+    calendar: createCalendarReaderFake(),
+    clock: createClockFake('2026-09-09T08:00:00Z'),
+    child: { bytes: convert, path: async () => ok({ text: '' }) },
+    api: {
+      graph: {},
+      fs: {},
+      sleep: async () => {},
+      commands: { 'get-current-user': { execute: async () => ok({ id: 'me' }) }, 'list-teams-chats-with-messages': list, 'list-teams-chat-history': history },
+    },
+  });
+  return { deps, shown: asked.shown, reads: () => reads };
+};
 
-  it('stops the chats after ten of them, names them as failed, keeps what is saved, and says each step', async () => {
-    const state = serializeChatsState({ ...emptyChatsState(), follow: 'all' });
-    const files = createFilesFake({ directories: { kb: ['Chats', 'Calendar', 'Mailbox'] }, texts: { 'kb/Chats/.sync-state.json': state } });
-    const prompt = createPromptFake();
-    const waited: number[] = [];
-    let reads = 0;
-    const history: MarcelCommand = {
-      execute: async () => {
-        reads += 1;
-        return reads === 1
-          ? ok({ messages: [{ id: 'm1', composetime: '2026-09-08T09:00:00Z', messagetype: 'Text', imdisplayname: 'Jane Doe', content: 'Hello' }], hasMore: false })
-          : throttled;
+const followingAll = (): FilesFake =>
+  createFilesFake({ directories: { kb: ['Chats', 'Calendar', 'Mailbox'] }, texts: { 'kb/Chats/.sync-state.json': serializeChatsState({ ...emptyChatsState(), follow: 'all' }) } });
+
+const UPDATE = { command: 'update' as const, driveIds: [], maxBytes: 1000, dryRun: false };
+const notesOf = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.endsWith('2026-09-08.md'));
+
+describe('a wired update while Microsoft asks for waits of an hour', () => {
+  it('stops the chats after three of them, names them as failed, keeps what is saved, and says each step', async () => {
+    const files = followingAll();
+    const { deps, shown, reads } = wired(files, 1, async () => ok({ text: 'Hello' }));
+
+    await deps.runSync({ ...UPDATE, concurrency: 1 });
+
+    expect(reads()).toBe(4);
+    const lines = shown.filter((line) => /^(start|busy|stop|wait): .* chats/.test(line));
+    expect(lines[1]).toMatch(/^busy: 2026-09-09T08:00:00Z chats, Microsoft asks for a wait of 360[01] s, too long for this run$/);
+    expect([lines[0], lines[2]]).toEqual(['start: 2026-09-09T08:00:00Z chats', 'stop: 2026-09-09T08:00:00Z chats, Microsoft was busy or silent for too long']);
+    expect(shown.join('\n')).toContain('the next run goes on from there');
+    expect(notesOf(files)).toHaveLength(1);
+  });
+
+  it('writes nothing of a conversion that ends after the stop, and the next run brings it', async () => {
+    const files = followingAll();
+    const late = lateWork();
+    const { convert, conversions } = slowConverter(late);
+    const { deps } = wired(files, 1, convert, { late });
+    const prune = { days: 1, dryRun: false, skip: [], keepFolders: [], keepList: new Set<string>() };
+
+    await deps.runSync({ ...UPDATE, concurrency: 4, prune });
+    const before = new Map(files.written);
+    late.end();
+    await Bun.sleep(20);
+
+    expect(conversions()).toBe(1);
+    expect(notesOf(files)).toHaveLength(0);
+    expect(new Map(files.written)).toEqual(before);
+
+    await wired(files, 1000, convert).deps.runSync({ ...UPDATE, concurrency: 4 });
+    expect(notesOf(files)).toHaveLength(NAMES.length);
+  });
+
+  it('waits for a note that it was writing at the stop, and writes nothing after it', async () => {
+    const files = followingAll();
+    const late = lateWork();
+    const slow: FilesFake = {
+      ...files,
+      writeText: async (path, text) => {
+        if (path.endsWith('2026-09-08.md')) await late.begin();
+        return files.writeText(path, text);
       },
     };
-    const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' }), {
-      files,
-      prompt,
-      logger: createLoggerFake(),
-      mail: createMailReaderFake(),
-      group: createGroupReaderFake(),
-      calendar: createCalendarReaderFake(),
-      clock: createClockFake('2026-09-09T08:00:00Z'),
-      api: {
-        graph: {},
-        fs: {},
-        sleep: async (ms) => {
-          waited.push(ms);
-        },
-        commands: { 'get-current-user': { execute: async () => ok({ id: 'me' }) }, 'list-teams-chats-with-messages': list, 'list-teams-chat-history': history },
-      },
-    });
+    void late.begun.then(async () => Bun.sleep(100)).then(late.end);
+    await wired(slow, 1, async () => ok({ text: 'Hello' }), { late }).deps.runSync({ ...UPDATE, concurrency: 4 });
 
-    await deps.runSync({ command: 'update', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false });
+    const before = new Map(files.written);
+    expect(notesOf(files)).toHaveLength(1);
+    await Bun.sleep(150);
+    expect(new Map(files.written)).toEqual(before);
+    expect([...before.keys()].filter((path) => path.endsWith('Chat 0/_index.md'))).toHaveLength(0);
+  });
 
-    expect(reads).toBe(11);
-    expect(waited).toHaveLength(0);
-    const lines = prompt.shown.filter((line) => /^(start|busy|stop|wait): .* chats/.test(line));
-    expect(lines[1]).toMatch(/^busy: 2026-09-09T08:00:00Z chats, Microsoft asks for a wait of 60[01] s, too long for this run$/);
-    expect([lines[0], lines[2]]).toEqual(['start: 2026-09-09T08:00:00Z chats', 'stop: 2026-09-09T08:00:00Z chats, Microsoft was busy or silent for too long']);
-    expect(prompt.shown.join('\n')).toContain('the next run goes on from there');
-    const saved = JSON.parse(files.written.get('kb/Chats/.sync-state.json') ?? '{}') as { readonly chats: Record<string, { readonly days: object }> };
-    expect(Object.values(saved.chats).filter(({ days }) => Object.keys(days).length > 0)).toHaveLength(1);
+  it('starts no other conversion for a source that stopped', async () => {
+    const late = lateWork();
+    const { convert, conversions } = slowConverter(late);
+    await wired(followingAll(), 1, convert, { late, messages: 40, content: `<p>${'Hello '.repeat(20_000)}</p>` }).deps.runSync({ ...UPDATE, concurrency: 4 });
+    const before = conversions();
+    late.end();
+    await Bun.sleep(20);
+
+    expect(before).toBe(1);
+    expect(conversions()).toBe(1);
+  });
+
+  it('gives each of its lines a place above the progress bar', async () => {
+    const screen: string[] = [];
+    const progress = createProgressBar((text) => screen.push(text));
+    await wired(followingAll(), 1, async () => ok({ text: 'Hello' }), { progress, screen }).deps.runSync({ ...UPDATE, concurrency: 1 });
+
+    const at = screen.findIndex((text) => text.startsWith('busy: '));
+    expect(screen[at - 1]).toEndWith('\r\x1b[J');
+    expect(screen[at + 1]).toContain('Chats 1/12');
   });
 });
