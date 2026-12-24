@@ -1,3 +1,4 @@
+import type { SitesLeftOut } from '../domain/site-list-part.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 import type { PickerRow, StandingRows } from '../domain/picker.ts';
 import type { AddressKind } from '../domain/address-kind.ts';
@@ -93,6 +94,20 @@ export const renderNotComplete = (names: ReadonlyArray<string>): string => `the 
 export const renderSitesNotFound = (count: number): string => {
   const sites = count === 1 ? '1 site' : `${count} sites`;
   return `Microsoft 365 named ${sites} that it then did not find (HTTP 404), without the name. If you miss a site, give its address: ask-marcel-office-sync --site-url <address>`;
+};
+
+// Enough to find a name in: years of old links can be hundreds.
+const PLACES_SHOWN = 20;
+
+const PLACES_REFUSED = 'Microsoft 365 refused these places, so they can be missing from the list of sites';
+const BY_ADDRESS = 'To copy a site that you can open, give its address: ask-marcel-office-sync --site-url <address>';
+
+export const renderSitesLeftOut = ({ places, archived }: SitesLeftOut): string => {
+  const more = places.length > PLACES_SHOWN ? `, and ${places.length - PLACES_SHOWN} more` : '';
+  const refused = `${PLACES_REFUSED}: ${places.slice(0, PLACES_SHOWN).join(', ')}${more}. ${BY_ADDRESS}`;
+  const sites = archived === 1 ? '1 site that is' : `${archived} sites that are`;
+  const closed = `The list of sites does not have ${sites} locked or archived.`;
+  return [...(places.length > 0 ? [refused] : []), ...(archived > 0 ? [closed] : [])].join('\n');
 };
 
 const LISTS: Readonly<Partial<Record<SourceKind, string>>> = {
