@@ -63,6 +63,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
   deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
   does not have it.
+- **An event or a channel post that was deleted while the first copy was not complete goes to `_archive/`.** Before, its
+  note stayed for ever, because Microsoft 365 names a deleted item only after the first complete read. Now such a
+  read is compared with the copy, and ask-marcel-office-sync asks for each item that is not in it before the note moves.
 - **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
   with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
   conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A message that

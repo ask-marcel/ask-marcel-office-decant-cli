@@ -17,6 +17,7 @@ import {
   planPostFiles,
   serializeTeamState,
   teamRootName,
+  unnamedPosts,
   messageMarks,
   withChannelCursor,
   withMarks,
@@ -44,6 +45,7 @@ import {
   givenUpNotes,
   holdsCursor,
   isGivenUp,
+  isLeftAlone,
   lastAsked,
   nextAttempt,
   recordAttempt,
@@ -58,6 +60,7 @@ import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
 import { refusedAccess } from './thread-links.ts';
+import { notFound } from './graph-status.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
@@ -475,6 +478,60 @@ const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Pr
   return filePosts(context, known, read.value, { own, lost });
 };
 
+type GonePost = { readonly id: string; readonly record: PostRecord };
+
+// What the question for one post came to: `gone` with the moment Teams gives, or `doubt`, what to keep of a
+// post that Microsoft did not answer for. Neither is a post that is there, or one it will not speak of.
+type Settled = { readonly gone?: GonePost & { readonly when: string | undefined }; readonly doubt?: Done & { readonly id: string } };
+
+// Microsoft did not answer for the post: it stays, named, and a later run asks for it again by its id.
+const notAnswered = (context: ChannelContext, known: Attempt | undefined, { id, record }: GonePost, version: string, reason: string): Done & { readonly id: string } => {
+  const name = reportName(context.channel, record.title);
+  const attempt = { ...nextAttempt(known, version, name, reason, dayOfRun(context.deps.clock.nowIso())), place: context.channel.id };
+  return {
+    id,
+    apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }),
+    counted: { failed: 1 },
+    notes: isGivenUp(attempt, version) ? {} : { failed: [{ path: name, reason }] },
+  };
+};
+
+const settleOne = async (context: ChannelContext, state: TeamState, { id, record }: GonePost): Promise<Settled> => {
+  const { deps, channel, input } = context;
+  const known = state.retry?.[id];
+  const version = known?.version ?? record.lastModified;
+  if (isLeftAlone(known, version, dayOfRun(deps.clock.nowIso()))) return {};
+  const answer = await tried(
+    deps.lastTries,
+    isGivenUp(known, version),
+    async () => deps.reader.postDeleted(input.team.id, channel.id, id),
+    (said) => !said.ok && isBusyKind(said.error.kind)
+  );
+  if (answer === undefined) return { doubt: { ...NOT_ASKED, id } };
+  if (answer.ok) return answer.value === undefined ? {} : { gone: { id, record, when: answer.value } };
+  if (notFound(answer.error)) return { gone: { id, record, when: undefined } };
+  deps.logger.warn('post.not-named', { post: id, cause: answer.error.kind });
+  if (answer.error.kind === 'permanent') return {};
+  return { doubt: notAnswered(context, known, { id, record }, version, answer.error.message) };
+};
+
+// The posts in the copy that a whole read of the channel, followed to the cursor that closes it, did not
+// name. That alone does not say that a post is gone, so each is asked for by its id before it moves.
+const settleUnnamed = async (context: ChannelContext, state: TeamState, { delta, whole }: PostsRead): Promise<ReadonlyArray<Settled>> => {
+  const { deps, channel, input } = context;
+  if (!whole || delta.deltaLink === undefined) return [];
+  const settled: Settled[] = [];
+  for (const post of unnamedPosts(state, channel.id, delta.posts, deps.clock.nowIso(), input.since)) settled.push(await settleOne(context, state, post));
+  return settled;
+};
+
+// One the read from the start no longer brings, gone or out of reach, has nothing left to ask for, but for one
+// that Microsoft did not answer for.
+const broughtNoMore = (own: ReadonlyArray<string>, write: ReadonlyArray<ChannelPost>, doubts: ReadonlyArray<{ readonly id: string }>): ReadonlyArray<string> => {
+  const open = new Set([...write, ...doubts].map(({ id }) => id));
+  return own.filter((id) => !open.has(id));
+};
+
 // What the read of the channel brought, on disk and in the state. `due` are the posts asked for again.
 const filePosts = async (context: ChannelContext, carried: Progressing, read: PostsRead, due: DuePosts): Promise<Result<Progressing, StepError>> => {
   const { deps, input, channel } = context;
@@ -486,15 +543,18 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   const written = await writePosts(context, carried, planPostFiles(context.roots.root, posts, carried.state, channel.id, context.deps.pathBudget, context.deps.timezone));
   deps.progress.done();
   if (!written.ok) return written;
-  const gone = await Promise.all(work.archive.map((entry) => archiveGone(context, entry, delta.posts.find((post) => post.id === entry.id)?.lastModified)));
+  const settled = await settleUnnamed(context, carried.state, read);
+  const doubts = settled.flatMap(({ doubt }) => doubt ?? []);
+  const missed = settled.flatMap(({ gone }) => gone ?? []);
+  const deleted = [...work.archive.map((entry) => ({ ...entry, when: delta.posts.find((post) => post.id === entry.id)?.lastModified })), ...missed];
+  const gone = await Promise.all(deleted.map((entry) => archiveGone(context, entry, entry.when)));
   const goneRows = await recordRows(
     input.recordChanges,
     gone.flatMap((done) => done.changes)
   );
   if (!goneRows.ok) return err(goneRows.error);
-  // One the read from the start no longer brings, gone or out of reach, has nothing left to ask for.
-  const missing = whole ? due.own.filter((id) => !work.write.some((post) => post.id === id)) : [];
-  const folded = forgetting(fold(written.value, gone), delta.posts, missing);
+  const forgotten = whole ? broughtNoMore(due.own, work.write, doubts) : [];
+  const folded = fold(forgetting(fold(written.value, gone), delta.posts, forgotten), doubts);
   const searched = whole ? searchedFor(folded.state, channel, due.lost, delta.posts) : folded.state;
   const done = { ...folded, state: withMarks(searched, channel.id, delta.posts) };
   await writeIndex(context, done.state);
