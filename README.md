@@ -939,6 +939,12 @@ that stops goes on from where it was. A file larger than 20 MB is left, because 
 gigabyte of memory: the report names it. To get its pictures, copy the file out of the export folder and give the
 path of the copy: `ask-marcel-office-sync get "<path of the copy>"`. The result goes in `kb/Picked/Local/`.
 
+Version 0.3.0 also left out a part of some files: the table of a CSV file with more than 50,000 cells, and the quoted
+earlier mails in a mail that is a file (`.eml` or `.msg`). The first `update` of a later version repairs the files that you
+have already, one time. It asks Microsoft 365 for the CSV files and the saved mails of a library again. A mail that was in a
+zip, or in another saved mail, is read from the zip or the mail on your disk, with no call. A line on the screen says how
+many files were repaired. A run that stops goes on in the next one. A file that is gone at the source keeps its old note.
+
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
 on the disk in a file that you can open.
