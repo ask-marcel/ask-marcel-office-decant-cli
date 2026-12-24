@@ -38,8 +38,10 @@ const ALLOWED_MS = 60_000;
 // another program. True only when the two starts prove that. Any doubt is false.
 export const isOtherProcess = (kept: string | undefined, now: string | undefined): boolean => {
   if (kept === undefined || now === undefined) return false;
-  if (kept.startsWith(BOOT) && now.startsWith(BOOT)) return kept !== now;
-  // One of each form, or no time at all, is no number, and no number is later than another one.
+  const [isKeptCount, isCount] = [kept.startsWith(BOOT), now.startsWith(BOOT)];
+  // One of each form tells nothing. It must not be read as a time: a date parser can find a year in the count.
+  if (isKeptCount || isCount) return isKeptCount && isCount && kept !== now;
+  // A text that is no time gives no number, and no number is later than another one.
   return Date.parse(now) > Date.parse(kept) + ALLOWED_MS;
 };
 

@@ -29,6 +29,8 @@ describe('is the process of an id another one than the one in the lock?', () => 
     ['the same count from another start of the computer', bootMark('a', '100'), bootMark('b', '100'), true],
     ['a time against a count', at('09:00:00'), bootMark('2026-12-24', '100'), false],
     ['a count against a time', bootMark('2020-01-01', '1'), at('09:00:00'), false],
+    // `Date.parse` reads the year 500 in this one.
+    ['a count that a date parser reads as an early time', bootMark('a', '500'), at('09:00:00'), false],
     ['a start that is no time', at('09:00:00'), 'soon', false],
     ['a start that the system does not give', at('09:00:00'), undefined, false],
     ['a lock with no start', undefined, at('11:30:00'), false],
