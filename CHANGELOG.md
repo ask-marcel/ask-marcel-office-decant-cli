@@ -58,7 +58,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   words, a PDF or a picture of a chat was saved with nothing in it, and the run ended with exit code 0. Now this is a
   read that failed: the note and the files stay as they are, the run names the item, and a later run asks
   again. A document that is really empty, and a notebook page with nothing on it, are written as before. A document
-  that comes shorter than its size is asked for a second time. What 0.3.0 wrote without its words comes back when
+  that comes shorter than its size is asked for a second time, but not a text that lacks only its byte order mark. What 0.3.0 wrote without its words comes back when
   the document or the page changes.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in

@@ -541,3 +541,6 @@ A compaction pass retires entries into `lessons.archive.md`, verbatim and with t
   Office file than it sends, and the library counts the bytes of a text without its byte order mark. Bun's `fetch`
   itself throws when the connection ends before the `Content-Length` or the last chunk. Only an answer with neither can be
   cut without a word, so a short file is read a second time, and the same length two times stands.
+- [gotcha] A text answer of the library is up to 3 bytes shorter than the listed size when the file starts with a
+  byte order mark, and a file of the mark alone arrives as 0 bytes. Such a text is whole; no other kind of answer has
+  this allowance (`lacksOnlyMark` in `src/infra/whole-answers.ts`).
