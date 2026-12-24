@@ -1,4 +1,4 @@
-import { isResting, sourceOfKey, withSource } from '../domain/chosen-sources.ts';
+import { isDone, isResting, owesItsList, sourceOfKey, withListed } from '../domain/chosen-sources.ts';
 import type { ChosenSource, Part } from '../domain/chosen-sources.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -16,7 +16,7 @@ export type RunOutcome = Result<ReadonlyArray<SourceRun>, RunFailure>;
 
 export const stoppedAfter = (ran: ReadonlyArray<SourceRun>, error: StepError): Result<never, RunFailure> => err({ ...error, ran });
 
-const chooseFirst = (message: string): Result<never, StepError> => err({ step: 'sync', cause: IN_PLAIN_WORDS, message });
+const chooseFirst = (message: string): StepError => ({ step: 'sync', cause: IN_PLAIN_WORDS, message });
 
 // One source of a run: what names it, how to read it, and which of its libraries or channels the copy
 // holds afterwards. A step that has nothing to ask for today answers with nothing.
@@ -36,7 +36,7 @@ const settledItem = async (
   copy: FirstCopy,
   source: ChosenSource,
   outcome: Result<SourceRun | undefined, StepError>,
-  landed: () => Promise<ReadonlyArray<string>>
+  landed: () => Promise<ReadonlyArray<string>> = NOTHING_LANDED
 ): Promise<Result<SettledRun, StepError>> => {
   if (!outcome.ok) return copy.settle(source, outcome, landed);
   return outcome.value === undefined ? ok({}) : copy.settle(source, ok(outcome.value), landed);
@@ -49,11 +49,12 @@ export const runInTurn = async (deps: RunSyncDeps, copy: FirstCopy, items: Reado
   const summaries: SourceRun[] = [...before];
   for (const { source, step, landed } of items) {
     const outcome = await step();
-    const settled = await settledItem(copy, source, outcome, landed ?? NOTHING_LANDED);
+    const settled = await settledItem(copy, source, outcome, landed);
     if (!settled.ok) return stoppedAfter(summaries, settled.error);
-    const { run, error } = settled.value;
+    const { run, error, unlisted } = settled.value;
     if (error !== undefined && (alone || stopsTheRun(error))) return stoppedAfter(summaries, error);
-    if (error !== undefined) show(deps, sourceLabel(source), error);
+    const told = error ?? unlisted;
+    if (told !== undefined) show(deps, sourceLabel(source), told);
     if (run !== undefined) summaries.push(run);
   }
   return ok(summaries);
@@ -72,7 +73,7 @@ export const partOf = (part: Part): Part => ({ id: part.id, name: part.name });
 
 // Which libraries or channels to take is the person's to say: none is taken by a run that nobody watches,
 // unless there is only one.
-const chooseParts = (source: ChosenSource): Result<never, StepError> => {
+const chooseParts = (source: ChosenSource): StepError => {
   const parts = source.kind === 'site' ? 'libraries' : 'channels';
   return chooseFirst(`You have not chosen the ${parts} of ${source.name} yet. Run ask-marcel-office-sync, choose ${source.name}, then its ${parts}.`);
 };
@@ -80,33 +81,61 @@ const chooseParts = (source: ChosenSource): Result<never, StepError> => {
 // A copy that version 0.3.0 left without what was chosen of a source. The one part there is, is taken; of
 // several nobody can say which was chosen, so the person chooses again.
 const chooseAgain = (name: string): Result<never, StepError> =>
-  chooseFirst(`Nothing of ${name} is in your copy: the first copy was interrupted. Run ask-marcel-office-sync, choose ${name} again, and it brings the rest.`);
+  err(chooseFirst(`Nothing of ${name} is in your copy: the first copy was interrupted. Run ask-marcel-office-sync, choose ${name} again, and it brings the rest.`));
 
-// Why a run that nobody watches takes none of several libraries or channels, when nobody said which.
-const undecided = (entry: ChosenSource | undefined, source: ChosenSource, listed: ReadonlyArray<Part>): Result<never, StepError> | undefined => {
-  if (listed.length <= 1) return undefined;
-  if (entry === undefined) return chooseAgain(source.name);
-  return entry.open === true ? chooseParts(entry) : undefined;
+// The libraries or channels that an update takes of a list, by what was chosen: those named, all of them, or
+// the only one there is. Several that nobody chose from are left to the person.
+type Taken = { readonly parts: ReadonlyArray<Part>; readonly of: ChosenSource; readonly unsaid?: StepError };
+
+const takenOf = (entry: ChosenSource, listed: ReadonlyArray<Part>): Taken => {
+  const unsaid = entry.open === true && listed.length > 1 ? chooseParts(entry) : undefined;
+  const takesAll = unsaid === undefined && (entry.open === true || entry.wanted === undefined);
+  const parts = takesAll ? listed : listed.filter((part) => entry.wanted?.includes(part.id) === true);
+  // What the person has still to say stays chosen, beside the libraries that were named.
+  return { parts, of: unsaid === undefined ? entry : { ...entry, open: undefined }, unsaid };
 };
 
-const syncDue = async (deps: RunSyncDeps, holder: Holder, saved: ReadonlyArray<Part>, chosen: ReadonlyArray<Part>): Promise<Result<SourceRun | undefined, StepError>> => {
-  const due = both(saved, chosen.filter((part) => !isResting(part, deps.today())).map(partOf));
-  return due.length === 0 ? ok(undefined) : holder.sync(due);
-};
+const listedInto = async (copy: FirstCopy, source: ChosenSource, parts: ReadonlyArray<Part>): Promise<Result<void, StepError>> =>
+  copy.change((now) => withListed(now, source, parts.map(partOf)));
 
-// A site or a team in an update: the libraries or channels the copy holds, and those that were chosen and
-// are still missing.
-export const refreshHolder = async (deps: RunSyncDeps, copy: FirstCopy, holder: Holder): Promise<Result<SourceRun | undefined, StepError>> => {
-  const entry = sourceOfKey(copy.held(), sourceKey(holder.source));
-  const saved = await holder.saved();
-  if (entry === undefined && saved.length > 0) return holder.sync(saved);
-  if (entry?.parts !== undefined) return syncDue(deps, holder, saved, entry.parts);
+// The list of a source, read for what was chosen of it. Answers with why it brought nothing, if so.
+const readList = async (deps: RunSyncDeps, copy: FirstCopy, holder: Holder, entry: ChosenSource): Promise<Result<StepError | undefined, StepError>> => {
+  if (!owesItsList(entry) || isResting(entry, deps.today())) return ok(undefined);
   const listed = await holder.list();
-  if (!listed.ok) return saved.length === 0 ? listed : holder.sync(saved);
-  const unsaid = undecided(entry, holder.source, listed.value);
-  if (unsaid !== undefined) return unsaid;
-  const kept = await copy.change((now) => withSource(now, { ...(entry ?? holder.source), open: undefined, parts: listed.value.map(partOf) }));
-  return kept.ok ? holder.sync(both(saved, listed.value)) : kept;
+  if (!listed.ok) return stopsTheRun(listed.error) ? listed : ok(listed.error);
+  const { parts, of, unsaid } = takenOf(entry, listed.value);
+  if (unsaid !== undefined && parts.length === 0) return ok(unsaid);
+  const kept = await listedInto(copy, of, parts);
+  return kept.ok ? ok(unsaid) : kept;
+};
+
+const firstOfOld = async (copy: FirstCopy, holder: Holder): Promise<Result<SourceRun, StepError>> => {
+  const listed = await holder.list();
+  if (!listed.ok) return listed;
+  if (listed.value.length > 1) return chooseAgain(holder.source.name);
+  const kept = await listedInto(copy, holder.source, listed.value);
+  return kept.ok ? holder.sync(listed.value) : kept;
+};
+
+// The libraries or channels due now: those the copy holds, and those that were chosen and are still missing.
+// With `unread`, why the list was not read: it costs what it was read for, and none of these.
+const syncDue = async (deps: RunSyncDeps, holder: Holder, saved: ReadonlyArray<Part>, entry: ChosenSource, unread: StepError | undefined): ReturnType<Item['step']> => {
+  const chosen = (entry.parts ?? []).filter((part) => !isResting(part, deps.today())).map(partOf);
+  const due = both(saved, chosen);
+  if (due.length === 0 && unread !== undefined) return err(unread);
+  if (due.length === 0 && !isDone(entry)) return ok(undefined);
+  const run = await holder.sync(due);
+  return run.ok && unread !== undefined ? ok({ ...run.value, unlisted: unread }) : run;
+};
+
+// A site or a team in an update.
+export const refreshHolder = async (deps: RunSyncDeps, copy: FirstCopy, holder: Holder): ReturnType<Item['step']> => {
+  const key = sourceKey(holder.source);
+  const saved = await holder.saved();
+  const entry = sourceOfKey(copy.held(), key);
+  if (entry === undefined) return saved.length > 0 ? holder.sync(saved) : firstOfOld(copy, holder);
+  const read = await readList(deps, copy, holder, entry);
+  return read.ok ? syncDue(deps, holder, saved, sourceOfKey(copy.held(), key) ?? entry, read.value) : read;
 };
 
 export const idsOf = (parts: ReadonlyArray<Part>): ReadonlyArray<string> => parts.map((part) => part.id);
@@ -119,6 +148,6 @@ export const keptParts = async <T extends Part>(
   listed: Result<ReadonlyArray<T>, StepError>
 ): Promise<Result<ReadonlyArray<T>, StepError>> => {
   if (!listed.ok) return listed;
-  const kept = await copy.change((now) => withSource(now, { ...source, parts: listed.value.map(partOf) }));
+  const kept = await listedInto(copy, source, listed.value);
   return kept.ok ? listed : kept;
 };

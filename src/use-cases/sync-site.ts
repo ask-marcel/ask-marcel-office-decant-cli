@@ -133,6 +133,8 @@ export type SourceRun = {
   readonly remark?: string;
   // The libraries or channels Microsoft refused to list, with the status it gave. Absent when none.
   readonly refusedParts?: ReadonlyArray<RefusedPart>;
+  // Why the list of the libraries or channels chosen later was not read, while the source itself was synced.
+  readonly unlisted?: StepError;
 };
 
 export type SyncSite = (input: SyncSiteInput) => Promise<Result<SourceRun, StepError>>;
