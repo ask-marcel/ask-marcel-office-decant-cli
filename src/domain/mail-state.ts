@@ -492,12 +492,14 @@ export const threadsLeft = (
   return abandonedThreads(retry).filter((entry) => !named.has(entry.reason));
 };
 
-// The threads this run gave up on, or asked for in vain once more on a new day.
+// The threads this run gave up on, or asked for in vain once more. The count tells it, not the day: a thread
+// with a new post can be refused two times on one day.
 export const abandonedNow = (
   before: Readonly<Record<string, RetryRecord>>,
   after: Readonly<Record<string, RetryRecord>>,
   files: ReadonlyArray<{ readonly path: string; readonly reason: string }>
-): ReturnType<typeof abandonedThreads> => threadsLeft(after, files).filter(({ threadId }) => !outOfTries(before[threadId]) || before[threadId]?.asked !== after[threadId]?.asked);
+): ReturnType<typeof abandonedThreads> =>
+  threadsLeft(after, files).filter(({ threadId }) => !outOfTries(before[threadId]) || before[threadId]?.attempts !== after[threadId]?.attempts);
 
 // Every conversation resolved into one thread. Derived rather than stored beside the thread, so
 // there is one place a conversation's thread is written and no second copy to fall out of step.

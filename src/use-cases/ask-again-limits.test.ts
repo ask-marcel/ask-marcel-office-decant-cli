@@ -4,9 +4,14 @@ import { ASKED_SOURCES, EVENT, depsOf } from '../test-helpers/ask-again-sources.
 import type { Turn } from '../test-helpers/ask-again-sources.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import type { CalendarReaderFake, CalendarReaderSeed } from '../test-helpers/calendar-reader-fake.ts';
+import { err } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createGroupReaderFake } from '../test-helpers/group-reader-fake.ts';
+import type { RenderThread } from './render-thread.ts';
 import { createSyncCalendar } from './sync-calendar.ts';
+import { createSyncGroup } from './sync-group.ts';
+import type { SourceRun } from './sync-site.ts';
 
 const turnOn = (files: FilesFake, day: number): Turn => ({ files, now: `2026-09-${String(day)}T14:00:00Z`, refused: false, first: false });
 
@@ -62,4 +67,29 @@ describe('the heading of the report for an item given up', () => {
       expect(reports).toEqual([false, false, true]);
     });
   }
+});
+
+describe('a thread of a group inbox given up, with a new post on the same day', () => {
+  it('is named by the report of the run that asks for it in vain once more', async () => {
+    const files = createFilesFake();
+    const runAt = async (hour: number, lastDelivered: string): Promise<SourceRun> => {
+      const reader = createGroupReaderFake({ threads: { g1: [{ id: 'conv', topic: 'Budget', lastDelivered, hasAttachments: false }] } });
+      const refused: RenderThread = async () => err({ kind: 'transient', message: 'Graph is busy' });
+      const deps = depsOf({ files, now: `2026-09-10T${String(hour)}:00:00Z`, refused: true, first: false });
+      const run = await createSyncGroup({ ...deps, reader, renderThreadFor: () => refused })({
+        group: { id: 'g1', name: 'Finance', mail: 'finance@example.com' },
+        maxBytes: 1000,
+        concurrency: 1,
+        dryRun: false,
+      });
+      if (!run.ok) throw new Error(run.error.message);
+      return run.value;
+    };
+    for (const hour of [10, 11, 12]) await runAt(hour, '2026-09-10T09:00:00Z');
+
+    const { summary, notes } = await runAt(14, '2026-09-10T13:00:00Z');
+
+    expect(summary.failed).toBe(1);
+    expect(notes.gaveUp).toHaveLength(1);
+  });
 });
