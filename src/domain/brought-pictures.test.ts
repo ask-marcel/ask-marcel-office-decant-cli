@@ -18,6 +18,17 @@ describe('the mark of a source whose pictures were looked for', () => {
     expect(picturesMarkOf(raw)).toStrictEqual({});
   });
 
+  it('reads back the files that no report named yet, also beside a mark that is done, and drops what is no entry', () => {
+    const large = { path: 'a.xlsx', reason: 'large' };
+
+    expect(picturesMarkOf({ picturesBrought: true, picturesToName: { skipped: [large, null, 'a', { path: 'b' }, { reason: 'c' }], givenUp: 7 } })).toStrictEqual({
+      picturesBrought: true,
+      picturesToName: { skipped: [large], givenUp: [] },
+    });
+    expect(picturesMarkOf({ picturesToName: { givenUp: [large] } })).toStrictEqual({ picturesToName: { skipped: [], givenUp: [large] } });
+    expect([null, 'x', { skipped: [], givenUp: [] }].map((picturesToName) => picturesMarkOf({ picturesToName }))).toStrictEqual([{}, {}, {}]);
+  });
+
   it('drops a card that is no path', () => {
     expect(picturesMarkOf({ picturesOwed: { tries: 2, cards: ['a.md', 7] } })).toEqual({ picturesOwed: { tries: 2, cards: ['a.md'] } });
   });

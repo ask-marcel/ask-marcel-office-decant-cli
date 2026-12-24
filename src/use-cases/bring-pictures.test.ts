@@ -68,6 +68,12 @@ const SCAN = `${HERE}/_linked/Scan.pdf`;
 const CARD = '---\nattachment_of: x\n---\n\n# Costs\n\nbody\n';
 const SCAN_CARD = `# Scan\n\n${SCANNED_PDF_NOTE}\n`;
 
+const LARGE = {
+  path: BOOK.slice('kb/'.length),
+  reason:
+    'its pictures were left in the file: larger than the 20 MB cap. To get them, copy the file out of the export folder and run ask-marcel-office-sync get with the path of the copy',
+};
+
 const holding = (texts: Readonly<Record<string, string>>, seed: FilesFakeSeed = {}): FilesFake =>
   createFilesFake({ ...seed, texts: { [STATE]: mailboxState(Object.keys(texts)), ...texts } });
 
@@ -119,6 +125,8 @@ describe('a file beside its card that version 0.3.0 left without its pictures', 
     for (let at = 0; at < 4; at += 1) {
       const { pass, read } = passOver(files);
       const notes = await pass.mailbox(STATE);
+      notes.inReport();
+      await pass.reported();
       runs.push({ read: read.filter((one) => one.startsWith('images:')), failed: notes.failed.map((one) => one.path), givenUp: notes.givenUp.map((one) => one.path) });
     }
 
@@ -133,26 +141,13 @@ describe('a file beside its card that version 0.3.0 left without its pictures', 
     expect(stateOf(files)).not.toHaveProperty('picturesOwed');
   });
 
-  it('is left when it is larger than 20 MB, named one time, and its text is still looked for', async () => {
+  it('is left when it is larger than 20 MB, and its text is still looked for', async () => {
     const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD });
-    const sizeOf = async (path: string): Promise<number> => 20 * 1024 * 1024 + (path === BOOK ? 1 : 0);
-    const first = passOver(files, { sizeOf });
-    const notes = await first.pass.mailbox(STATE);
-    const later = await passOver(files, { sizeOf }).pass.mailbox(STATE);
+    const { pass, read } = passOver(files, { sizeOf: async (path) => 20 * 1024 * 1024 + (path === BOOK ? 1 : 0) });
+    const notes = await pass.mailbox(STATE);
 
-    expect(first.read).toEqual([`text:${SCAN}`, `images:${SCAN}`]);
-    expect(notes).toEqual({
-      skipped: [
-        {
-          path: BOOK.slice('kb/'.length),
-          reason:
-            'its pictures were left in the file: larger than the 20 MB cap. To get them, copy the file out of the export folder and run ask-marcel-office-sync get with the path of the copy',
-        },
-      ],
-      failed: [],
-      givenUp: [],
-    });
-    expect(later).toStrictEqual({ skipped: [], failed: [], givenUp: [] });
+    expect(read).toEqual([`text:${SCAN}`, `images:${SCAN}`]);
+    expect(notes).toMatchObject({ skipped: [LARGE], failed: [], givenUp: [] });
   });
 
   it('does not make the files that hold no picture be read again', async () => {
@@ -267,6 +262,81 @@ describe('a file that is not read again', () => {
   });
 });
 
+describe('a file that the pass leaves for good', () => {
+  const LARGE_BOOK = { sizeOf: async (path: string): Promise<number> => (path === BOOK ? 41 * 1024 * 1024 : 1000) };
+  const large = (seed: FilesFakeSeed = {}): FilesFake => holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD }, seed);
+
+  it('is named by each run until a report has it, and by none after that', async () => {
+    const files = large();
+    const lost = await passOver(files, LARGE_BOOK).pass.mailbox(STATE);
+    const { pass, read } = passOver(files, LARGE_BOOK);
+    const again = await pass.mailbox(STATE);
+    await pass.reported();
+    const unreported = await passOver(files, LARGE_BOOK).pass.mailbox(STATE);
+    again.inReport();
+    await pass.reported();
+    const after = await passOver(files, LARGE_BOOK).pass.mailbox(STATE);
+
+    expect([lost, again, unreported, after].map((notes) => notes.skipped)).toEqual([[LARGE], [LARGE], [LARGE], []]);
+    expect(read).toStrictEqual([]);
+    expect(stateOf(files)).toMatchObject({ picturesBrought: true });
+    expect(stateOf(files)).not.toHaveProperty('picturesToName');
+  });
+
+  it('is named by the next run when a stop came after its part was saved', async () => {
+    const books = Array.from({ length: 200 }, (_, at) => `${HERE}/_attachments/B${at}.xlsx`);
+    const files = holding(Object.fromEntries([BOOK, ...books].flatMap((book) => [[book, 'raw'] as const, [`${book}.md`, CARD] as const])));
+    const stopped = passOver(files, {
+      ...LARGE_BOOK,
+      localImages: async (path) => {
+        if (path === books.at(-1)) throw new Error('stopped');
+        return ok([]);
+      },
+    });
+    await expect(stopped.pass.mailbox(STATE)).rejects.toThrow('stopped');
+
+    expect((await passOver(files, LARGE_BOOK).pass.mailbox(STATE)).skipped).toEqual([LARGE]);
+  });
+
+  it('is named in the same way when the disk refused its card three times', async () => {
+    const files = large({ failWritesMatching: 'Costs.xlsx.md' });
+    const refused: BroughtNotes[] = [];
+    for (let at = 0; at < 4; at += 1) refused.push(await passOver(files).pass.mailbox(STATE));
+    const { pass } = passOver(files);
+    (await pass.mailbox(STATE)).inReport();
+    await pass.reported();
+
+    expect(refused.map((notes) => [notes.failed.length, notes.givenUp.length])).toEqual([
+      [1, 0],
+      [1, 0],
+      [0, 1],
+      [0, 1],
+    ]);
+    expect((await passOver(files).pass.mailbox(STATE)).givenUp).toStrictEqual([]);
+  });
+
+  it('leaves what the sync wrote to the state since', async () => {
+    const files = large();
+    const { pass } = passOver(files, LARGE_BOOK);
+    (await pass.mailbox(STATE)).inReport();
+    const state = JSON.parse(files.written.get(STATE) ?? '{}');
+    await files.writeText(STATE, JSON.stringify({ ...state, lastRun: '2026-12-24T02:00:00Z' }));
+    await pass.reported();
+
+    expect(stateOf(files)).toMatchObject({ lastRun: '2026-12-24T02:00:00Z', picturesBrought: true });
+  });
+
+  it('costs no write of the state when there is none to name', async () => {
+    const files = large();
+    const { pass } = passOver(files);
+    (await pass.mailbox(STATE)).inReport();
+    const writes = files.writeLog.length;
+    await pass.reported();
+
+    expect(files.writeLog).toHaveLength(writes);
+  });
+});
+
 describe('the counter of the pass', () => {
   it('shows each file, and nothing when there is no file to look at', async () => {
     const some = passOver(holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD }));
@@ -337,13 +407,13 @@ describe('a sync with its pictures brought first', () => {
   const ONE = { path: 'b', reason: 'y' };
   const order = async (
     dryRun: boolean,
-    notes: BroughtNotes,
+    notes: Omit<BroughtNotes, 'inReport'>,
     result: Result<SourceRun, string> = ok(RUN)
   ): Promise<{ readonly done: ReadonlyArray<string>; readonly result: unknown }> => {
     const done: string[] = [];
     const brought = async (): Promise<BroughtNotes> => {
       done.push('pictures');
-      return notes;
+      return { ...notes, inReport: () => done.push('named') };
     };
     const sync = async (): Promise<Result<SourceRun, string>> => {
       done.push('sync');
@@ -358,12 +428,14 @@ describe('a sync with its pictures brought first', () => {
   });
 
   it('names the files that were left with what the sync names, also a large one alone, and leaves a sync that failed as it is', async () => {
-    const { result } = await order(false, { skipped: [ONE], failed: [ONE], givenUp: [ONE] });
+    const { result, done } = await order(false, { skipped: [ONE], failed: [ONE], givenUp: [ONE] });
+    const stopped = await order(false, { skipped: [ONE], failed: [ONE], givenUp: [] }, err('stopped'));
 
     expect(result).toMatchObject({
       value: { summary: { converted: 1, skipped: 1, failed: 3 }, notes: { skipped: [ONE], failed: [{ path: 'a', reason: 'x' }, ONE], givenUp: [ONE] } },
     });
     expect((await order(false, { skipped: [ONE], failed: [], givenUp: [] })).result).toMatchObject({ value: { summary: { skipped: 1, failed: 1 }, notes: { skipped: [ONE] } } });
-    expect((await order(false, { skipped: [], failed: [ONE], givenUp: [] }, err('stopped'))).result).toEqual(err('stopped'));
+    expect(done).toEqual(['pictures', 'sync', 'named']);
+    expect(stopped).toEqual({ done: ['pictures', 'sync'], result: err('stopped') });
   });
 });
