@@ -155,13 +155,14 @@ export const fileAttachmentOf = (value: unknown): { readonly bytes: Uint8Array; 
 };
 
 // The text of a converted file, in words for the reader of a note.
-export const convertedText = (value: unknown): string => {
+export const convertedText = (value: unknown, what: 'page' | 'mail' = 'page'): string => {
   const text = inPlainWords(readString(value, 'text') ?? '');
-  return isFlattenedNote(readString(value, 'note') ?? '') ? flattenedPage(text) : text;
+  return isFlattenedNote(readString(value, 'note') ?? '') ? flattenedPage(text, what) : text;
 };
 
 // What a conversion in a child process answered, read the way an answer from Graph is.
-export const textFrom = (raw: Result<unknown, GraphErrorShape>): Result<string, DriveReaderError> => (raw.ok ? ok(convertedText(raw.value)) : err(translate(raw.error)));
+export const textFrom = (raw: Result<unknown, GraphErrorShape>, what: 'page' | 'mail' = 'page'): Result<string, DriveReaderError> =>
+  raw.ok ? ok(convertedText(raw.value, what)) : err(translate(raw.error));
 
 // A document embedding no pictures answers `{ count: 0, media: [] }`, which is an answer and not a
 // failure, so an absent or unreadable entry is dropped rather than ending the conversion.
