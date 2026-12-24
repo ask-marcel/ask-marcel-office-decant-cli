@@ -50,11 +50,18 @@ export const stampOf = (stamp: DocumentStamp): string =>
 
 export const kbDocument = (stamp: DocumentStamp, body: string): string => withFrontMatter(stampOf(stamp), body);
 
+// How the converter refuses both.
+export const isUnopenedZip = (message: string): boolean => message.startsWith('not a valid zip archive');
+
+export const zipUnreadNote = (reason: string): string => `_This zip could not be read: ${reason}. Open the file beside this note._`;
+
 // A zip that is damaged and one that a password closes are refused in the same words, so the note names both.
 export const UNOPENED_ZIP_NOTE = '_This zip could not be opened: it is damaged, or a password closes it. Open the file beside this note._';
 
 // Most notes have no file beside them, and each names where its file came from.
 export const NO_TEXT_NOTE = '_No text could be read from this file. Open it at its source, which is named above._';
+
+export const NO_TEXT_IN_ZIP_NOTE = '_No text could be read from this file. Open it in the zip beside this note._';
 
 export const NO_TEXT_BESIDE_NOTE = '_No text could be read from this file. Open the file beside this note._';
 

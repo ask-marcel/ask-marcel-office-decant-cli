@@ -39,5 +39,5 @@ export const renderZipManifest = (name: string, members: ReadonlyArray<ArchiveMe
 export const renderZipText = (members: ReadonlyArray<ArchiveMember>, total?: number): string =>
   [
     [countOf(members), ...cutOf(members, total)].join('\n'),
-    ...members.map((member) => `## ${member.path}\n\n${readOrSaid(member.text ?? member.note ?? '', { name: member.path, isBeside: true }).trim()}`),
+    ...members.map((member) => `## ${member.path}\n\n${readOrSaid(member.text ?? member.note ?? '', { name: member.path, where: 'zip' }).trim()}`),
   ].join('\n\n');

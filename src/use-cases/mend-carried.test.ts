@@ -328,11 +328,21 @@ describe('the empty note of a zip that a saved mail carried', () => {
     expect(files.written.get(`${INNER}.md`)).toContain('Open the file beside this note to read it.');
   });
 
+  it('stays empty when the zip was only not read in time, and that is logged', async () => {
+    const files = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY });
+    const { done, warned } = await mend(files, [INNER, `${INNER}.md`], {
+      localArchive: async () => err({ kind: 'permanent', message: 'the conversion took longer than 120 s and was stopped' }),
+    });
+
+    expect([done, files.writeLog]).toEqual([{ mended: 0, refused: [] }, []]);
+    expect(JSON.stringify(warned)).toContain('mend.unread');
+  });
+
   it('says so when the zip does not open, and stays when it is gone, has words or cannot be written', async () => {
     const localArchive = async (): Promise<Result<never, { readonly kind: 'permanent'; readonly message: string }>> =>
       err({ kind: 'permanent', message: 'not a valid zip archive' });
     const files = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY });
-    await mend(files, [INNER, `${INNER}.md`], { localArchive });
+    expect((await mend(files, [INNER, `${INNER}.md`], { localArchive })).done).toEqual({ mended: 0, refused: [] });
     expect(files.written.get(`${INNER}.md`)).toBe(
       noteOf('original: ./Papers.zip', '_This zip could not be opened: it is damaged, or a password closes it. Open the file beside this note._')
     );

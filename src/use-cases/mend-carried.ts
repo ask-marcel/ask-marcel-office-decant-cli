@@ -3,6 +3,7 @@ import { carriedMailsIn, carriedZipsIn, notesByTheirFile, unpackedArchivesIn, wi
 import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
 import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
 import { relativeTo } from '../domain/index-page.ts';
+import { UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
 import { besideTheNote, inPlainWords, oldLosses } from '../domain/library-hints.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
@@ -119,12 +120,16 @@ const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise
   return together([refused, await withCard(deps, one, entries.value, notes)]);
 };
 
-// Version 0.3.0 wrote an empty note for a zip that a saved mail carried. A note with any word in it stays.
+// Version 0.3.0 wrote an empty note for a zip that a saved mail carried. A note with any word in it stays. One that only
+// says now that the zip does not open is not counted, and one of a zip that was not read for another reason stays empty.
 const mendZip = async (deps: MendCarriedDeps, zip: CarriedMail): Promise<Mended> => {
   const { read, refused } = await readNotes(deps, [zip.note]);
   const old = read[0]?.text;
   if (old === undefined || withoutFrontMatter(old).trim().length > 0) return refused;
-  return written(deps, zip.note, withBody(old, besideTheNote(await carriedZipText(deps.reader, zip.file))));
+  const text = await carriedZipText(deps.reader, zip.file);
+  if (!text.ok) return unread(deps, zip.file, text.error.kind);
+  const done = await written(deps, zip.note, withBody(old, besideTheNote(text.value)));
+  return text.value === UNOPENED_ZIP_NOTE ? { ...done, mended: 0 } : done;
 };
 
 // A table that was too large for its note, and a file of a zip that has no text, were told in words of the converter.
