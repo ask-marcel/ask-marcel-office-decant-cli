@@ -5,7 +5,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { GroupReader, GroupSummary } from '../use-cases/ports/group-reader.ts';
 import type { MailReaderError } from '../use-cases/ports/mail-reader.ts';
-import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
+import { convertedText, fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry } from './every-page.ts';
 import { WITH_QUOTED_PART, addressesOf, linksOf, readString, toAttachment, toBytes } from './mail-reader-marcel.ts';
@@ -35,6 +35,12 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
   const textOf = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
     const raw = await call(name, params);
     return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+  };
+
+  // An attached mail is converted by the library: its text is a converted file, and not a message.
+  const attachedText = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
+    const raw = await call(name, params);
+    return raw.ok ? ok(convertedText(raw.value)) : raw;
   };
 
   const bytesOf = async (name: string, params: Record<string, string>): Promise<Result<Uint8Array, MailReaderError>> => {
@@ -87,11 +93,11 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
     attachmentMarkdown: async (ref, attachmentId) =>
       forPost(ref, async (parts) => {
         const params = { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId };
-        if (convertBytes === undefined) return textOf('convert-group-post-attachment-to-markdown', params);
+        if (convertBytes === undefined) return attachedText('convert-group-post-attachment-to-markdown', params);
         const raw = await call('get-group-post-attachment', params);
         if (!raw.ok) return raw;
         const file = fileAttachmentOf(raw.value);
-        return file === undefined ? textOf('convert-group-post-attachment-to-markdown', params) : textFrom(await convertBytes(file.bytes, file.name, {}));
+        return file === undefined ? attachedText('convert-group-post-attachment-to-markdown', params) : textFrom(await convertBytes(file.bytes, file.name, {}));
       }),
     attachmentBytes: async (ref, attachmentId) =>
       forPost(ref, (parts) => bytesOf('get-group-post-attachment', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId })),

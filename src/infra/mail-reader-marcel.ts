@@ -7,7 +7,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError, UnopenedLink } from '../use-cases/ports/mail-reader.ts';
-import { fileAttachmentOf, mediaOf, openLink, textFrom } from './drive-reader-marcel.ts';
+import { convertedText, fileAttachmentOf, mediaOf, openLink, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry, everyPage } from './every-page.ts';
 import type { PageRequest } from './every-page.ts';
@@ -174,6 +174,12 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
   };
 
+  // An attached mail is converted by the library: its text is a converted file, and not a message.
+  const attachedText = async (name: string, params: Record<string, string>): Promise<Result<string, MailReaderError>> => {
+    const raw = await call(name, params);
+    return raw.ok ? ok(convertedText(raw.value)) : raw;
+  };
+
   const bytesOf = async (name: string, params: Record<string, string>): Promise<Result<Uint8Array, MailReaderError>> => {
     const raw = await call(name, params);
     return raw.ok ? toBytes(raw.value) : raw;
@@ -256,11 +262,11 @@ export const createMailReaderFromCall = (call: MarcelCall, convertBytes?: Conver
     messageMarkdown: async (messageId) => textOf('convert-mail-to-markdown', { messageId, ...WITH_QUOTED_PART }),
     attachments: (messageId) => everyEntry(call, { name: 'list-mail-attachments', params: { messageId, select: ATTACHMENT_FIELDS } }, toAttachment),
     attachmentMarkdown: async (messageId, attachmentId) => {
-      if (convertBytes === undefined) return textOf('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });
+      if (convertBytes === undefined) return attachedText('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });
       const raw = await call('get-mail-attachment', { messageId, attachmentId });
       if (!raw.ok) return raw;
       const file = fileAttachmentOf(raw.value);
-      if (file === undefined) return textOf('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });
+      if (file === undefined) return attachedText('convert-mail-attachment-to-markdown', { messageId, attachmentId, includeMetadata: 'true' });
       return textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true' }));
     },
     attachmentPdf: async (messageId, attachmentId) => bytesOf('convert-mail-attachment-to-pdf', { messageId, attachmentId }),
