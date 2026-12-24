@@ -122,10 +122,11 @@ ask-marcel-office-sync --since 2026-11-12 --teams all --sites all --mailbox --ca
 workspaces or your OneDrive: use `--loop all` and `--onedrive` for them. A Team takes all its
 channels. If two flags name the same source, ask-marcel-office-sync syncs it one time.
 
-ask-marcel-office-sync gets the list of each group before it syncs a source. If it cannot get a list, the run stops
-before it writes anything. The sources sync in the order of the picker, and the mailbox, the calendar,
-the people directory and the Teams chats sync last. When one source fails, the run stops there, as with `all` at the
-picker.
+ask-marcel-office-sync gets the list of each group before it syncs a source. The sources sync in the order of the
+picker, and the mailbox, the calendar, the people directory and the Teams chats sync last. If Microsoft 365 refuses a
+list or a source, the run names it as failed and goes on with the others, as with `all` at the picker. It ends
+with exit code 3, and each `update` asks again for what is missing, but not for the people directory. A sign-in that ended, a full disk, or a refusal of
+the only source that you chose stops the run.
 
 To refresh everything already synced, without being asked anything. Only the people directory is left
 out until you name it (see What a people sync writes):
