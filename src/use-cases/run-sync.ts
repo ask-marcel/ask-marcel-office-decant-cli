@@ -749,17 +749,20 @@ const STORED_SHORT: DriveReaderError = { kind: 'transient', message: 'missing fr
 // Listed again for next time, alongside the work rather than in front of it. A listing that fails
 // leaves the stored one alone: it is still the best answer available, and the run has already got
 // what it came for. The next run takes this list as it is, so what it does not have is told by this one.
-// Handed back, and not shown here: it would be in the middle of the work.
-const refreshInBackground = async (deps: RunSyncDeps): Promise<ReadonlyArray<string>> => {
+// That is done by what is handed back, at the end of the work: first told, and then kept, so a run that is
+// stopped before it told keeps nothing and the next one reads the list again.
+const refreshInBackground = async (deps: RunSyncDeps): Promise<() => Promise<void>> => {
   const [short, told]: [Part[], string[]] = [[], []];
   const fresh = await deps.reader.listSites(
     (part) => short.push(part),
     (count) => told.push(deps.view.sitesNotFound(count)),
     (left) => told.push(deps.view.sitesLeftOut(left))
   );
-  if (!fresh.ok) return [];
-  await deps.rememberSites(fresh.value, short);
-  return told;
+  return async () => {
+    if (!fresh.ok) return;
+    told.forEach((text) => deps.prompt.show(text));
+    await deps.rememberSites(fresh.value, short);
+  };
 };
 
 type Picked = { readonly chosen: Chosen; readonly fromCache: boolean; readonly short: ReadonlyArray<Short> };
@@ -1201,9 +1204,10 @@ const pickAndSync = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCo
   if (chosen === 'quit') return ok(QUIT);
   const since = input.since === undefined ? await askSince(deps, input) : ok(input.since);
   if (!since.ok) return since;
-  const refreshing = fromCache ? refreshInBackground(deps) : Promise.resolve([]);
+  const refreshing = fromCache ? refreshInBackground(deps) : undefined;
   const chosenSummaries = await syncChosen(deps, { ...input, since: since.value }, copy, chosen, short);
-  (await refreshing).forEach((text) => deps.prompt.show(text));
+  const tellAndKeep = await refreshing;
+  await tellAndKeep?.();
   return chosenSummaries;
 };
 
