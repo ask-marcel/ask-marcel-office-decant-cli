@@ -31,10 +31,15 @@ const changedFrom = (since: string | undefined): { readonly since?: string } => 
 const REPLIES_REFUSED = /\breplies fetch failed\b/;
 const REPLIES_CUT = /\breplies truncated after \d+ pages \((\d+) replies rendered\)/;
 
+// What the library writes in place of a pasted picture names one of its own options, which nobody can
+// give to ask-marcel-office-sync.
+const PICTURE_HINT = '[image: hosted in Teams, pass --inline-images true to embed]';
+const PICTURE_IN_TEAMS = '[image: a picture is in this post, open it in Teams]';
+
 const noteOf = (answer: unknown): string => readString(answer, 'note') ?? '';
 
 const textOf = (answer: unknown): string | CutPost => {
-  const text = readString(answer, 'text') ?? '';
+  const text = (readString(answer, 'text') ?? '').replaceAll(PICTURE_HINT, PICTURE_IN_TEAMS);
   const held = REPLIES_CUT.exec(noteOf(answer))?.[1];
   return held === undefined ? text : { text, newestReplies: Number(held) };
 };
