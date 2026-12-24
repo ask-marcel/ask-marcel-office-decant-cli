@@ -22,3 +22,12 @@ export const inScope = ({ only, skip }: UpdateScope, kind: SourceKind): boolean 
 
 // An update that left a kind out says nothing of that kind, so it is not a full update.
 export const isPartial = ({ only, skip }: UpdateScope): boolean => only !== undefined || skip !== undefined;
+
+// The people directory costs one call for each person in each run, and Graph gives no list of what
+// changed. So it is taken only when a run names it: no plain update and no `all` takes it.
+export const isByOrderOnly = (kind: SourceKind): boolean => kind === 'people';
+
+// Whether an update takes a kind: in its scope, and named when it is one that must be. `ordered` holds
+// the kinds that the command line names beside the scope.
+export const isTakenByUpdate = (scope: UpdateScope, kind: SourceKind, ordered: ReadonlyArray<SourceKind> = []): boolean =>
+  inScope(scope, kind) && (!isByOrderOnly(kind) || [...(scope.only ?? []), ...ordered].includes(kind));

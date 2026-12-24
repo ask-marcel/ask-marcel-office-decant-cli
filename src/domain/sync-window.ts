@@ -117,15 +117,30 @@ const TODO_LISTS = 'todoLists';
 
 export const keepsAllTodoLists = (text: string): boolean => keptField(text, TODO_LISTS) === ALL;
 
+// The note that this knowledge base was told that no plain update takes the people directory, so it is
+// said one time.
+const PEOPLE_UPDATE = 'peopleUpdate';
+const BY_ORDER = 'by-order';
+
+export const knowsPeopleByOrder = (text: string): boolean => keptField(text, PEOPLE_UPDATE) === BY_ORDER;
+
 // Whether a settings file names a reach at all, right or wrong. One that keeps only another choice names
 // none, and reads as no reach kept.
 export const namesReach = (text: string): boolean => keptField(text, 'since') !== undefined || keptField(text, 'sinceDays') !== undefined;
 
-// The settings with that choice, and every other key as it was.
-export const withAllTodoLists = (text: string | undefined): string => {
+// The settings with one more choice, and every other key as it was.
+const withChoice = (text: string | undefined, choice: Readonly<Record<string, string>>): string => {
   const raw = parseJson(text ?? '{}');
-  return `${JSON.stringify({ ...(raw.ok && typeof raw.value === 'object' ? raw.value : {}), [TODO_LISTS]: ALL }, undefined, 2)}\n`;
+  return `${JSON.stringify({ ...(raw.ok && typeof raw.value === 'object' ? raw.value : {}), ...choice }, undefined, 2)}\n`;
 };
+
+export const withAllTodoLists = (text: string | undefined): string => withChoice(text, { [TODO_LISTS]: ALL });
+
+export const withPeopleByOrder = (text: string | undefined): string => withChoice(text, { [PEOPLE_UPDATE]: BY_ORDER });
+
+// Whether a settings file keeps a choice and no reach: made by a run that was told none, so the reach is
+// still to be asked for, and the file is no broken one.
+export const keepsOnlyChoices = (text: string): boolean => !namesReach(text) && (keepsAllTodoLists(text) || knowsPeopleByOrder(text));
 
 // The zone that the settings name, as it stands there, when it is not one this machine knows. Nothing when
 // they name none.

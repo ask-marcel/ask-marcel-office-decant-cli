@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { keepsAllTodoLists, namesReach, withAllTodoLists } from './sync-window.ts';
+import { keepsAllTodoLists, keepsOnlyChoices, knowsPeopleByOrder, namesReach, withAllTodoLists, withPeopleByOrder } from './sync-window.ts';
 import type { SyncedSource } from './sync-state.ts';
 import { followTodoLists } from './todo-follow.ts';
 
@@ -49,5 +49,23 @@ describe('the choice of every To Do list in the settings', () => {
 
   it('is no reach, where a day, a count of days or a mistyped day is one', () => {
     expect(['{ "todoLists": "all" }', '{ "since": "2026/01/31" }', '{ "sinceDays": 7 }'].map(namesReach)).toEqual([false, true, true]);
+  });
+});
+
+describe('the note in the settings that no plain update takes the people directory', () => {
+  it('joins the settings that are there, and is read back only as that word', () => {
+    const noted = withPeopleByOrder('{ "since": "all", "todoLists": "all" }');
+
+    expect(JSON.parse(noted)).toEqual({ since: 'all', todoLists: 'all', peopleUpdate: 'by-order' });
+    expect([noted, '{ "peopleUpdate": true }', '{}'].map(knowsPeopleByOrder)).toEqual([true, false, false]);
+  });
+
+  it('leaves the reach to be asked for when the settings hold a choice alone, and not when they hold a mistyped day or nothing', () => {
+    expect(['{ "todoLists": "all" }', '{ "peopleUpdate": "by-order" }', '{ "peopleUpdate": "by-order", "since": "2026/01/31" }', '{}'].map(keepsOnlyChoices)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });
