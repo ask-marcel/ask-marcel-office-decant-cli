@@ -17,6 +17,7 @@ import {
   emptyChatsState,
   following,
   lateFrom,
+  withinKept,
   parseChatsState,
   refusedRead,
   serializeChatsState,
@@ -186,7 +187,8 @@ const daysOf = (
 type DaysRead = ReturnType<typeof daysOf> & { readonly from: string | undefined };
 
 // What the chat holds from its day on, by day. A message that came late to the first day, of which the
-// read holds only a part, has the chat read once more from the day before, which holds that day whole.
+// read holds only a part, has the chat read once more from the day before, which holds that day whole. So
+// has a first day that the kept day cut.
 const readDays = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<Result<DaysRead, ChatReaderError>> => {
   const before = state.chats[read.chat.id];
   const messages = await deps.reader.messages(read.chat.id, read.from, read.once);
@@ -195,7 +197,9 @@ const readDays = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
   const earlier = lateFrom(before, read.from, days.days, input.since);
   if (earlier === undefined) return ok({ ...days, from: read.from });
   const again = await deps.reader.messages(read.chat.id, earlier, read.once);
-  return again.ok ? ok({ ...daysOf(deps, state, before, again.value), from: earlier }) : again;
+  if (!again.ok) return again;
+  const whole = daysOf(deps, state, before, again.value);
+  return ok({ ...whole, days: withinKept(before, whole.days, input.since), from: earlier });
 };
 
 const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: ChatsState, read: ChatRead): Promise<ChatDone> => {
