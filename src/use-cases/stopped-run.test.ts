@@ -3,8 +3,12 @@ import { NOTHING_CHOSEN } from '../domain/chosen-sources.ts';
 import type { Chosen, ChosenSource } from '../domain/chosen-sources.ts';
 import { NO_ACCESS_REASON } from '../domain/report.ts';
 import { err, ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import type { ChosenStore } from './chosen-store.ts';
 import { openFirstCopy } from './first-copy.ts';
+import type { SettledRun } from './first-copy.ts';
+import type { RecordProblems } from './ports/record-problems.ts';
+import type { StepError } from './ports/step-error.ts';
 import type { SourceRun } from './sync-site.ts';
 
 const SITE: ChosenSource = { kind: 'site', id: 'site-1', name: 'Northwind', parts: [{ id: 'd1', name: 'Documents' }] };
@@ -48,5 +52,39 @@ describe('a source of the first copy that was refused after it saved a part', ()
       [2, 1],
       [1, 1],
     ]);
+  });
+});
+
+describe('a source of the first copy that was refused for the last time', () => {
+  const settleOn = async (day: string, record: RecordProblems): Promise<{ readonly saved: number; readonly settled: Result<SettledRun, StepError> }> => {
+    let saved = 0;
+    const store = storeOf({ ...NOTHING_CHOSEN, sources: [{ ...SITE, refused: ['2026-12-01', '2026-12-02'] }] });
+    const save: ChosenStore['save'] = async (next) => {
+      saved += 1;
+      return store.save(next);
+    };
+    const copy = await openFirstCopy({ ...store, save }, day, false, record);
+    const settled = copy.ok ? await copy.value.settle(SITE, err({ step: 'listItems', cause: 'permanent', status: 403, message: 'accessDenied' }), async () => []) : copy;
+    return { saved, settled };
+  };
+
+  it('stays chosen as it was when its row cannot be written, so the next run names it', async () => {
+    const full = { step: 'recordProblems', cause: 'write-failed', message: 'disk full' };
+    const { saved, settled } = await settleOn('2026-12-03', async () => err(full));
+
+    expect(saved).toBe(0);
+    expect(settled).toMatchObject({ ok: false, error: full });
+  });
+
+  it('gives only what no later run names again', async () => {
+    const given: Array<ReadonlyArray<string>> = [];
+    const record: RecordProblems = async ({ notes }) => {
+      given.push([...notes.failed, ...notes.skipped].map(({ path }) => path));
+      return ok(undefined);
+    };
+    await settleOn('2026-12-02', record);
+    await settleOn('2026-12-03', record);
+
+    expect(given).toEqual([[], ['Northwind']]);
   });
 });

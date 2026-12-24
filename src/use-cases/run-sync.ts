@@ -522,7 +522,7 @@ const askAgain = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy,
 type Answered = SettledRun & { readonly sources?: Sources; readonly alone?: boolean };
 
 // One list read, and written down as the sources it holds.
-const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, asked: Asked, held?: ReadonlySet<string>): Promise<Result<Answered, StepError>> => {
+const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, asked: Asked, held?: ReadonlySet<string>): Promise<Result<Answered, RunFailure>> => {
   // A list that lacked a part is read from Microsoft again, and not from what was stored.
   const refresh = input.refresh === true || asked.of?.some(isSiteListPart) === true;
   const asking: RunSyncInput = { ...input, ...NAMES_NOTHING, ...asked.ask, refresh };
@@ -542,15 +542,16 @@ const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, a
   const fresh = entriesOf(sources, asking)
     .filter((entry) => joins(entry) || !known.has(sourceKey(entry)))
     .map((entry) => ({ ...entry, since: asked.since, ...(asked.open === true ? { open: true as const } : {}) }));
-  const kept = await copy.change((now) => resolvedAsk(now, asked, fresh, of));
-  return kept.ok ? ok({ sources, run: lostParts(asked, of, refused) }) : kept;
+  const run = lostParts(asked, of, refused);
+  const kept = await copy.change((now) => resolvedAsk(now, asked, fresh, of), run);
+  return kept.ok ? ok({ sources, run }) : kept;
 };
 
 // A name in the file was believed when it was chosen. An update lets it go when every list came without it,
 // and counts the days when Microsoft answered no: the name can be behind that answer.
 const isGone = (error: StepError): boolean => error.cause === 'bad-choice' && error.status === undefined;
 
-const refusedAsk = async (copy: FirstCopy, asked: Asked, error: StepError, first: boolean): Promise<Result<Answered, StepError>> => {
+const refusedAsk = async (copy: FirstCopy, asked: Asked, error: StepError, first: boolean): Promise<Result<Answered, RunFailure>> => {
   if (stopsTheRun(error)) {
     await copy.refuse(asked, error);
     return ok({ error });
@@ -1356,7 +1357,7 @@ const listingOnce = (given: RunSyncDeps, isRefresh: boolean): RunSyncDeps => {
 };
 
 const openCopy = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<FirstCopy, StepError>> =>
-  deps.chosen === undefined ? ok(NO_FIRST_COPY) : openFirstCopy(deps.chosen, deps.today(), input.dryRun);
+  deps.chosen === undefined ? ok(NO_FIRST_COPY) : openFirstCopy(deps.chosen, deps.today(), input.dryRun, input.recordProblems);
 
 type Settings = { readonly since: string | undefined; readonly copy: FirstCopy };
 

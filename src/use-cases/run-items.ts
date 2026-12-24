@@ -14,7 +14,8 @@ import type { SourceRun } from './sync-site.ts';
 
 export type RunOutcome = Result<ReadonlyArray<SourceRun>, RunFailure>;
 
-export const stoppedAfter = (ran: ReadonlyArray<SourceRun>, error: StepError): Result<never, RunFailure> => err({ ...error, ran });
+// The error brings the source that could not be settled itself.
+export const stoppedAfter = (ran: ReadonlyArray<SourceRun>, error: RunFailure): Result<never, RunFailure> => err({ ...error, ran: [...ran, ...(error.ran ?? [])] });
 
 const chooseFirst = (message: string): StepError => ({ step: 'sync', cause: IN_PLAIN_WORDS, message });
 
@@ -37,7 +38,7 @@ const settledItem = async (
   source: ChosenSource,
   outcome: Result<SourceRun | undefined, StepError>,
   landed: () => Promise<ReadonlyArray<string>> = NOTHING_LANDED
-): Promise<Result<SettledRun, StepError>> => {
+): Promise<Result<SettledRun, RunFailure>> => {
   if (!outcome.ok) return copy.settle(source, outcome, landed);
   return outcome.value === undefined ? ok({}) : copy.settle(source, ok(outcome.value), landed);
 };
