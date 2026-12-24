@@ -42,6 +42,7 @@ export type SyncListsDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // `recordChanges` takes the rows of the lists, before each save of the state; absent, no row is kept.
@@ -287,10 +288,11 @@ const writeTables = async (
 };
 
 export const createSyncLists =
-  (deps: SyncListsDeps): SyncLists =>
+  (run: SyncListsDeps): SyncLists =>
   async (input) => {
-    const roots = rootsOf(deps, input.site);
-    const state: ListsState = { ...(await loadState(deps, roots, input.site)), version: LISTS_STATE_VERSION };
+    const roots = rootsOf(run, input.site);
+    const state: ListsState = { ...(await loadState(run, roots, input.site)), version: LISTS_STATE_VERSION };
+    const deps: SyncListsDeps = { ...run, lastRun: state.lastRun };
     const listed = await deps.reader.lists(input.site.id);
     if (!listed.ok) return failed('listLists', listed.error.kind, listed.error.message);
     const lists = listed.value.filter(isPeopleList);

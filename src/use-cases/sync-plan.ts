@@ -79,6 +79,7 @@ export type SyncPlanDeps = {
   readonly writeDown?: WriteDown;
   // How a task out of tries is asked for: one time a day, with no wait.
   readonly lastTries?: LastTries;
+  readonly lastRun?: string;
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
@@ -431,13 +432,14 @@ const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Boar
 };
 
 export const createSyncPlan =
-  (deps: SyncPlanDeps): SyncPlan =>
+  (run: SyncPlanDeps): SyncPlan =>
   async (input) => {
-    const where = await placedOf(deps, input);
+    const where = await placedOf(run, input);
     if (!where.ok) return where;
     // A plan renamed reads its state where its files are, and places every task under the new title.
     const { roots, former } = where.value;
-    const loaded: PlanState = { ...(await loadState(deps, former ?? roots, where.value.recorded)), version: PLAN_STATE_VERSION };
+    const loaded: PlanState = { ...(await loadState(run, former ?? roots, where.value.recorded)), version: PLAN_STATE_VERSION };
+    const deps: SyncPlanDeps = { ...run, lastRun: loaded.lastRun };
     const read = await listed(deps, input.plan);
     if (!read.ok) return read;
     const plan = { ...read, value: { ...read.value, tasks: prunedOut(loaded, read.value.tasks) } };

@@ -88,6 +88,7 @@ export type SyncCalendarDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // `since` as the mailbox takes it: events starting before that day are listed by the delta and not
@@ -714,9 +715,10 @@ const askedFor = (state: CalendarState, due: ReadonlyArray<string>): Asked => ({
 });
 
 export const createSyncCalendar =
-  (deps: SyncCalendarDeps): SyncCalendar =>
+  (run: SyncCalendarDeps): SyncCalendar =>
   async (input) => {
-    const loaded: CalendarState = { ...(await loadState(deps, `${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
+    const loaded: CalendarState = { ...(await loadState(run, `${calendarRoot(run.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
+    const deps: SyncCalendarDeps = { ...run, lastRun: loaded.lastRun };
     // A day given by hand that reaches further back than the cursor gets the old events again.
     const state = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
     const delta = await deltaFor(deps, state, input.since);

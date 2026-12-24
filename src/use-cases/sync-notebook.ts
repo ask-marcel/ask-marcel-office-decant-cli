@@ -61,6 +61,7 @@ export type SyncNotebookDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // Only pages last changed on or after `since` are written; absent, every page is.
@@ -349,9 +350,10 @@ const writePages = async (
 };
 
 export const createSyncNotebook =
-  (deps: SyncNotebookDeps): SyncNotebook =>
+  (run: SyncNotebookDeps): SyncNotebook =>
   async (input) => {
-    const { roots, state } = await resolve(deps, input.notebook);
+    const { roots, state } = await resolve(run, input.notebook);
+    const deps: SyncNotebookDeps = { ...run, lastRun: state.lastRun };
     const sections = await deps.reader.sections(input.notebook);
     if (!sections.ok) return failed('listSections', sections.error.kind, sections.error.message);
     const listing = await listPages(deps, input.notebook, sections.value);

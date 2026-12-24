@@ -63,6 +63,7 @@ export type SyncPeopleDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // `recordChanges` takes the rows of the pages, before each save of the state; absent, no row is kept.
@@ -311,9 +312,10 @@ const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: Peop
 };
 
 export const createSyncPeople =
-  (deps: SyncPeopleDeps): SyncPeople =>
+  (run: SyncPeopleDeps): SyncPeople =>
   async (input) => {
-    const state: PeopleState = { ...(await loadState(deps, `${peopleRoot(deps.kbRoot)}/${PEOPLE_STATE_FILE}`)), version: PEOPLE_STATE_VERSION };
+    const state: PeopleState = { ...(await loadState(run, `${peopleRoot(run.kbRoot)}/${PEOPLE_STATE_FILE}`)), version: PEOPLE_STATE_VERSION };
+    const deps: SyncPeopleDeps = { ...run, lastRun: state.lastRun };
     const listed = await rosters(deps);
     if (!listed.ok) return listed;
     const nobody = emptyRosters(state, listed.value);
