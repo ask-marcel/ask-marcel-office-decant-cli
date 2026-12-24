@@ -2,8 +2,10 @@ import type { PickerRow, StandingRows } from '../domain/picker.ts';
 import type { AddressKind } from '../domain/address-kind.ts';
 import { kindOf } from '../domain/address-kind.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
+import { PEOPLE_COMMAND } from '../domain/people-state.ts';
 import { REACH_SHAPE } from '../domain/sync-window.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
+import type { PeopleNotTaken } from '../domain/update-scope.ts';
 
 const files = (count: number): string => (count === 1 ? '1 file' : `${count} files`);
 
@@ -48,7 +50,7 @@ export const renderSitePicker = (rows: ReadonlyArray<PickerRow>, standing: Stand
     '',
     'Choose one or more numbers (1,3), m for your mailbox, c for your calendar, p for the people, h for your Teams chats,',
     'all for every source above, m, c and h included but not p, or paste a site address.',
-    'p asks Microsoft 365 for each person one by one, which takes long in a large company. No later update does it again.',
+    'p asks Microsoft 365 for each person one by one, which takes long in a large company. u and later updates do not do it again.',
     'Taking more than one site takes every library in each, without asking.',
     'u = refresh everything already synced, q = quit.',
   ].join('\n');
@@ -73,8 +75,15 @@ export const renderSourceFailed = (name: string, step: string, message: string):
 export const renderPeopleByOrder = (): string =>
   [
     'People: update no longer refreshes the people directory, because it costs one call for each person in each run.',
-    'Its pages stay as they are, with their links. To refresh it, run ask-marcel-office-sync --people.',
+    `Its pages stay as they are, with their links. To refresh it, run ${PEOPLE_COMMAND}.`,
   ].join('\n');
+
+const NOT_TAKEN: Readonly<Record<PeopleNotTaken, string>> = {
+  'left-out': 'People: not refreshed, because --only or --skip leaves the people directory out. To refresh it',
+  'none-yet': 'People: not refreshed, because there is no people directory yet and an update makes none. To make it',
+};
+
+export const renderPeopleNotTaken = (why: PeopleNotTaken): string => `${NOT_TAKEN[why]}, run ${PEOPLE_COMMAND}.`;
 
 // Printed once at the end of a run that left something behind, so the report is found without being
 // gone looking for. A run that left nothing behind prints nothing: the per-source counts above
