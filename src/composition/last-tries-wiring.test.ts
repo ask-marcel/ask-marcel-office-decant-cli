@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { pictureMarker } from '../domain/chat-message.ts';
+import type { ChatMessage } from '../domain/chat-message.ts';
 import { err, ok } from '../domain/result.ts';
 import type { MarcelCommand } from '../infra/drive-reader-marcel.ts';
 import { STATE_VERSION, THREAD_FORM } from '../domain/mail-state.ts';
@@ -107,7 +109,7 @@ describe('the wired run, when Microsoft is busy', () => {
     expect(waits).toStrictEqual([]);
   });
 
-  it('counts the refusals of all sources together', async () => {
+  it('counts the refusals of each source by itself: a busy site does not keep a team from its post', async () => {
     const team = createTeamReaderFake({ postsFrom: { cursor: [] } });
     const converted: string[] = [];
     const fake = createDriveReaderFake({ pages: [{ items: [], skipped: 0, deltaLink: 'cursor' }] });
@@ -134,7 +136,7 @@ describe('the wired run, when Microsoft is busy', () => {
     await deps.runSync(UPDATE);
 
     expect(converted).toEqual(['a', 'b', 'c']);
-    expect(team.calls).toEqual(['postsDelta:c1:cursor']);
+    expect(team.calls).toEqual(['postsDelta:c1:cursor', 'postsDelta:c1:fresh']);
   });
 });
 
@@ -188,6 +190,7 @@ describe('the wired run, when documents of one site fail every day', () => {
 
 const IDS = ['a', 'b', 'c', 'd'];
 const givenUpAs = (entry: object): object => Object.fromEntries(IDS.map((id) => [id, { attempts: 3, reason: 'transient: timeout', asked: LONG_BEFORE, ...entry }]));
+const versioned = (name: string): object => ({ attempts: 3, version: CHANGED, name, reason: 'the pictures could not be read: transient: timeout', asked: LONG_BEFORE });
 const stateOf = (source: object, rest: object): object => ({ version: 1, source, lastRun: '', ...rest });
 
 type Wired = { readonly folder: string; readonly state: object; readonly overrides: DepOverrides; readonly calls: () => ReadonlyArray<string> };
@@ -240,6 +243,53 @@ const WIRED: Readonly<Record<string, () => Wired>> = {
       },
     };
     return { folder: 'Calendar', state: CALENDAR, overrides: { calendar }, calls: () => asked };
+  },
+  'a team': () => {
+    const asked: string[] = [];
+    const channels = Object.fromEntries(IDS.map((id) => [id, { name: id, deltaLink: 'cursor', replies: true, posts: {} }]));
+    const retry = Object.fromEntries(IDS.map((id) => [`post ${id}`, { ...versioned(id), place: id }]));
+    const team: ReturnType<typeof createTeamReaderFake> = {
+      ...createTeamReaderFake(),
+      postsDelta: async (_team, channel, cursor) => {
+        if (cursor !== undefined) return ok({ posts: [], deltaLink: cursor });
+        asked.push(channel);
+        return err({ kind: 'transient', message: 'timeout' });
+      },
+    };
+    return { folder: 'Teams/Leads', state: { ...TEAM, channels, retry }, overrides: { team }, calls: () => asked };
+  },
+  'a notebook': () => {
+    const asked: string[] = [];
+    const pages = { s: IDS.map((id) => ({ id, title: id, created: CHANGED, lastModified: CHANGED, webUrl: '' })) };
+    const notebook: ReturnType<typeof createNotebookReaderFake> = {
+      ...createNotebookReaderFake({ sections: { nb: [{ id: 's', name: 'Meetings', group: '' }] }, pages }),
+      pageMarkdown: async (_notebook, id) => {
+        asked.push(id);
+        return err({ kind: 'transient', message: 'timeout' });
+      },
+    };
+    const source = { kind: 'notebook', id: 'nb', name: 'Notes', webUrl: '', site: { id: 's1', name: 'Contoso' } };
+    const retry = Object.fromEntries(IDS.map((id) => [id, versioned(id)]));
+    return { folder: 'OneNote/Notes', state: stateOf(source, { pages: {}, retry }), overrides: { notebook }, calls: () => asked };
+  },
+  'the chats': () => {
+    const asked: string[] = [];
+    const messageOf = (id: string): ChatMessage => ({ id, author: 'Jane Doe', sent: CHANGED, text: pictureMarker(0), files: [], pictures: 1, webUrl: '' });
+    const fake = createChatReaderFake({
+      chats: IDS.map((id) => ({ id, kind: 'group', topic: id, members: [], lastMessageAt: CHANGED })),
+      messages: Object.fromEntries(IDS.map((id) => [id, [messageOf(id)]])),
+      pictures: Object.fromEntries(IDS.map((id) => [id, [{ path: 'media/image1.png', bytes: new Uint8Array([1]) }]])),
+      failPicturesOf: IDS,
+    });
+    const chat: typeof fake = {
+      ...fake,
+      messages: async (id, ...rest) => {
+        asked.push(id);
+        return fake.messages(id, ...rest);
+      },
+    };
+    const retry = Object.fromEntries(IDS.map((id) => [id, versioned(id)]));
+    return { folder: 'Chats', state: stateOf({ kind: 'chats', id: 'chats', name: 'Chats' }, { follow: 'all', chats: {}, retry }), overrides: { chat }, calls: () => asked };
   },
 };
 
