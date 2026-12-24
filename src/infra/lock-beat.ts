@@ -9,14 +9,14 @@ const PACE: Pace = { moveMs: MOVE_MS, lookMs: LOOK_MS };
 
 // The clock of the system: `every` gives what stops it.
 export type Ticks = { readonly every: (ms: number, run: () => void) => () => void; readonly sleep: (ms: number) => Promise<void> };
-const TICKS: Ticks = {
+export const TICKS: Ticks = {
   every: (ms, run) => {
     const timer = setInterval(run, ms);
     // A run that ends in an error does not live on for its sign of life.
     timer.unref();
     return () => clearInterval(timer);
   },
-  sleep: async (ms) => Bun.sleep(ms),
+  sleep: Bun.sleep,
 };
 
 export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE, ticks: Ticks = TICKS): LockBeat => {
