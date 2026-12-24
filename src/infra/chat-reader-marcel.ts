@@ -116,9 +116,10 @@ export const createChatReaderFromCall = (call: MarcelCall, convertBytes?: Conver
       while (params !== undefined) {
         const page = await substrate('list-teams-chats-with-messages', params);
         if (!page.ok) return page;
-        chats.push(...listAt(page.value, 'chats').flatMap((entry) => parseChat(entry, ownId) ?? []));
+        const listed = listAt(page.value, 'chats');
+        chats.push(...listed.flatMap((entry) => parseChat(entry, ownId) ?? []));
         const next = onwardFrom(page.value, 'hasMoreData', 'continuationToken', seen);
-        if (next === undefined && isRecord(page.value) && page.value['hasMoreData'] === true) cutShort?.();
+        if (next === undefined && listed.length >= Number(CHATS_PAGE) && isRecord(page.value) && page.value['hasMoreData'] === true) cutShort?.();
         params = next === undefined ? undefined : { pageSize: CHATS_PAGE, continuationToken: next };
       }
       return ok(chats);
