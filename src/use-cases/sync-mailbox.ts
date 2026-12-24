@@ -1,7 +1,7 @@
 import { folderRoles } from '../domain/folder-role.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
-import { isExcludedFolder, syncableFolders } from '../domain/mail-folder.ts';
+import { askFirstOf, inTurn, stillWaiting } from '../domain/ask-first.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
 import type { MailDeltaPage, MailMessage } from '../domain/mail-message.ts';
 import { marksOf } from '../domain/message-record.ts';
@@ -45,6 +45,7 @@ import {
   withOwnAddresses,
   withThread,
   withUnsweptFolders,
+  withoutFolder,
   withoutCursors,
   withoutRetry,
   withoutThread,
@@ -71,6 +72,9 @@ import { inPool } from './in-pool.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { busyThread } from './render-thread.ts';
+import { createBusyStreak } from './busy-streak.ts';
+import { folderTree } from './mail-folder-tree.ts';
+import type { FolderTree } from './mail-folder-tree.ts';
 import { searchLostMail } from './search-lost-mail.ts';
 import type { Searched } from './search-lost-mail.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
@@ -188,31 +192,6 @@ const save = async (files: Files, path: string, state: MailboxState, dryRun: boo
 };
 
 const stepFailure = (step: string, error: MailReaderError): Result<never, StepError> => ({ ok: false, error: { step, cause: error.kind, message: error.message } });
-
-// Every folder that holds correspondence, including the ones nested inside another, and the top-level
-// ones the sweep passes over. Those are named and never read: a conversation can hold a message in
-// the outbox all the same, and the listing that named it is already in hand.
-// `parents` gives the folder that each nested one sits in, by id.
-type FolderTree = { readonly swept: ReadonlyArray<MailFolder>; readonly unswept: ReadonlyArray<MailFolder>; readonly parents: Readonly<Record<string, string>> };
-
-const folderTree = async (deps: SyncMailboxDeps): Promise<Result<FolderTree, MailReaderError>> => {
-  const top = await deps.reader.listFolders();
-  if (!top.ok) return top;
-  const found: MailFolder[] = [];
-  const parents: Record<string, string> = {};
-  const queue = [...syncableFolders(top.value)];
-  while (queue.length > 0) {
-    const folder = queue.shift();
-    if (folder === undefined) continue;
-    found.push(folder);
-    if (folder.childCount === 0) continue;
-    const children = await deps.reader.listChildFolders(folder.id);
-    if (!children.ok) return children;
-    for (const child of children.value) parents[child.id] = folder.id;
-    queue.push(...syncableFolders(children.value));
-  }
-  return ok({ swept: found, unswept: top.value.filter((folder) => isExcludedFolder(folder.name)), parents });
-};
 
 type Swept = { readonly state: MailboxState; readonly messages: ReadonlyArray<MailMessage> };
 
@@ -462,9 +441,9 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     deps.logger.info('mail.resuming', { pending: state.pending.length });
     return ok({ state, refused: [] });
   }
-  const folders = await folderTree(deps);
+  const folders = await folderTree(deps, state);
   if (!folders.ok) return stepFailure('listFolders', folders.error);
-  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value.parents);
+  const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value);
   const reached = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
   // follows asks for it. The day it read from is kept with it: a later run that reaches further back then
@@ -476,9 +455,11 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   if (!searched.ok) return searched;
   const named = searched.value.state;
   deps.progress.start(folders.value.swept.length, SWEEPING);
-  const swept = await sweepFolders(deps, named, folders.value.swept, input.since);
+  const swept = await sweepFolders(deps, named, folders.value, input.since);
   deps.progress.done();
   if (!swept.ok) return stepFailure('sweepFolder', swept.error);
+  const waiting = askFirstOf({ mail: swept.value.waiting, inside: folders.value.waiting });
+  if (swept.value.ended !== undefined) return endedSweep(deps, input, { ...named, askFirst: waiting.askFirst }, statePath, swept.value.ended);
   // A folder renamed at the source changes the line under every message in it, and no delta says so:
   // renaming a folder changes none of its messages. A note an older ask-marcel-office-sync wrote is not in the form
   // this one writes, and no message says so either.
@@ -490,12 +471,18 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
     swept.value.state,
     swept.value.messages.filter((message) => message.isDeleted).map((message) => message.id)
   );
-  const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since }, statePath, {
+  const queued = await finishQueue(deps, input, { ...swept.value.state, since: input.since, askFirst: waiting.askFirst }, statePath, {
     messages: swept.value.messages,
     extra: [...renamed, ...older],
     removed,
   });
-  return queued.ok ? ok({ ...searched.value, state: queued.value, refused: [...searched.value.refused, ...swept.value.refused] }) : queued;
+  return queued.ok ? ok({ ...searched.value, state: queued.value, refused: [...folders.value.refused, ...searched.value.refused, ...swept.value.refused] }) : queued;
+};
+
+// No folder answered. The folders that were not asked for are kept all the same, for the next run to begin with.
+const endedSweep = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: MailboxState, statePath: string, error: MailReaderError): Promise<Result<never, StepError>> => {
+  const saved = await save(deps.files, statePath, state, input.dryRun || state.askFirst === undefined);
+  return saved.ok ? stepFailure('sweepFolder', error) : saved;
 };
 
 // The addresses the mailbox sends from, read again on every sweep. A failed read keeps the ones held
@@ -509,7 +496,7 @@ const ownAddressesRead = async (deps: SyncMailboxDeps, state: MailboxState): Pro
 
 // The ids of the trash and the junk folder, asked for only while the state does not hold them: the id
 // of a folder does not change. An empty folder names none, and a failed read leaves it to the next run.
-const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents: Readonly<Record<string, string>>): Promise<MailboxState> => {
+const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, tree: FolderTree): Promise<MailboxState> => {
   let current = state;
   let answered = true;
   for (const key of unknownFolders(state.wellKnown)) {
@@ -518,22 +505,24 @@ const wellKnownRead = async (deps: SyncMailboxDeps, state: MailboxState, parents
     answered = answered && id.ok;
     if (id.ok && id.value !== undefined) current = withWellKnown(current, key, id.value);
   }
-  return withRoles(current, answered, parents);
+  return withRoles(current, answered, tree);
 };
 
 // The roles of the folders follow from the two ids. Without the id of the trash there are none to find,
 // and with the junk unread, a first run finds none either: a folder that nobody could name is not a folder
 // with no role. After that the junk held before stays; the trash is always as the walk finds it now.
-const withRoles = (state: MailboxState, answered: boolean, parents: Readonly<Record<string, string>>): MailboxState => {
+// A folder that no list named, because one was refused, keeps the role it had.
+const withRoles = (state: MailboxState, answered: boolean, { parents, unlisted }: FolderTree): MailboxState => {
   if (state.wellKnown?.deletedItems === undefined) return state;
   const found = folderRoles(state.wellKnown, parents);
-  if (answered) return { ...state, folderRoles: found };
-  if (state.folderRoles === undefined) return state;
-  const junk = Object.fromEntries(Object.entries(state.folderRoles).filter(([, role]) => role === 'junk'));
-  return { ...state, folderRoles: { ...junk, ...found } };
+  if (!answered && state.folderRoles === undefined) return state;
+  const held = Object.entries(state.folderRoles ?? {}).filter(([id, role]) => unlisted.has(id) || (!answered && role === 'junk'));
+  return { ...state, folderRoles: { ...Object.fromEntries(held), ...found } };
 };
 
-type SweptFolders = Swept & { readonly refused: ReadonlyArray<ReportEntry> };
+// `refused` is one line for each folder that was refused or not asked for, and `waiting` the folders not asked
+// for. `ended` says that no folder answered: the mailbox itself is refused, and the run says it one time.
+type SweptFolders = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly waiting: ReadonlyArray<string>; readonly ended?: MailReaderError };
 
 const folderRefused = (folder: string, reason: string): ReportEntry => ({ path: `folder ${folder}`, reason: `its new mail was not read, and the next run asks again: ${reason}` });
 
@@ -544,39 +533,46 @@ const passedOver = (state: MailboxState, folder: MailFolder): MailboxState => {
   return withFolderCursor(state, folder.id, folder.name, known?.deltaLink, known?.filtered);
 };
 
-// A folder that is refused costs only itself. When every one is, the mailbox itself is refused, and the run
-// says it one time. When Microsoft is busy for a few folders in a row, the others are not asked for.
-const sweepFolders = async (
-  deps: SyncMailboxDeps,
-  state: MailboxState,
-  folders: ReadonlyArray<MailFolder>,
-  since: string | undefined
-): Promise<Result<SweptFolders, MailReaderError>> => {
-  let current = state;
-  const messages: MailMessage[] = [];
-  const errors: MailReaderError[] = [];
-  const refused: ReportEntry[] = [];
-  let busy = 0;
-  for (const folder of folders) {
+type Sweeping = Swept & { readonly refused: ReadonlyArray<ReportEntry>; readonly answered: boolean; readonly first?: MailReaderError };
+
+const answeredBy = (carried: Sweeping, { state, messages }: Swept): Sweeping => ({ ...carried, state, messages: [...carried.messages, ...messages], answered: true });
+
+// A folder that no list of this run named, and that is gone, was deleted since: that is no failure.
+const refusedBy = (deps: SyncMailboxDeps, carried: Sweeping, folder: MailFolder, error: MailReaderError, unlisted: boolean): Sweeping => {
+  if (unlisted && notFound(error)) return { ...carried, state: withoutFolder(carried.state, folder.id) };
+  deps.logger.warn('mail.folder-refused', { folderId: folder.id, cause: error.kind });
+  return {
+    ...carried,
+    state: passedOver(carried.state, folder),
+    refused: [...carried.refused, folderRefused(folder.name, error.message)],
+    first: carried.first ?? error,
+  };
+};
+
+const sweptBy = ({ answered, first, ...done }: Sweeping, waiting: ReadonlyArray<string>): SweptFolders => ({
+  ...done,
+  waiting,
+  ...(answered || first === undefined ? {} : { ended: first }),
+});
+
+// A folder that is refused costs only itself. When Microsoft is busy for a few folders in a row, the others are
+// not asked for, and the next run begins with them.
+const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: FolderTree, since: string | undefined): Promise<Result<SweptFolders, MailReaderError>> => {
+  const streak = createBusyStreak();
+  const passed: string[] = [];
+  const before = state.askFirst?.mail ?? [];
+  let current: Sweeping = { state, messages: [], refused: [], answered: false };
+  for (const folder of inTurn(tree.swept, before)) {
     deps.progress.begin(folder.name);
-    const last = errors.at(-1);
-    const swept = last !== undefined && busy >= BUSY_IN_A_ROW ? err(last) : await sweepFolder(deps, current, folder, since);
+    const over = streak.over();
+    const swept = over === undefined ? await sweepFolder(deps, current.state, folder, since) : err(over);
     if (!swept.ok && swept.error.kind === 'auth') return swept;
     deps.progress.step(folder.name);
-    if (swept.ok) {
-      busy = 0;
-      current = swept.value.state;
-      messages.push(...swept.value.messages);
-      continue;
-    }
-    deps.logger.warn('mail.folder-refused', { folderId: folder.id, cause: swept.error.kind });
-    busy = isBusyKind(swept.error.kind) ? busy + 1 : 0;
-    errors.push(swept.error);
-    refused.push(folderRefused(folder.name, swept.error.message));
-    current = passedOver(current, folder);
+    if (over !== undefined) passed.push(folder.id);
+    streak.heard(swept.ok ? undefined : swept.error);
+    current = swept.ok ? answeredBy(current, swept.value) : refusedBy(deps, current, folder, swept.error, tree.unlisted.has(folder.id));
   }
-  const [first] = errors;
-  return first !== undefined && errors.length === folders.length ? err(first) : ok({ state: current, messages, refused });
+  return ok(sweptBy(current, stillWaiting(before, tree.swept, passed, tree.refused.length > 0)));
 };
 
 // A day earlier than the one the cursors were taken under: what they passed over never comes back

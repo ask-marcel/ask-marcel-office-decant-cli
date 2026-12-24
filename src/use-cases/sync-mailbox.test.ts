@@ -1293,12 +1293,13 @@ describe('when the mailbox or the disk refuses', () => {
     expect(error).toEqual({ step: 'sweepFolder', cause: 'throttled', message: 'too many requests' });
   });
 
-  it('a folder whose nested folders cannot be listed ends the run rather than skipping them', async () => {
-    const { ok: succeeded } = await run({
+  it('a folder whose nested folders cannot be listed is named as failed, and the other folders go on', async () => {
+    const { ok: succeeded, notes } = await run({
       reader: { folders: [folder({ childCount: 2 })], children: {}, failCalls: { listChildFolders: { kind: 'transient', message: 'timeout' } } },
     });
 
-    expect(succeeded).toBe(false);
+    expect(succeeded).toBe(true);
+    expect(notes?.failed).toEqual([{ path: 'folder Inbox', reason: 'the folders inside it were not listed, and the next run asks again: timeout' }]);
   });
 
   it('a state file that cannot be read is synced from scratch rather than refused', async () => {
