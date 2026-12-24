@@ -1,4 +1,4 @@
-import type { SiteListPart } from '../../domain/site-list-part.ts';
+import type { SiteListPart, SitesLeftOut } from '../../domain/site-list-part.ts';
 import type { Result } from '../../domain/result.ts';
 import type { DriveDeltaPage, DriveItem } from '../../domain/drive-item.ts';
 import type { SiteMembers } from '../../domain/site-members.ts';
@@ -45,10 +45,12 @@ export type MarkdownOptions = { readonly pictures?: boolean; readonly onBytes?: 
 export type DriveReader = {
   // The list is put together from several answers. One that is refused costs its own sites and not the
   // list, and `refused` is told which part is missing. `notFound` is told how many sites the search named
-  // that Microsoft then did not find: their names do not come with the answer.
+  // that Microsoft then did not find: their names do not come with the answer. `leftOut` is told what the
+  // list does not have and no later run asks for, when there is some.
   readonly listSites: (
     refused?: (part: SiteListPart, error: DriveReaderError) => void,
-    notFound?: (count: number) => void
+    notFound?: (count: number) => void,
+    leftOut?: (left: SitesLeftOut) => void
   ) => Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>>;
   readonly siteByUrl: (url: string) => Promise<Result<SiteSummary, DriveReaderError>>;
   // Named sites are looked up before syncing: the site's own name is the folder the knowledge base

@@ -26,3 +26,34 @@ const KNOWN_SITE = '/sites/';
 
 export const refusedSource = (source: string): SiteListPart | undefined =>
   source.startsWith(KNOWN_SITE) ? undefined : siteListPart(source, NAMES.find(([start]) => source.startsWith(start))?.[1] ?? OTHER);
+
+// What a new list of the sites does not have and no later run asks for. `places`: the names or addresses that
+// Microsoft refused. `archived`: how many sites the search left out because they are locked or archived.
+export type SitesLeftOut = { readonly places: ReadonlyArray<string>; readonly archived: number };
+
+// A library that Microsoft refused, as the list of the libraries names it: the path of the request, the name
+// or the address when one is known, and the ways it was found.
+export type RefusedDrive = { readonly source: string; readonly name: string; readonly foundBy: ReadonlyArray<unknown>; readonly status: number | undefined };
+
+export type DriveLeftOut = { readonly part: SiteListPart } | { readonly place: string };
+
+// A place you are a member of. Any other one was only shared with you or used.
+const MEMBER_WAYS: ReadonlyArray<unknown> = ['joinedTeam', 'memberOfGroup', 'channel'];
+
+const LOCKED = 423;
+const OWN_LIST = '/me/';
+const CHANNELS = /^\/teams\/[^/]+\/channels$/;
+
+// A place you are a member of is a part that is asked for again. One that is locked, and one that was only
+// shared or used, is named and no more: such an answer mostly lasts. The name says what was refused, for the
+// site itself can be in the list by another way. A list of recent files that is refused says nothing of a
+// place, and the other libraries of a known site are listed when the site is read.
+export const driveLeftOut = ({ source, name, foundBy, status }: RefusedDrive): DriveLeftOut | undefined => {
+  const part = refusedSource(source);
+  if (part === undefined || source.startsWith(OWN_LIST)) return undefined;
+  const isNamed = name !== source;
+  if (!foundBy.some((way) => MEMBER_WAYS.includes(way))) return { place: isNamed ? name : part.name };
+  const what = CHANNELS.test(source) ? 'private channels' : 'library';
+  const place = isNamed ? `${name} (${what})` : part.name;
+  return status === LOCKED ? { place } : { part: siteListPart(source, place) };
+};
