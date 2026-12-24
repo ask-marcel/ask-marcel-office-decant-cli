@@ -618,7 +618,7 @@ You can give many source flags in one command. ask-marcel-office-sync syncs all 
 A flag that names one source (`--team`, `--chat`, `--plan` and the others with a name, an id or an address)
 takes one name. For two teams, run the command one time for each, and each later `update` syncs both. For every
 team, give `--teams all`. A command that gives such a flag, or a setting such as `--since`, more than once does
-nothing and ends with exit code 2.
+nothing and ends with exit code 2, and so does one with both `--site-id` and `--site-url`.
 
 | Option | Meaning |
 |---|---|
