@@ -73,12 +73,14 @@ type Seed = {
   readonly since?: string;
   readonly dryRun?: boolean;
   readonly stopAt?: string;
+  // The answer to each link that the copy kept from before.
+  readonly sweepRefused?: MailReaderError;
 };
 
 type Ran = { readonly run: SourceRun; readonly pages: ReadonlyArray<string>; readonly asked: ReadonlyArray<string>; readonly rendered: ReadonlyArray<string> };
 
 export const sync = async (files: FilesFake, seed: Seed): Promise<Result<Ran, StepError>> => {
-  const { mailbox, refuse = {}, headers = {}, news = [], since, dryRun = false, stopAt } = seed;
+  const { mailbox, refuse = {}, headers = {}, news = [], since, dryRun = false, stopAt, sweepRefused } = seed;
   const pages: string[] = [];
   const asked: string[] = [];
   const rendered: string[] = [];
@@ -104,6 +106,7 @@ export const sync = async (files: FilesFake, seed: Seed): Promise<Result<Ran, St
       folderDelta: async (folder, day) => page(`${folder}|0|${day ?? ''}`, folder, 0, day ?? ''),
       deltaFrom: async (cursor) => {
         const [folder = '', from, day = ''] = cursor.split('|');
+        if (from === undefined && sweepRefused !== undefined) return err(sweepRefused);
         return from === undefined ? ok({ messages: folder.endsWith('inbox') ? news : [], skipped: 0, deltaLink: folder }) : page(cursor, folder, Number(from), day);
       },
       messageHeaders: async (id) => {
