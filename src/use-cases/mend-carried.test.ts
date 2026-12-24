@@ -152,6 +152,15 @@ describe('a mail that a zip held, with its quoted mails cut', () => {
     expect((await mend(files, HELD_ZIP)).read).toStrictEqual([]);
   });
 
+  it('keeps the lines that somebody added below the list of the card, also a list of their own', async () => {
+    const own = '\n\nMy own words.\n\n- one of mine\n';
+    const files = holding({ ...ZIP_NOTES, [CARD]: `${ATTACHED.trimEnd()}${own}` });
+    await mend(files, HELD_ZIP);
+
+    expect(files.written.get(CARD)).toStartWith(`${HEAD_ATTACHED}# Papers.zip\n\n2 files.\n\n- in/Offsite.eml — Yes, that works.`);
+    expect(files.written.get(CARD)).toEndWith(`- in/Page.html — a page${own}`);
+  });
+
   it('gets its links with no wrapper of Outlook, and the list keeps saying how much of the zip was read', async () => {
     const files = holding(ZIP_NOTES);
     const wrapped = 'https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Fagenda&data=05';
@@ -215,6 +224,20 @@ describe('the card of a zip that a message linked to', () => {
 
     expect((await mend(files, HELD_ZIP)).done).toEqual({ mended: 1, refused: [] });
     expect(files.written.get(CARD)).toBe(linkedWith(`${WHOLE} [page](Page.html.md)`));
+  });
+
+  it('has no wrapper of Outlook around a link, as the card and the list of a zip have none', async () => {
+    const wrapped = (page: string): string => `https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2F${page}&data=05`;
+    const entries = [{ path: 'in/Offsite.eml', text: `See ${wrapped('b')}` }];
+    const note = noteOf('zip_entry: in/Offsite.eml', `See ${wrapped('a')}\n\n${CUT}`);
+    for (const [card, now] of [
+      [linkedWith(`See https://example.com/a\n\n${CUT}`), linkedWith('See https://example.com/b')],
+      [ATTACHED, `${HEAD_ATTACHED}# Papers.zip\n\n1 files.\n\n- in/Offsite.eml — See https://example.com/b\n\n`],
+    ] as const) {
+      const files = holding({ ...ZIP_NOTES, [IN_ZIP]: note, [CARD]: card });
+      await mend(files, HELD_ZIP, { localArchive: async () => ok(entries) });
+      expect(files.written.get(CARD)).toBe(now);
+    }
   });
 
   it('stays as it is when it shows another file, a reason, or words that somebody added, and when it is gone', async () => {
