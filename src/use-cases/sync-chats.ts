@@ -359,9 +359,10 @@ const unknownZone = (zones: ReadonlyArray<string>): Result<never, StepError> =>
   );
 
 export const createSyncChats =
-  (deps: SyncChatsDeps): SyncChats =>
+  (run: SyncChatsDeps): SyncChats =>
   async (input) => {
-    const loaded = await loadState(deps);
+    const loaded = await loadState(run);
+    const deps: SyncChatsDeps = { ...run, lastRun: loaded.lastRun };
     const unknown = unknownChatZones(loaded);
     if (unknown.length > 0) return unknownZone(unknown);
     const chats = await deps.reader.listChats();

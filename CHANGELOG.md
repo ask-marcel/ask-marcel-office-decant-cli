@@ -40,6 +40,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the next run in the same place sees that it is another program and goes on. In doubt the lock stays.
   A lock of 0.3.0 does not hold them: delete such a file by hand if it stays.
 - Two runs that start at the same moment after a run that was cut off no longer both write: only one of them gets the lock.
+- **After a stopped run, the change file names the older version again.** Before, when a run was stopped after it moved a
+  note to `_archive/` and before it saved its state, the next row of that note had no `archive_path`, and a note that
+  could not be written again stayed away from its place. Now the next run finds the copy in `_archive/`, names it, and
+  puts it back when the new version does not come.
 - **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
   in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
