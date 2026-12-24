@@ -33,7 +33,13 @@ export const holdsRawHtml = (note: string): boolean => {
 
 // `name` is the file itself; `opens` is what a reader should be sent to, which is the reading of it
 // when the converter made one and the file when it did not.
-export type CarriedPart = { readonly name: string; readonly opens: string; readonly picture: boolean };
+// `said` is why there is no reading, and a file that is not there has nothing to open.
+export type CarriedPart = { readonly name: string; readonly opens?: string; readonly picture: boolean; readonly said?: string };
+
+const listedAs = ({ name, opens, said }: CarriedPart): string => {
+  const file = opens === undefined ? name : `[${name}](${linkDestination(opens)})`;
+  return said === undefined ? `- ${file}` : `- ${file}: ${said}`;
+};
 
 const LIST_MARKER = '**Carried by this message:**';
 
@@ -52,7 +58,7 @@ export const savedMailBody = (text: string, parts: ReadonlyArray<CarriedPart>): 
   // A picture nothing pointed at is still shown, after the text, exactly as a thread shows one whose
   // placeholder the conversion lost. Only what is not a picture belongs in an inventory.
   const appended = rest.filter((part) => part.picture).map((part) => showPicture(part.name, part.name));
-  const listed = rest.filter((part) => !part.picture).map((part) => `- [${part.name}](${linkDestination(part.opens)})`);
+  const listed = rest.filter((part) => !part.picture).map(listedAs);
   const inventory = listed.length === 0 ? '' : [LIST_MARKER, ...listed].join('\n');
   return [body.trim(), ...appended, inventory].filter((block) => block.length > 0).join('\n\n');
 };
