@@ -107,12 +107,19 @@ describe('reading Planner through the ask-marcel library', () => {
     expect(await failing.reader.tasks('plan-1')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
   });
 
-  it('a user`s name is one read with nothing but the name asked for; a user without one is named by id', async () => {
+  it('a user`s name is one read with only the name and the mail address asked for; a user without one is named by id', async () => {
     const { reader, recorded } = readerFor({ 'get-user': [ok({ id: 'u-jane', displayName: 'Jane Doe' }), ok({ id: 'u-x' })] });
 
     expect(await reader.userName('u-jane')).toEqual({ ok: true, value: 'Jane Doe' });
     expect(await reader.userName('u-x')).toEqual({ ok: true, value: 'u-x' });
-    expect(recorded[0]).toEqual({ name: 'get-user', params: { userId: 'u-jane', select: 'displayName' } });
+    expect(recorded[0]).toEqual({ name: 'get-user', params: { userId: 'u-jane', select: 'displayName,mail' } });
+  });
+
+  it('a user whose name is empty or null is named by mail address, else by id', async () => {
+    const { reader } = readerFor({ 'get-user': [ok({ displayName: '', mail: 'jane@example.com' }), ok({ displayName: null, mail: null })] });
+
+    expect(await reader.userName('u-jane')).toEqual({ ok: true, value: 'jane@example.com' });
+    expect(await reader.userName('u-x')).toEqual({ ok: true, value: 'u-x' });
   });
 
   it('a plan`s label names are its details` category descriptions, one read by plan id; a library without the command refuses', async () => {
