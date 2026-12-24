@@ -69,7 +69,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   does not have it.
 - **One mail folder that Microsoft 365 refuses no longer stops the whole mailbox.** Now the mail of the other folders
   comes, the refused folder is named as failed in each run, and its mail comes when it answers. When every folder is
-  refused, the mailbox itself is named as failed, one time in a run.
+  refused, the mailbox itself is named as failed, one time in a run. When Microsoft 365 refuses the list of the folders
+  inside a folder, the run names that folder, and still reads the folders inside it that it knows. The folders that a
+  busy run did not ask for are the first ones of the next run.
 - **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
   with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
   conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A message that
