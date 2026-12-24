@@ -70,6 +70,27 @@ describe('the delete of a lock that holds nothing', () => {
     }
   });
 
+  it('a cut lock with a time far in the future, from a wrong clock, holds nobody until that time', async () => {
+    const folder = folderWith({ '.sync.lock': '{"pid":' });
+    const later = new Date(Date.now() + 365 * 86_400_000);
+    utimesSync(join(folder, '.sync.lock'), later, later);
+
+    expect((await lockIn(folder).remove('{"pid":')).ok).toBe(true);
+    expect(readdirSync(folder)).toStrictEqual([]);
+  });
+
+  it('writes the process and the place of the run that has the right, so that a later run can judge it', async () => {
+    const folder = folderWith({ '.sync.lock': OLD });
+    const written: Array<readonly [string, string]> = [];
+    const lock = createLockFileAt(join(folder, '.sync.lock'), async (path, text) => {
+      written.push([path, text]);
+      writeFileSync(path, text);
+    });
+    await lock.remove(OLD, 'here a');
+
+    expect(written).toEqual([[join(folder, RIGHT), `${process.pid} here a`]]);
+  });
+
   it('a cut lock that is gone in the meantime is no lock to delete', async () => {
     const folder = folderWith({});
 

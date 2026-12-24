@@ -36,13 +36,13 @@ const exclusive = async (path: string, text: string, write: WriteNew = writeNew)
 };
 
 // A lock ends with a line end. A text with none was cut, or its process is writing it now. After this time,
-// nobody writes it any more.
+// nobody writes it any more. A time far in the future comes from a wrong clock, and would hold the store until then.
 const WRITTEN_MS = 60_000;
 
 const isBeingWritten = async (path: string, text: string): Promise<boolean> => {
   if (text.endsWith('\n')) return false;
   try {
-    return Date.now() - (await stat(path)).mtimeMs < WRITTEN_MS;
+    return Math.abs(Date.now() - (await stat(path)).mtimeMs) < WRITTEN_MS;
   } catch {
     return false;
   }
@@ -74,18 +74,19 @@ const isGone = async (path: string): Promise<boolean> => (await isMissing(path))
 // leaves it. Nobody deletes the one of another process, since two could do so at the same moment: the
 // next one makes the file of the next step. It has the process id and the place of its owner: here,
 // nobody can say if a process of another place is gone.
-const rightTo = async (path: string, text: string, where: string, step = 0): Promise<Result<string, FilesError>> => {
+type Asking = { readonly where: string; readonly write?: WriteNew };
+const rightTo = async (path: string, text: string, asking: Asking, step = 0): Promise<Result<string, FilesError>> => {
   const right = `${path}.${new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 16)}.${step}`;
-  const taken = await exclusive(right, ownerText(process.pid, where));
+  const taken = await exclusive(right, ownerText(process.pid, asking.where), asking.write);
   if (!taken.ok) return taken;
   if (taken.value === 'created') return ok(right);
-  const isLeft = isOwnerGone((await textAt(right)) ?? '', where, processAlive);
-  return isLeft ? rightTo(path, text, where, step + 1) : failed(path, `another process takes it now. When this message stays, delete ${right}`);
+  const isLeft = isOwnerGone((await textAt(right)) ?? '', asking.where, processAlive);
+  return isLeft ? rightTo(path, text, asking, step + 1) : failed(path, `another process takes it now. When this message stays, delete ${right}`);
 };
 
-const removeOnly = async (path: string, text: string, where: string): Promise<Result<void, FilesError>> => {
+const removeOnly = async (path: string, text: string, asking: Asking): Promise<Result<void, FilesError>> => {
   if (await isBeingWritten(path, text)) return failed(path, 'another process writes it now. Run again in one minute');
-  const right = await rightTo(path, text, where);
+  const right = await rightTo(path, text, asking);
   if (!right.ok) return right;
   const removed = (await textAt(path)) === text ? await remove(path) : failed(path, 'another process has this lock now');
   await remove(right.value);
@@ -106,7 +107,7 @@ export const createLockFileAt = (path: string, write?: WriteNew): LockFile => ({
     if (text !== undefined) return ok(text);
     return (await isGone(path)) ? err({ kind: 'not-found', path, message: `no such file: ${path}` }) : err({ kind: 'read-failed', path, message: `cannot read ${path}` });
   },
-  remove: async (only, where = '') => (only === undefined ? remove(path) : removeOnly(path, only, where)),
+  remove: async (only, where = '') => (only === undefined ? remove(path) : removeOnly(path, only, { where, write })),
 });
 
 // Signal 0 asks the system whether the process is there and sends nothing. On Windows, Linux and
