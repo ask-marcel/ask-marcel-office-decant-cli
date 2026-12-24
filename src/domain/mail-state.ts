@@ -2,6 +2,8 @@ import { safeSegment } from './kb-path.ts';
 import type { MailFolder } from './mail-folder.ts';
 import type { MessageMarks, MessageRecord } from './message-record.ts';
 import { draftChanged, parseMessageRecords, readChanged, sameMarks } from './message-record.ts';
+import { picturesMarkOf } from './brought-pictures.ts';
+import type { PicturesMark } from './brought-pictures.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -158,7 +160,8 @@ export type MailboxState = {
   readonly folderRoles?: FolderRoles;
   // The conversations whose thread is not known yet. Additive: a file from before holds none.
   readonly unresolved?: UnresolvedMail;
-} & PruneMark;
+} & PruneMark &
+  PicturesMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -313,6 +316,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     ...parseFolderRoles(raw['folderRoles']),
     ...parseUnresolved(raw['unresolved']),
     ...pruneMarkOf(raw),
+    ...picturesMarkOf(raw),
   });
 };
 

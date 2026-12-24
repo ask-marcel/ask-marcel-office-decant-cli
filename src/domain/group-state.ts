@@ -3,6 +3,8 @@ import { safeRelPath } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
 import { THREAD_FORM, attachmentOf, linkedOf, mapOf, retryOf, threadOf } from './mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
+import { picturesMarkOf } from './brought-pictures.ts';
+import type { PicturesMark } from './brought-pictures.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -39,7 +41,8 @@ export type GroupState = {
   // The day the threads were filed reaching back to, absent when they reached everything. A run
   // reaching further back than this looks below the watermark too. Additive, like the ledger.
   readonly since?: string;
-} & PruneMark;
+} & PruneMark &
+  PicturesMark;
 
 export type GroupStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -77,6 +80,7 @@ export const parseGroupState = (raw: unknown): Result<GroupState, GroupStateErro
     retry: mapOf(raw['retry'], retryOf),
     since: readString(raw, 'since'),
     ...pruneMarkOf(raw),
+    ...picturesMarkOf(raw),
   });
 };
 
