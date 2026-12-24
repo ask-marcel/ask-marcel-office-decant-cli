@@ -1,6 +1,6 @@
 import { addressKindOf } from '../domain/address-kind.ts';
 import type { Change } from '../domain/change-row.ts';
-import { planFile } from '../domain/conversion-plan.ts';
+import { extensionOf, planFile } from '../domain/conversion-plan.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { libraryIndexPage } from '../domain/library-index.ts';
 import { sweptFolders, underMoved } from '../domain/drive-folders.ts';
@@ -10,7 +10,7 @@ import { fileChange, fileGone } from '../domain/file-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { categoryFolderOf } from '../domain/kb-category.ts';
-import { disambiguateSegment, idHash, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
+import { disambiguateSegment, idHash, safeRelPath, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { MAILBOX_NAME, parseMailboxState } from '../domain/mail-state.ts';
@@ -42,7 +42,7 @@ import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
 import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason, unreadReason } from '../domain/report.ts';
-import type { ManifestEntry, WorkItem } from '../domain/worklist.ts';
+import type { Manifest, ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
@@ -381,7 +381,38 @@ const resumeQueue = async (
   return saved.ok ? ok({ state: next }) : saved;
 };
 
-const queueWork = async (deps: SyncSiteDeps, input: SyncSiteInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<{ state: SiteState }, StepError>> => {
+// Version 0.3.0 left a PDF that a password closes on the disk with no note, and recorded nothing for it.
+// Such a PDF is told from one left out for its size by its file, which was never written then. It is
+// read by id once more and queued, and has files on record from then on.
+const withoutNote = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, known: DriveState): Promise<ReadonlyArray<string>> => {
+  const root = libraryRootOf(deps.kbRoot, input.segment, drive);
+  const empty = Object.entries(known.items).filter(([id, entry]) => entry.outputs.length === 0 && extensionOf(entry.path) === 'pdf' && known.retry[id] === undefined);
+  const found: string[] = [];
+  for (const [id, entry] of empty) {
+    const present = await deps.files.exists(`${root}/${safeRelPath(entry.path.split('/'))}`);
+    if (present.ok && present.value) found.push(id);
+  }
+  return found;
+};
+
+// One that the source does not give now is looked for again by the next run.
+const lockedPdfs = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, known: DriveState): Promise<ReadonlyArray<DriveItem>> => {
+  const found: DriveItem[] = [];
+  for (const itemId of await withoutNote(deps, input, drive, known)) {
+    const read = await deps.reader.item({ driveId: drive.id, itemId });
+    if (!read.ok) deps.logger.warn('sync.reread-failed', { driveId: drive.id, itemId, cause: read.error.kind });
+    else if (read.value.size <= input.maxBytes) found.push(read.value);
+  }
+  return found;
+};
+
+// The record of each of them with no version, so that the version it holds does not pass for settled.
+const unsettled = (items: Manifest, again: ReadonlyArray<DriveItem>): Manifest => ({
+  ...items,
+  ...Object.fromEntries(again.map((item) => [item.id, { path: item.path, cTag: '', outputs: [] }])),
+});
+
+const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<{ state: SiteState }, StepError>> => {
   const held: DriveState = state.drives[drive.id] ?? { name: drive.name, pending: [], items: {}, retry: {} };
   const known = queueUnder(held, input.since);
   if (known.pending.length > 0) return resumeQueue(deps, input, state, statePath, { driveId: drive.id, held, known });
@@ -393,12 +424,21 @@ const queueWork = async (deps: SyncSiteDeps, input: SyncSiteInput, drive: DriveS
   if (!followed.ok) return { ok: false, error: { step: 'enumerate', cause: followed.error.kind, message: followed.error.message } };
   if (folders.moves.length > 0) deps.logger.info('sync.folders-moved', { driveId: drive.id, folders: folders.moves.length, documents: followed.value.length });
   const items = listedItems(known, swept.value, followed.value);
+  const locked = await lockedPdfs(deps, input, drive, known);
+  const listed = new Set(items.map((item) => item.id));
   const queued = {
     ...known,
     name: drive.name,
     deltaLink: swept.value.deltaLink,
     since: input.since,
-    pending: buildWorklist(items, known.items, known.retry, input.since, state.prunedBefore, dayOfRun(deps.clock.nowIso())),
+    pending: buildWorklist(
+      [...items, ...locked.filter((item) => !listed.has(item.id))],
+      unsettled(known.items, locked),
+      known.retry,
+      input.since,
+      state.prunedBefore,
+      dayOfRun(deps.clock.nowIso())
+    ),
     retry: forgetSwept(known.retry, items),
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
