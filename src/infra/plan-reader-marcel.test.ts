@@ -160,3 +160,19 @@ describe('a group that refuses its plans', () => {
     ]);
   });
 });
+
+describe('a plan that comes without its owner', () => {
+  it('is of the group whose list gives it, also when the person has it in a list of their own', async () => {
+    const bare = { id: 'plan-1', title: 'Offsite', container: { containerId: 'group-1' } };
+    const other = { id: 'plan-2', title: 'Budget', container: { containerId: 'group-1' } };
+    const reader = createPlanReaderFromCall(async (name) => ok({ value: name === 'list-planner-plans' ? [bare] : [bare, other] }));
+
+    expect(await reader.listPlans([{ id: 'group-1', name: 'Events' }])).toEqual({
+      ok: true,
+      value: [
+        { id: 'plan-1', title: 'Offsite', groupId: 'group-1' },
+        { id: 'plan-2', title: 'Budget', groupId: 'group-1' },
+      ],
+    });
+  });
+});

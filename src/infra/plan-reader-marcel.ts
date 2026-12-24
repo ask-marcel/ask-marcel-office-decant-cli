@@ -30,15 +30,18 @@ export const createPlanReaderFromCall = (call: MarcelCall, zone?: string): PlanR
   const groupPlans = async (group: PlanGroup, refused: Parameters<PlanReader['listPlans']>[1]): Promise<ReadonlyArray<Plan>> => {
     const plans = await everyEntry(call, { name: 'list-group-planner-plans', params: { groupId: group.id } }, parsePlan);
     if (!plans.ok) refused?.(group, plans.error);
-    return plans.ok ? plans.value : [];
+    // The answer can lack the owner. A plan that the list of a group gives is of that group.
+    return plans.ok ? plans.value.map((plan) => ({ ...plan, groupId: group.id })) : [];
   };
 
   return {
     listPlans: async (groups, refused) => {
       const mine = await everyEntry(call, { name: 'list-planner-plans', params: {} }, parsePlan);
       if (!mine.ok) return mine;
-      const theirs = await Promise.all(groups.map(async (group) => groupPlans(group, refused)));
-      return ok(distinct([...mine.value, ...theirs.flat()]));
+      const theirs = (await Promise.all(groups.map(async (group) => groupPlans(group, refused)))).flat();
+      const groupOf = new Map(theirs.map((plan) => [plan.id, plan.groupId]));
+      const own = mine.value.map((plan) => ({ ...plan, groupId: groupOf.get(plan.id) ?? plan.groupId }));
+      return ok(distinct([...own, ...theirs]));
     },
     plan: async (planId) => {
       const raw = await call('get-planner-plan', { plannerPlanId: planId });
