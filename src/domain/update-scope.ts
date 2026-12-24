@@ -31,3 +31,7 @@ export const isByOrderOnly = (kind: SourceKind): boolean => kind === 'people';
 // the kinds that the command line names beside the scope.
 export const isTakenByUpdate = (scope: UpdateScope, kind: SourceKind, ordered: ReadonlyArray<SourceKind> = []): boolean =>
   inScope(scope, kind) && (!isByOrderOnly(kind) || [...(scope.only ?? []), ...ordered].includes(kind));
+
+// Why an update that names the people directory does not take it: its scope leaves the directory out, or
+// the knowledge base holds none yet.
+export type PeopleNotTaken = 'left-out' | 'none-yet';

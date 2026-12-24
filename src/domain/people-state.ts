@@ -14,6 +14,9 @@ export const PEOPLE_STATE_VERSION = 1;
 export const PEOPLE_ID = 'people';
 export const PEOPLE_NAME = 'People';
 
+// The command that refreshes the directory: no update does it by itself.
+export const PEOPLE_COMMAND = 'ask-marcel-office-sync --people';
+
 // One person already written. The fingerprint is what a later run compares against, since Graph
 // offers no delta on people the library exposes and the profiles are read whole every run; the
 // file is what moves aside when the person is renamed or leaves; the name is what is left to call

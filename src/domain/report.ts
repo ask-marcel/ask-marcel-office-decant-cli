@@ -26,6 +26,8 @@ export type ReportNotes = {
   // of the whole run names every item still given up, from `givenUp`, so the list stays current.
   readonly gaveUp?: ReadonlyArray<ReportEntry>;
   readonly archived: ReadonlyArray<ReportEntry>;
+  // The command that asks again for what failed, for a source that no later run asks for by itself.
+  readonly askAgain?: string;
 };
 
 export type ReportRun = ReportNotes & {
@@ -122,14 +124,22 @@ export const withGaveUp = (notes: ReportNotes, gaveUp: ReadonlyArray<ReportEntry
 // report that repeats "all good" every night buries the runs that did leave something behind.
 export const hasSomethingToReport = (run: ReportRun): boolean => run.skipped.length + run.failed.length + run.givenUp.length + run.archived.length > 0;
 
+const failedTitle = (askAgain: string | undefined): string =>
+  askAgain === undefined ? 'Failed, and will be tried again on the next run:' : `Failed, and no update tries again by itself. To try again, run ${askAgain}:`;
+
+const givenUpTitle = (askAgain: string | undefined): string =>
+  askAgain === undefined
+    ? `Failed ${MAX_CONVERSION_ATTEMPTS} times. Tried again when the file changes, or once a day when it can still arrive:`
+    : `Failed ${MAX_CONVERSION_ATTEMPTS} times, and no update tries again by itself. To ask for them again, run ${askAgain}:`;
+
 // The four lists, in the order a reader wants them: what was left out on purpose, what failed and is
 // worth another run, what has run out of runs, then what the source no longer has. A failure can be
 // a read, a conversion or a write, and each reason starts with the kind of error that stopped it.
 // Shared with the global report, so the same entry reads the same way whichever file it is opened in.
 export const renderNoteLists = (notes: ReportNotes): ReadonlyArray<string> => [
   ...list('Left in place, nothing was written for these:', notes.skipped),
-  ...list('Failed, and will be tried again on the next run:', notes.failed),
-  ...list(`Failed ${MAX_CONVERSION_ATTEMPTS} times. Tried again when the file changes, or once a day when it can still arrive:`, notes.givenUp),
+  ...list(failedTitle(notes.askAgain), notes.failed),
+  ...list(givenUpTitle(notes.askAgain), notes.givenUp),
   ...list('No longer at the source, moved aside:', notes.archived),
 ];
 
