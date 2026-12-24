@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import type { CalendarEvent } from '../domain/calendar-event.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
+import type { CalendarReaderSeed } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
@@ -41,6 +43,26 @@ const message: MailMessage = {
   from: { name: 'Jane Doe', address: 'jane@example.com' },
   to: [],
   isDeleted: false,
+};
+const MEETING: CalendarEvent = {
+  id: 'e1',
+  subject: 'Offsite',
+  kind: 'singleInstance',
+  start: '2026-09-12T07:00:00Z',
+  end: '2026-09-12T08:00:00Z',
+  allDay: false,
+  cancelled: false,
+  organizer: undefined,
+  attendees: [],
+  location: '',
+  joinUrl: '',
+  webLink: '',
+  recurrence: '',
+  response: 'accepted',
+  categories: [],
+  hasAttachments: true,
+  lastModified: '2026-09-01T07:00:00Z',
+  body: '',
 };
 const file = (
   id: string,
@@ -84,10 +106,10 @@ const SOURCES: ReadonlyArray<Source> = [
   { name: 'Chats', ask: { chats: true }, state: 'kb/Chats/.sync-state.json', cards: ['Notes.msg'], afterThree: [true, true] },
 ];
 
-type World = { readonly text: string; readonly mail?: MailReaderSeed; readonly drive?: DriveReaderSeed; readonly now?: string };
+type World = { readonly text: string; readonly mail?: MailReaderSeed; readonly drive?: DriveReaderSeed; readonly calendar?: CalendarReaderSeed; readonly now?: string };
 type Ran = { readonly shown: string; readonly calls: ReadonlyArray<string> };
 
-const run = async (files: FilesFake, over: Partial<RunSyncInput>, { text, mail = {}, drive = {}, now = '2026-09-10T10:00:00Z' }: World): Promise<Ran> => {
+const run = async (files: FilesFake, over: Partial<RunSyncInput>, { text, mail = {}, drive = {}, calendar, now = '2026-09-10T10:00:00Z' }: World): Promise<Ran> => {
   const prompt = createPromptFake([]);
   const seed: MailReaderSeed = {
     conversations: { c1: [message], 'g1|c1': [message] },
@@ -123,7 +145,7 @@ const run = async (files: FilesFake, over: Partial<RunSyncInput>, { text, mail =
     todo: createTodoReaderFake(),
     team: createTeamReaderFake(),
     people: createPeopleReaderFake(),
-    calendar: createCalendarReaderFake(),
+    calendar: createCalendarReaderFake(calendar),
     notebook: createNotebookReaderFake(),
     list: createListReaderFake(),
     plan: createPlanReaderFake(),
@@ -282,5 +304,23 @@ describe('the first update of a copy whose files version 0.3.0 cut', () => {
 
     expect(files.written.get(state)).toContain('/_linked/Talk/Plan');
     expect(ran.shown).toContain('1 file of Mailbox, copied before');
+  });
+
+  it('reads the files of a meeting once more and says it on the screen', async () => {
+    const state = 'kb/Calendar/.sync-state.json';
+    const calendar = (text: string): CalendarReaderSeed => ({
+      changes: [{ id: 'e1', removed: false }],
+      events: { e1: MEETING },
+      attachments: { e1: [{ id: 'a1', name: 'Talk.msg', contentType: '', size: 10 }] },
+      markdown: { a1: text },
+    });
+    const files = createFilesFake({ directories: { kb: ['Calendar'] } });
+    await run(files, { command: 'sync', calendar: true }, { ...WHOLE, calendar: calendar(QUOTED) });
+    files.written.set(state, JSON.stringify({ ...JSON.parse(files.written.get(state) ?? ''), wholeLists: undefined }));
+
+    const ran = await run(files, {}, { ...WHOLE, calendar: { ...calendar(WHOLE.text), changes: [] } });
+
+    expect(ran.shown).toContain('1 file of Calendar, copied before');
+    expect(cardOf(files, 'Talk.msg')[1]).toContain('> Shall we meet?');
   });
 });

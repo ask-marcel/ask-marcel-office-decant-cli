@@ -281,6 +281,7 @@ const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
   deps.logger.info('calendar.started', {});
   const summary = await deps.syncCalendar({ concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
   if (summary.ok) deps.prompt.show(deps.view.summary(CALENDAR_NAME, summary.value.summary, input.dryRun));
+  showRemark(deps, summary);
   return summary;
 };
 

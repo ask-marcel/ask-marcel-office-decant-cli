@@ -8,23 +8,25 @@ import type { AttachmentRecord, RetryRecord, ThreadRecord } from './mail-state.t
 import { holdsRawHtml } from './saved-mail.ts';
 import { textOfStored } from './thread-card.ts';
 
-// The card of a file that a message attached or linked, or that a chat shared. What a zip or a saved mail
+// The card of a file that a message or an event carried, or that a message or a chat linked to. What a zip or a saved mail
 // unpacked into sits in a folder below, and is made whole from the disk, with the card of the zip.
-const CARD = /\/(?:_attachments|_linked)\/[^/]+\.md$/;
+const CARD = /(?:\/_attachments|\/_linked|\.attachments)\/[^/]+\.md$/;
+
+const IN_A_MEETING = /\.attachments\/[^/]+$/;
 
 export const cardsOf = (files: ReadonlyArray<string>): ReadonlyArray<string> => {
   const ofArchives = new Set(unpackedArchivesIn(files).map(({ card }) => card));
   return [...new Set(files)].filter((path) => CARD.test(path) && !ofArchives.has(path));
 };
 
-const fileOf = (card: string): string => card.slice(0, -'.md'.length);
+export const fileOf = (card: string): string => card.slice(0, -'.md'.length);
 
 // Version 0.3.0 left a part of a file out of its card and kept nothing else that holds it: the mails that a mail
 // quoted, or the table of a CSV. A workbook is beside its card, so nothing of it is lost. Of a saved mail it lost the
-// text files, and no card shows that, so each one counts.
+// text files, and no card shows that, so each one counts. Of one in a meeting it lost none.
 export const lacksPart = (card: string, text: string, files: ReadonlySet<string>): boolean => {
   const losses = oldLosses(text);
-  return extensionOf(fileOf(card)) === 'eml' || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
+  return (extensionOf(fileOf(card)) === 'eml' && !IN_A_MEETING.test(card)) || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
 };
 
 // How many files a saved mail brought, in the folder that has the name of its card. The note of each does not count.
@@ -49,7 +51,7 @@ export const isRepaired = ({ card, before, now }: CardRead, held: HeldFiles): bo
 
 const ATTACHED = '/_attachments/';
 
-const LEFT_OUT = 'an earlier version left out a part of its text';
+export const LEFT_OUT = 'an earlier version left out a part of its text';
 
 type Threads = {
   readonly threads: Readonly<Record<string, ThreadRecord>>;

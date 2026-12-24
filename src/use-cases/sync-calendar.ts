@@ -68,7 +68,10 @@ import { expiredCursor, notFound } from './graph-status.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
+import { countRepairedCards } from './find-cut-cards.ts';
+import type { CutCards } from './find-cut-cards.ts';
 import { withWholeLists } from './find-cut-events.ts';
+import { mendedRemark } from '../domain/mended-notes.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'calendar' as const;
@@ -719,6 +722,12 @@ const askedFor = (state: CalendarState, due: ReadonlyArray<string>): Asked => ({
   relink: new Set(due.filter((id) => state.retry?.[id]?.version !== UNREAD)),
 });
 
+// The line that says how many files that lacked a part are whole now.
+const repairedOf = async (deps: SyncCalendarDeps, cut: CutCards): Promise<Pick<SourceRun, 'remark'>> => {
+  const remark = mendedRemark(await countRepairedCards(deps.files, cut, { before: [], now: [] }), CALENDAR_NAME);
+  return remark === undefined ? {} : { remark };
+};
+
 export const createSyncCalendar =
   (run: SyncCalendarDeps): SyncCalendar =>
   async (input) => {
@@ -730,7 +739,7 @@ export const createSyncCalendar =
     if (!delta.ok) return refusedStep('eventsDelta', delta.error);
     const removed = new Set(delta.value.changes.flatMap((change) => (change.removed ? [change.id] : [])));
     const changed = new Set(changedIds(delta.value.changes));
-    const { state, notRead } = input.dryRun ? { state: kept, notRead: [] } : await withWholeLists(deps, kept, removed, input.concurrency);
+    const { state, notRead, cut } = input.dryRun ? { state: kept, notRead: [], cut: new Map() } : await withWholeLists(deps, kept, removed, input.concurrency);
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
     const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
@@ -747,5 +756,6 @@ export const createSyncCalendar =
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;
-    return finish(deps, input, state, linked.value, delta.value.deltaLink);
+    const done = await finish(deps, input, state, linked.value, delta.value.deltaLink);
+    return done.ok ? ok({ ...done.value, ...(await repairedOf(deps, cut)) }) : done;
   };

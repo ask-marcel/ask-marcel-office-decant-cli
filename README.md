@@ -951,13 +951,14 @@ path of the copy: `ask-marcel-office-sync get "<path of the copy>"`. The result 
 Version 0.3.0 also left out a part of some files: the table of a CSV file with more than 50,000 cells, and the quoted
 earlier mails in a mail that is a file (`.eml` or `.msg`). The first `update` of a later version repairs the files that
 you have already, one time. It asks Microsoft 365 again for the CSV files and the saved mails of a library, of a mail,
-of a post and of a chat. A mail that was in a zip, or in another saved mail, is read from the zip or the mail on your
-disk, with no call. A line on the screen says how many files were repaired. A run that stops goes on in the next one. A
-file that is gone at the source keeps its old note. Each saved mail (`.eml`) is asked for one more time, since 0.3.0
-lost the text files that it carried (`.csv`, `.txt`, `.html`) and the note does not show that. One that is written in
-HTML only had its raw HTML in the note. A large CSV file in a zip or in a saved mail is on your disk in full, so its
-note only says it in plain words: open the file itself. The empty note of a zip in a saved mail gets the text of the
-files in the zip, from your disk.
+of a post, of a meeting and of a chat. A mail that was in a zip, or in another saved mail, is read from the zip or the
+mail on your disk, with no call. A line on the screen says how many files were repaired. A run that stops goes on in the
+next one. A file that is gone at the source keeps its old note. Each saved mail (`.eml`), but not one of a meeting, is
+asked for one more time, since 0.3.0 lost the text files that it carried (`.csv`, `.txt`, `.html`) and the note does not
+show that. One that is written in HTML only had its raw HTML in the note. A large CSV file in a zip or in a saved mail
+is on your disk in full, so its note only says it in plain words: open the file itself. The empty note of a zip in a
+saved mail gets the text of the files in the zip, from your disk. The CSV file of a meeting is not kept, so the report
+names it one time: open it in the meeting.
 
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
