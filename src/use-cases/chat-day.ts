@@ -9,6 +9,7 @@ import { safeSegment } from '../domain/kb-path.ts';
 import { underName } from '../domain/mail-state.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import type { ReportEntry } from '../domain/report.ts';
+import { withPerhapsLastRead } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import { sameWrite, withLineFeeds } from '../domain/steady-write.ts';
 import type { ConvertFile } from './convert-file.ts';
@@ -262,6 +263,15 @@ const sharedBy = (one: Resolved): { readonly path: string; readonly messageId: s
   url: one.file.url,
 });
 
+// The files the source refused for good. A day that holds copies from before keeps them, and one of them can be of
+// such a file.
+const refusedOf = (resolved: ReadonlyArray<Resolved>, before: DayRecord | undefined): ReadonlyArray<ReportEntry> => {
+  const holdsCopies = Object.keys(before?.links ?? {}).length > 0;
+  return resolved.flatMap((one) =>
+    one.refused === true && one.reason !== undefined ? [{ ...sharedBy(one), reason: one.again === true && holdsCopies ? withPerhapsLastRead(one.reason) : one.reason }] : []
+  );
+};
+
 // One day of one chat: its files pulled, its pictures saved, then its note. A file or a picture that
 // did not arrive is named in the note and in the report, and leaves the day to be made again.
 export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessages, before: DayRecord | undefined): Promise<DayDone> => {
@@ -273,7 +283,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const messages = notedMessages(place, day.day, resolved, pulled.tally, pictures);
   const document = renderDayNote({ chat: place.name, kind: place.kind, members: place.members, day: day.day, zone: deps.timezone, messages, syncedAt: deps.clock.nowIso() });
   const unplaced = resolved.flatMap((one) => (one.reason === undefined || one.refused === true ? [] : [{ ...sharedBy(one), reason: one.reason }]));
-  const refused = resolved.flatMap((one) => (one.refused === true && one.reason !== undefined ? [{ ...sharedBy(one), reason: one.reason }] : []));
+  const refused = refusedOf(resolved, before);
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
   const failed = inDay(place, day.day, [...unplaced, ...pulled.tally.failed, ...unsaved]);
   const written = await writeNote(deps, file, before, document, day.messages);

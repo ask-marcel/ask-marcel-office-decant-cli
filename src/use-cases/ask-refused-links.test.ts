@@ -23,8 +23,10 @@ import { createSyncMailbox } from './sync-mailbox.ts';
 import type { SyncMailboxDeps } from './sync-mailbox.ts';
 
 const URL_OF_FILE = 'https://contoso.sharepoint.com/sites/team/Venue.docx';
+const URL_OF_OTHER = 'https://contoso.sharepoint.com/sites/team/Other.docx';
 const SENT = '2026-09-08T09:00:00Z';
 const REPLIED = '2026-09-08T10:00:00Z';
+const REPLIED_AGAIN = '2026-09-08T11:00:00Z';
 const FILE: DriveItem = { id: '01ABC', name: 'Venue.docx', kind: 'file', size: 10, path: 'Venue.docx', lastModified: SENT, cTag: 'c1', webUrl: URL_OF_FILE };
 const LINK = { url: URL_OF_FILE, driveId: 'b!one', itemId: '01ABC', name: 'Venue.docx' };
 const NO_ACCESS: MailReaderError = { kind: 'permanent', status: 403, message: 'accessDenied' };
@@ -33,10 +35,26 @@ const BUSY: MailReaderError = { kind: 'throttled', message: 'busy' };
 const LIMITS = { maxBytes: 1024 * 1024, concurrency: 1, dryRun: false };
 
 // One run on a disk: when, and what the source answers for the linked file. `whole` says that the link
-// itself is refused, before anybody knows which file it leads to.
-type Turn = { readonly files: FilesFake; readonly now: string; readonly refused?: MailReaderError; readonly whole?: boolean; readonly dryRun?: boolean; readonly reply?: boolean };
+// itself is refused, before anybody knows which file it leads to, `changed` is the size of a
+// new version, and `other` a second file in the same message, whose link is refused.
+type Turn = {
+  readonly files: FilesFake;
+  readonly now: string;
+  readonly refused?: MailReaderError;
+  readonly whole?: boolean;
+  readonly dryRun?: boolean;
+  readonly reply?: boolean;
+  readonly second?: boolean;
+  readonly changed?: number;
+  readonly other?: boolean;
+};
 type Ran = { readonly run: SourceRun; readonly probes: ReadonlyArray<string> };
 type Source = { readonly name: string; readonly run: (turn: Turn) => Promise<Ran> };
+
+const lastOf = (turn: Turn): string => {
+  if (turn.second === true) return REPLIED_AGAIN;
+  return turn.reply === true ? REPLIED : SENT;
+};
 
 const mailOf = (turn: Turn): Parameters<typeof createMailReaderFake>[0] => {
   const message = {
@@ -50,19 +68,21 @@ const mailOf = (turn: Turn): Parameters<typeof createMailReaderFake>[0] => {
     isDeleted: false,
   };
   const reply = { ...message, id: 'm2', received: REPLIED };
-  const held = turn.reply === true ? [message, reply] : [message];
+  const second = { ...message, id: 'm3', received: REPLIED_AGAIN };
+  const held = [message, ...(turn.reply === true ? [reply] : []), ...(turn.second === true ? [second] : [])];
   const refusedLink = turn.whole === true && turn.refused !== undefined ? [{ url: URL_OF_FILE, name: URL_OF_FILE, error: turn.refused }] : undefined;
+  const otherLink = turn.other === true ? { unopened: { m1: [{ url: URL_OF_OTHER, name: URL_OF_OTHER, error: NO_ACCESS }] } } : {};
   return {
     folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
     pages: [{ messages: turn.files.written.has('kb/Mailbox/.sync-state.json') ? held.slice(1) : held, skipped: 0, deltaLink: 'cursor' }],
     conversations: { conv: held, 'g1|conv': held },
-    bodies: { m1: `See ${URL_OF_FILE}`, m2: 'Thanks' },
-    ...(refusedLink === undefined ? { links: { m1: [LINK] } } : { unopened: { m1: refusedLink } }),
+    bodies: { m1: `See ${URL_OF_FILE}`, m2: 'Thanks', m3: 'Fine' },
+    ...(refusedLink === undefined ? { links: { m1: [LINK] }, ...otherLink } : { unopened: { m1: refusedLink } }),
   };
 };
 
 const driveOf = (turn: Turn): DriveReaderSeed => ({
-  items: { '01ABC': FILE },
+  items: { '01ABC': turn.changed === undefined ? FILE : { ...FILE, cTag: 'c2', size: turn.changed } },
   ...(turn.refused === undefined ? { links: { [URL_OF_FILE]: { driveId: 'b!one', itemId: '01ABC' } } } : { failWith: turn.refused }),
 });
 
@@ -111,7 +131,7 @@ const SOURCES: ReadonlyArray<Source> = [
       const { drive, probe, deps, convertFile } = partsOf(turn);
       const reader = createGroupReaderFake({
         ...mailOf(turn),
-        threads: { g1: [{ id: 'conv', topic: 'Budget', lastDelivered: turn.reply === true ? REPLIED : SENT, hasAttachments: false }] },
+        threads: { g1: [{ id: 'conv', topic: 'Budget', lastDelivered: lastOf(turn), hasAttachments: false }] },
       });
       const renderThreadFor = (mailboxRoot: string, sourceName: string): ReturnType<typeof createRenderThread> =>
         createRenderThread({
@@ -131,24 +151,34 @@ const SOURCES: ReadonlyArray<Source> = [
     name: 'a message of a chat',
     run: async (turn) => {
       const { drive, probe, deps, convertFile } = partsOf(turn);
+      const other = turn.other === true ? [{ name: 'Other.docx', url: URL_OF_OTHER }] : [];
       const reader = createChatReaderFake({
-        chats: [{ id: '19:a@thread.v2', kind: 'group', topic: 'Budget', members: [], lastMessageAt: turn.reply === true ? REPLIED : SENT }],
+        chats: [{ id: '19:a@thread.v2', kind: 'group', topic: 'Budget', members: [], lastMessageAt: lastOf(turn) }],
         messages: {
           '19:a@thread.v2': [
-            { id: 'm1', author: 'Jane Doe', sent: SENT, text: 'the venue', files: [{ name: 'Venue.docx', url: URL_OF_FILE }], pictures: 0, webUrl: '' },
+            { id: 'm1', author: 'Jane Doe', sent: SENT, text: 'the venue', files: [{ name: 'Venue.docx', url: URL_OF_FILE }, ...other], pictures: 0, webUrl: '' },
             ...(turn.reply === true ? [{ id: 'm2', author: 'Jane Doe', sent: REPLIED, text: 'Thanks', files: [], pictures: 0, webUrl: '' }] : []),
+            ...(turn.second === true ? [{ id: 'm3', author: 'Jane Doe', sent: REPLIED_AGAIN, text: 'Fine', files: [], pictures: 0, webUrl: '' }] : []),
           ],
         },
-        ...(turn.whole === true && turn.refused !== undefined ? { failLinks: { [URL_OF_FILE]: turn.refused } } : { links: { [URL_OF_FILE]: LINK } }),
+        ...(turn.whole === true && turn.refused !== undefined
+          ? { failLinks: { [URL_OF_FILE]: turn.refused } }
+          : { links: { [URL_OF_FILE]: LINK }, failLinks: { [URL_OF_OTHER]: NO_ACCESS } }),
       });
       return ranOf(await createSyncChats({ ...deps, reader, drive, convertFile })({ ...LIMITS, dryRun: turn.dryRun === true, all: true }), probe.calls);
     },
   },
 ];
 
+const HELD = 'A copy that came before stays, and it can be older than the file';
+const MAYBE_HELD = 'If a copy came before, it stays, and it can be older than the file';
+
 const day = (at: number, hour = '08'): string => `2026-09-${String(10 + at)}T${hour}:00:00Z`;
 
 const arrived = (files: FilesFake): boolean => [...files.written].some(([path, text]) => path.endsWith('/_linked/Venue.docx.md') && text.includes('converted 01ABC'));
+
+const textsOf = (files: FilesFake): ReadonlyArray<readonly [string, string]> =>
+  [...files.written].filter(([path, text]) => path.endsWith('/_linked/Venue.docx.md') && text.includes('converted 01ABC'));
 
 const archived = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.includes('/_archive/'));
 
@@ -230,9 +260,37 @@ for (const { name, run } of SOURCES) {
         const refusedAgain = await run({ files, now: day(1), refused: NO_ACCESS, reply: true, whole });
 
         expect(refusedAgain.run.summary.converted).toBe(1);
-        expect(refusedNotes(refusedAgain)).toEqual([NO_ACCESS_REASON]);
+        expect(refusedNotes(refusedAgain)).toEqual([`${NO_ACCESS_REASON}. ${whole ? MAYBE_HELD : HELD}`]);
         expect(arrived(files)).toBe(true);
         expect(archived(files).filter((path) => path.includes('_linked'))).toHaveLength(0);
+      }
+    });
+
+    it('is not said to have a copy when its link was refused each time, beside a file that came', async () => {
+      const files = createFilesFake();
+      const first = await run({ files, now: day(0), other: true });
+      const again = await run({ files, now: day(1), other: true, reply: true });
+
+      expect(refusedNotes(first)).toEqual([NO_ACCESS_REASON]);
+      expect(refusedNotes(again)).toEqual([`${NO_ACCESS_REASON}. ${MAYBE_HELD}`]);
+      expect([...files.written.keys()].filter((path) => path.includes('Other.docx'))).toHaveLength(0);
+    });
+
+    it('keeps the text in place, and what is in the archive, when it changed before it is refused', async () => {
+      for (const [size, place] of [
+        [10, '/_linked/'],
+        [LIMITS.maxBytes + 1, '/_archive/'],
+      ] as const) {
+        const files = createFilesFake();
+        await run({ files, now: day(0) });
+        await run({ files, now: day(1), reply: true, changed: size });
+        const texts = textsOf(files);
+        expect(texts.some(([path]) => path.includes(place))).toBe(true);
+
+        const refused = await run({ files, now: day(2), refused: NO_ACCESS, reply: true, second: true });
+
+        expect(refused.run.summary.converted).toBe(1);
+        expect(textsOf(files)).toEqual(texts);
       }
     });
   });

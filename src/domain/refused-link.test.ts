@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { isDue, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from './refused-link.ts';
+import { problemLines } from './problem-row.ts';
+import { NO_ACCESS_REASON, withLastRead, withPerhapsLastRead } from './report.ts';
 import type { RefusedLink } from './refused-link.ts';
 
 const ITEM = { driveId: 'b!one', itemId: '01ABC' };
@@ -47,5 +49,17 @@ describe('the linked files that a source refused', () => {
     ];
     expect(parseRefusedLinks({ links: [...broken, entry()] })).toEqual([entry()]);
     for (const raw of [undefined, null, [], 'x', { links: {} }]) expect(parseRefusedLinks(raw)).toHaveLength(0);
+  });
+});
+
+describe('a refused file of which a copy stays', () => {
+  it('is still a row of the kind no access, with the word on its copy', () => {
+    for (const reason of [withLastRead(NO_ACCESS_REASON), withPerhapsLastRead(NO_ACCESS_REASON)]) {
+      const notes = { skipped: [{ path: 'Venue.docx', reason }], failed: [], givenUp: [], archived: [] };
+
+      const rows = problemLines('2026-11-17T09:00:02.123Z', [{ kind: 'mailbox', source: 'Mailbox', notes }]).map((line) => JSON.parse(line));
+
+      expect(rows).toMatchObject([{ list: 'no-access', item: 'Venue.docx', kind: 'accessDenied', message: reason }]);
+    }
   });
 });

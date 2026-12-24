@@ -1,5 +1,5 @@
 import { runTime } from './change-row.ts';
-import { NO_ACCESS_REASON, readableReason } from './report.ts';
+import { readableReason, saysNoAccess } from './report.ts';
 import type { ReportEntry, ReportNotes } from './report.ts';
 import type { SourceKind } from './sync-state.ts';
 
@@ -27,7 +27,7 @@ const kindOf = (list: ProblemList, reason: string): string => (list === 'no-acce
 const listed = (notes: ReportNotes): ReadonlyArray<readonly [ProblemList, ReadonlyArray<ReportEntry>]> => [
   ['failed', notes.failed],
   ['given-up', notes.gaveUp ?? []],
-  ['no-access', notes.skipped.filter((entry) => entry.reason === NO_ACCESS_REASON)],
+  ['no-access', notes.skipped.filter((entry) => saysNoAccess(entry.reason))],
 ];
 
 const lineOf = (run: string, source: ProblemSource, list: ProblemList, entry: ReportEntry): string =>
