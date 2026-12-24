@@ -9,7 +9,19 @@ export type LockFile = {
   readonly read: () => Promise<Result<string, FilesError>>;
   // With `only`: when the file still holds this text, and for one of the processes that ask at the same
   // moment. The others get an error, and a lock that was made again in the meantime stays.
-  readonly remove: (only?: string) => Promise<Result<void, FilesError>>;
+  // `where`: the place of this process (`ProcessMark`).
+  readonly remove: (only?: string, where?: string) => Promise<Result<void, FilesError>>;
+};
+
+// The sign of life of a run: the time of its lock file, moved again and again while it works. Another computer or container
+// cannot see the process, but it sees this time move. The time itself says nothing, since the clock of a computer can be wrong.
+export type LockBeat = {
+  // Starts to move the time. The answer stops it. A move that fails does no harm, and none makes the file again.
+  readonly start: () => () => Promise<void>;
+  // The time now, undefined when it cannot be read.
+  readonly look: () => Promise<number | undefined>;
+  // Waits until the next look.
+  readonly pause: () => Promise<void>;
 };
 
 // Whether a process with this id runs now. When the system cannot tell, the answer is yes.
