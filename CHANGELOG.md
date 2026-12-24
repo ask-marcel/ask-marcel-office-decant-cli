@@ -139,7 +139,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the rest was missing without a word: the mail folders after the first 200 of the mailbox or of one folder, with all
   of their mail, the groups after the first 100, and attachments, posts of a group thread, columns of a list, plans
   and notebooks when Microsoft 365 gives them on more than one page. The first run of this version reads them. A page
-  that is refused now fails the read, which is named and done again.
+  that is refused now fails the read, which is named and done again. When only the replies of one post, or the steps
+  of one task, are refused, that post or task alone fails, and the others are filed.
 - An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
 - **A calendar event whose note cannot be written is named by its subject** in `_sync-report.md` and `problems.jsonl`.
   Before, both gave its long Microsoft id. An event with no subject is named as its note is: `event` and the id.

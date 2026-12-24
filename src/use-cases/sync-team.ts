@@ -193,6 +193,10 @@ const writeOne = async (context: ChannelContext, state: TeamState, planned: Plan
   const { deps, input, channel } = context;
   const { post, file } = planned;
   const title = file.slice(file.lastIndexOf('/') + 1, -'.md'.length);
+  if (post.unread !== undefined) {
+    deps.logger.warn('post.replies-unread', { post: post.id });
+    return { ...(await notPosted(context, state, post, title, NOTHING_ASIDE, `some of its replies could not be read: ${post.unread.reason}`)), busy: post.unread.busy };
+  }
   const markdown = await deps.reader.postMarkdown(input.team.id, channel.id, post.id);
   if (!markdown.ok) {
     deps.logger.warn('post.failed', { post: post.id, cause: markdown.error.kind });
