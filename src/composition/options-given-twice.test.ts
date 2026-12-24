@@ -27,6 +27,19 @@ describe('a flag that names one source, given twice', () => {
     });
   }
 
+  it('is refused also for one site by its id and another one by its address, in each order', () => {
+    const [id, url] = [
+      ['--site-id', 'a'],
+      ['--site-url', 'https://contoso.sharepoint.com/sites/b'],
+    ];
+
+    for (const argv of [
+      [...id, ...url],
+      [...url, '--mailbox', ...id],
+    ])
+      expect(messageOf(argv)).toBe('give --site-id or --site-url, not both: run ask-marcel-office-sync one time for each site, or give --sites all to take every one');
+  });
+
   it('is refused only beside another name of the same flag', () => {
     expect(messageOf(['--lists', 'all', '--lists', 'North'])).toBeUndefined();
     expect(messageOf(['--team', 'North', '--teams', 'all'])).toBeUndefined();

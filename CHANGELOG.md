@@ -17,7 +17,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A run that could not write its `problems.jsonl` ends with exit code 3**, and no longer with 0 when no item failed.
 - **A flag that takes one value is refused when a command gives it more than once**, with exit code 2. Before, the last one
   won with no word: `--team North --team South` copied only South. Run the command one time for each team, or give
-  `--teams all`. This is for each flag that names one source and for each setting.
+  `--teams all`. This is for each flag that names one source and for each setting, and for `--site-id` beside `--site-url`.
 - **A refused source no longer stops the sources after it, and the first copy is finished by each `update`.**
   Before, one refused To Do list, plan, group or library ended the run or was never asked for again. Now the
   run goes on, names it as failed, and ends with exit code 3. Each later run ends with 3 until everything you chose

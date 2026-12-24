@@ -42,5 +42,7 @@ const refusalOf = (flag: string): string => {
 // Why a command line loses a value, or nothing when it loses none. `given` are its flags that hold one place.
 export const givenTwice = (given: ReadonlyArray<string>): string | undefined => {
   const twice = given.find((flag, index) => given.indexOf(flag) !== index);
-  return twice === undefined ? undefined : refusalOf(twice);
+  if (twice !== undefined) return refusalOf(twice);
+  if (!given.includes('--site-id') || !given.includes('--site-url')) return undefined;
+  return 'give --site-id or --site-url, not both: run ask-marcel-office-sync one time for each site, or give --sites all to take every one';
 };
