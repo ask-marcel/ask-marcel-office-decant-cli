@@ -20,6 +20,7 @@ import '../src/infra/chat-reader-marcel.ts';
 import '../src/infra/clock-system.ts';
 import '../src/infra/convert-child.ts';
 import '../src/infra/convert-in-child.ts';
+import '../src/infra/disk.ts';
 import '../src/infra/drive-reader-marcel.ts';
 import '../src/infra/every-page.ts';
 import '../src/infra/files-bun.ts';
