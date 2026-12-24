@@ -70,7 +70,7 @@ import type { AppendText, Files, RemoveFolder } from '../use-cases/ports/files.t
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
-import type { SiteListPart } from '../domain/site-list-part.ts';
+import type { SiteListPart, ToldLeftOut } from '../domain/site-list-part.ts';
 import { createChosenStore } from '../use-cases/chosen-store.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
@@ -256,7 +256,7 @@ const SITE_CACHE_FILE = '.sites.json';
 
 type SiteCacheStore = {
   readonly cached: () => Promise<SiteCache | undefined>;
-  readonly remember: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<SiteListPart>) => Promise<void>;
+  readonly remember: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<SiteListPart>, told?: ToldLeftOut) => Promise<void>;
 };
 
 const siteCacheAt = (files: Files, kbRoot: string, clock: Clock): SiteCacheStore => ({
@@ -264,13 +264,17 @@ const siteCacheAt = (files: Files, kbRoot: string, clock: Clock): SiteCacheStore
     const text = await files.readText(`${kbRoot}/${SITE_CACHE_FILE}`);
     return text.ok ? parseSiteCache(text.value) : undefined;
   },
-  // A list that came short never takes the place of a longer one: the next choice is drawn from it.
-  remember: async (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<SiteListPart>): Promise<void> => {
+  // A list that came short never takes the place of a longer one: the next choice is drawn from it. What the
+  // person was told is kept all the same.
+  remember: async (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<SiteListPart>, told?: ToldLeftOut): Promise<void> => {
     const path = `${kbRoot}/${SITE_CACHE_FILE}`;
     const before = await files.readText(path);
     const held = before.ok ? parseSiteCache(before.value) : undefined;
-    if (short.length > 0 && held !== undefined && held.sites.length > sites.length) return;
-    await files.writeText(path, serializeSiteCache(sites, clock.nowIso(), short));
+    if (short.length > 0 && held !== undefined && held.sites.length > sites.length) {
+      await files.writeText(path, serializeSiteCache(held.sites, held.listedAt, held.short, told));
+      return;
+    }
+    await files.writeText(path, serializeSiteCache(sites, clock.nowIso(), short, told));
   },
 });
 

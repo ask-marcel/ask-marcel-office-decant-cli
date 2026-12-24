@@ -82,3 +82,20 @@ describe('remembering which parts of the list Microsoft refused', () => {
     expect(parseSiteCache(text)?.short).toEqual(PARTS);
   });
 });
+
+describe('what the last list left out and the person was told', () => {
+  const day = '2026-08-27T20:14:00Z';
+  const told = { ids: ['sites:/drives/d1'], archived: 3 };
+
+  it('comes back as it was kept', () => {
+    expect(parseSiteCache(serializeSiteCache(SITES, day, [], told))).toEqual({ listedAt: day, sites: SITES, short: [], told });
+  });
+
+  it('is not known when it cannot be read, and the list is good all the same', () => {
+    const withTold = (raw: unknown): unknown => parseSiteCache(JSON.stringify({ version: 1, listedAt: day, sites: SITES, told: raw }));
+
+    expect(withTold('odd')).toEqual({ listedAt: day, sites: SITES });
+    expect(withTold({ ids: 'odd' })).toEqual({ listedAt: day, sites: SITES });
+    expect(withTold({ ids: ['a', 7], archived: '3' })).toEqual({ listedAt: day, sites: SITES, told: { ids: ['a'], archived: 0 } });
+  });
+});

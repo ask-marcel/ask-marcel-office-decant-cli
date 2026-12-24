@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { refusedSource } from '../domain/site-list-part.ts';
-import { BUSY, CHOSEN, OTHER, SITE, nothingLeft, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
+import { BUSY, OTHER, SITE, nothingLeft, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
 import { EXIT_DONE } from './exit-code.ts';
 
 const PLACE = 'Budget (library)';
 const LEFT_OUT = { places: [{ id: 'sites:/groups/t1/drive', name: PLACE }], archived: 3 };
+const VENUES = { id: 'sites:/drives/d9', name: 'https://tenant.example/sites/Venues' };
 const EVERY = { every: ['site', 'loop', 'lists', 'notebook'] } as const;
-// The part that these runs lack when the list is short.
-const SHARED_ID = refusedSource('/me/drive/sharedWithMe')?.id ?? '';
 
 const naming = (ran: { readonly shown: ReadonlyArray<string> }): ReadonlyArray<string> => ran.shown.filter((text) => text.includes(PLACE));
 
@@ -43,49 +41,42 @@ describe('what a new list of the sites does not have and no later run asks for',
     nothingLeft(world);
   });
 
-  it('is said when it was a missing part until now: only that place, one time', async () => {
+  it('is said by the update that first gets the list with it, and by no later run', async () => {
     const world = worldOf();
-    world.short = BUSY;
+    [world.short, world.leftOut] = [BUSY, LEFT_OUT];
     await run(world, EVERY);
 
     world.short = undefined;
-    world.leftOut = { ...LEFT_OUT, places: [...LEFT_OUT.places, { id: SHARED_ID, name: 'Venues (library)' }] };
+    world.leftOut = { ...LEFT_OUT, places: [...LEFT_OUT.places, VENUES] };
     const after = await update(world);
 
-    const said = after.shown.filter((text) => text.includes('Venues (library)'));
+    const said = after.shown.filter((text) => text.includes(VENUES.name));
     expect(said).toHaveLength(1);
     expect(said[0]).not.toContain('archived');
     expect(naming(after)).toStrictEqual([]);
     nothingLeft(world);
-    expect((await update(world)).shown.join('\n')).not.toContain('Venues');
+    const later = [await update(world), await run(world, EVERY)];
+    expect(later.flatMap(({ shown }) => shown).join('\n')).not.toContain(VENUES.name);
+    expect(naming(await run(world, { ...EVERY, refresh: true }))).toHaveLength(1);
   });
 
-  it('is said whole when another list, never read until now, is asked for in the same update', async () => {
+  it('is said again when it was open between, and not when the list came in part between', async () => {
     const world = worldOf();
-    world.short = BUSY;
-    await run(world, { every: ['site'] });
-    const kept = JSON.parse(world.files.written.get(CHOSEN) ?? '{}');
-    const whole = { ...kept.asked[0], of: undefined, name: 'every Loop workspace', ask: { every: ['loop'] } };
-    world.files.written.set(CHOSEN, JSON.stringify({ ...kept, asked: [...kept.asked, whole] }));
+    const named: number[] = [];
+    const lists = [
+      [LEFT_OUT, undefined],
+      [undefined, undefined],
+      [LEFT_OUT, undefined],
+      [undefined, BUSY],
+      [LEFT_OUT, undefined],
+    ] as const;
+    for (const [left, short] of lists) {
+      [world.leftOut, world.short] = [left, short];
+      // Each picker run reads the list one time.
+      named.push(naming(await run(world, {}, ['1', '1'])).length);
+    }
 
-    [world.short, world.leftOut] = [undefined, LEFT_OUT];
-    const after = await update(world);
-
-    expect(naming(after)).toHaveLength(1);
-    expect(naming(after)[0]).toContain('3 sites that are locked or archived');
-  });
-
-  it('is said for the second question too, when each one asks for a part of its own', async () => {
-    const world = worldOf();
-    world.short = BUSY;
-    await run(world, { every: ['site'] });
-    const kept = JSON.parse(world.files.written.get(CHOSEN) ?? '{}');
-    const second = { ...kept.asked[0], of: LEFT_OUT.places, name: 'every Loop workspace', ask: { every: ['loop'] } };
-    world.files.written.set(CHOSEN, JSON.stringify({ ...kept, asked: [...kept.asked, second] }));
-
-    [world.short, world.leftOut] = [undefined, LEFT_OUT];
-
-    expect(naming(await update(world))).toHaveLength(1);
+    expect(named).toEqual([1, 0, 1, 0, 0]);
   });
 
   it('is said at the end of a picker run that lists the sites again beside its work', async () => {

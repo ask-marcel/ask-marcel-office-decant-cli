@@ -42,10 +42,7 @@ const told = async (
   const found = await reader.listSites(
     (part, error) => refused.push([part.id, part.name, 'status' in error ? error.status : undefined]),
     undefined,
-    (one) => {
-      left.push(one);
-      return undefined;
-    }
+    (one) => left.push(one)
   );
   expect(found.ok && found.value.map((site) => site.name)).toEqual(['Offsite']);
   return { refused, left: left.map(({ places, archived }) => ({ places: placeNames(places), archived })) };
