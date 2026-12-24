@@ -70,6 +70,13 @@ describe('a web page too large to keep its form', () => {
     expect(flattenedPage('Venue | Cost')).toBe(`${SAID}\n\nVenue | Cost`);
   });
 
+  it('that is the text of a mail says so, also beside its note', () => {
+    const said = SAID.replace('This page', 'This mail');
+
+    expect(flattenedPage('Venue', 'mail')).toBe(`${said}\n\nVenue`);
+    expect(besideTheNote(flattenedPage('Venue', 'mail'))).toBe(`${said.replace('Open the file itself', 'Open the file beside this note')}\n\nVenue`);
+  });
+
   it('that holds no text stays empty, so that its note says that there was none', () => {
     expect(flattenedPage(' \n')).toBe(' \n');
   });

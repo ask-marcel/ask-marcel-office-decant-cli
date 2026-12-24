@@ -204,6 +204,12 @@ describe('a web page that is too large to keep its form', () => {
     60_000
   );
 
+  it('is called a mail when it is the text of one', async () => {
+    const text = textFrom(await child.bytes(new TextEncoder().encode(LARGE), 'mail.html', {}), 'mail');
+
+    expect(text.ok && text.value).toMatch(/^_This mail is too large to keep its form in this note: /);
+  }, 60_000);
+
   it('says it in a zip as well', async () => {
     const path = join(scratch, 'Page.zip');
     await Bun.write(path, zipOf('Venues.html', LARGE));
