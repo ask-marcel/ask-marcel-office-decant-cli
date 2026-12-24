@@ -29,7 +29,6 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { PlanReader } from './ports/plan-reader.ts';
 import type { Progress } from './ports/progress.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -48,7 +47,8 @@ import { inReadOrder, readDetails, unreadTasks } from './plan-details.ts';
 import type { DetailedRead, TaskRead } from './plan-details.ts';
 import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'plan' as const;
@@ -86,12 +86,11 @@ export type SyncPlanDeps = {
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
 // `recordChanges` takes the row of each task the run adds, changes or removes, before the state save
 // that holds the task.
-export type SyncPlanInput = {
+export type SyncPlanInput = RunFiles & {
   readonly plan: Plan;
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly formerTitle?: string;
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncPlan = (input: SyncPlanInput) => Promise<Result<SourceRun, StepError>>;
@@ -289,17 +288,26 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
 
 // `rows` wait for the next state save, which hands them over first: a row is on disk before the state
 // that stops the next run from giving it again.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PlanState; readonly rows: ReadonlyArray<Change> };
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: PlanState;
+  // The ledger as the run found it: an item out of tries since then is one this run gave up on.
+  readonly before: PlanState['retry'];
+  readonly rows: ReadonlyArray<Change>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
 const save = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
-  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, progressing.rows, { kind: KIND, source: input.plan.title, notes });
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${roots.root}/${PLAN_STATE_FILE}`, serializePlanState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
@@ -410,7 +418,7 @@ const triedReadsOf = (state: PlanState, entries: ReadonlyArray<Writing>, names: 
     [...unreadTasks(entries.map(({ read }) => read)), ...owing],
     today
   );
-  return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
+  return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, before: state.retry, rows: [] };
 };
 
 const boardOwed = (changed: number, state: PlanState, former: Roots | undefined): boolean => changed > 0 || state.lastRun.length === 0 || former !== undefined;

@@ -38,8 +38,8 @@ import type { LastTries } from './last-tries.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
@@ -67,12 +67,11 @@ export type SyncNotebookDeps = {
 
 // Only pages last changed on or after `since` are written; absent, every page is.
 // `recordChanges` takes the rows of the pages, before each save of the state; absent, no row is kept.
-export type SyncNotebookInput = {
+export type SyncNotebookInput = RunFiles & {
   readonly notebook: Notebook;
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly since?: string;
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncNotebook = (input: SyncNotebookInput) => Promise<Result<SourceRun, StepError>>;
@@ -293,12 +292,20 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
 
 // `rows` wait for the next state save, which hands them over first: a row is on disk before the state
 // that stops the next run from giving it again.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: NotebookState; readonly rows: ReadonlyArray<Change> };
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: NotebookState;
+  // The ledger as the run found it: an item out of tries since then is one this run gave up on.
+  readonly before: NotebookState['retry'];
+  readonly rows: ReadonlyArray<Change>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
@@ -325,7 +332,8 @@ const stampNotes = async (deps: SyncNotebookDeps, input: SyncNotebookInput, done
 };
 
 const save = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
-  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, progressing.rows, { kind: KIND, source: input.notebook.name, notes });
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${roots.root}/${NOTEBOOK_STATE_FILE}`, serializeNotebookState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
@@ -367,7 +375,13 @@ export const createSyncNotebook =
     // A section whose pages cannot be listed is asked for on every run: named as a failure for three
     // runs, then given up on.
     const tried = triedReads(state.retry, listing.listed, listing.unread);
-    const opening: Progressing = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
+    const opening: Progressing = {
+      summary: { ...EMPTY, failed: tried.tried },
+      notes: { ...NO_NOTES, failed: tried.failed },
+      state: { ...state, retry: tried.retry },
+      before: state.retry,
+      rows: [],
+    };
     const written = await writePages(deps, input, roots, opening, planned);
     deps.progress.done();
     if (!written.ok) return written;

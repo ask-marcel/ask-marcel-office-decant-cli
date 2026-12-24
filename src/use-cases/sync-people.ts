@@ -37,8 +37,8 @@ import type { Unread } from '../domain/retry-ledger.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
@@ -67,8 +67,7 @@ export type SyncPeopleDeps = {
   readonly lastRun?: string;
 };
 
-// `recordChanges` takes the rows of the pages, before each save of the state; absent, no row is kept.
-export type SyncPeopleInput = { readonly dryRun: boolean; readonly concurrency: number; readonly recordChanges?: RecordChanges };
+export type SyncPeopleInput = RunFiles & { readonly dryRun: boolean; readonly concurrency: number };
 
 export type SyncPeople = (input: SyncPeopleInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -243,17 +242,26 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
 
 // `rows` wait for the next state save, which hands them over first: a row is on disk before the state
 // that stops the next run from giving it again.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: PeopleState; readonly rows: ReadonlyArray<Change> };
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: PeopleState;
+  // The ledger as the run found it: an item out of tries since then is one this run gave up on.
+  readonly before: PeopleState['retry'];
+  readonly rows: ReadonlyArray<Change>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
 const save = async (deps: SyncPeopleDeps, input: SyncPeopleInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
-  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, progressing.rows, { kind: KIND, source: PEOPLE_NAME, notes });
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${peopleRoot(deps.kbRoot)}/${PEOPLE_STATE_FILE}`, serializePeopleState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
@@ -345,7 +353,7 @@ export const createSyncPeople =
     const written = await writePages(
       deps,
       input,
-      { summary: { ...EMPTY, failed: tried.tried }, notes: unread, state: { ...state, retry: tried.retry }, rows: [] },
+      { summary: { ...EMPTY, failed: tried.tried }, notes: unread, state: { ...state, retry: tried.retry }, before: state.retry, rows: [] },
       planned,
       fileOf
     );

@@ -38,7 +38,6 @@ import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { refusedStep } from './refused-step.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -68,7 +67,8 @@ import type { LastTries } from './last-tries.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll, recordRows } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { countRepairedCards } from './find-cut-cards.ts';
 import type { CutCards } from './find-cut-cards.ts';
 import { withWholeLists } from './find-cut-events.ts';
@@ -103,7 +103,7 @@ export type SyncCalendarDeps = {
 // written, and the cursor moves past them, because Outlook's delta cannot narrow by date.
 // `recordChanges` takes the row of each event the run adds, changes or removes, before the state save
 // that holds the event.
-export type SyncCalendarInput = { readonly dryRun: boolean; readonly concurrency: number; readonly since?: string; readonly recordChanges?: RecordChanges };
+export type SyncCalendarInput = RunFiles & { readonly dryRun: boolean; readonly concurrency: number; readonly since?: string };
 
 export type SyncCalendar = (input: SyncCalendarInput) => Promise<Result<SourceRun, StepError>>;
 
@@ -536,6 +536,8 @@ type Progressing = {
   readonly summary: RunSummary;
   readonly notes: RunNotes;
   readonly state: CalendarState;
+  // The ledger as the run found it: an item out of tries since then is one this run gave up on.
+  readonly before: CalendarState['retry'];
   readonly rows: ReadonlyArray<Change>;
   readonly given: ReadonlyArray<string>;
 };
@@ -544,12 +546,14 @@ const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing =
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
   given: [...carried.given, ...results.flatMap((done) => (done.rows ?? []).map((row) => row.key))],
 });
 
 const save = async (deps: SyncCalendarDeps, input: SyncCalendarInput, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
-  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, progressing.rows, { kind: KIND, source: CALENDAR_NAME, notes });
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, serializeCalendarState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
@@ -817,7 +821,7 @@ export const createSyncCalendar =
     const written = await writeChanged(
       deps,
       input,
-      fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, [...gone, notListed(notRead)]),
+      fold({ summary: EMPTY, notes: NO_NOTES, state, before: state.retry, rows: [], given: [] }, [...gone, notListed(notRead)]),
       all,
       askedFor(state, due, unnamed)
     );
