@@ -46,6 +46,24 @@ const comparable = (url: string): string => {
   return decoded(rebuilt).toLowerCase();
 };
 
+// The first word of the path of a site; the next one is its name. A link to a file can have more before them.
+const SITE_ROOTS: ReadonlySet<string> = new Set(['sites', 'teams', 'personal']);
+
+const siteUrlOfFile = (url: string): string => {
+  const address = addressOf(url);
+  const root = address?.segments.findIndex((segment) => SITE_ROOTS.has(segment.toLowerCase())) ?? -1;
+  const site = root === -1 ? [] : (address?.segments.slice(root, root + SITE_SEGMENTS) ?? []);
+  return site.length < SITE_SEGMENTS ? url : `${address?.origin}/${site.join('/')}`;
+};
+
+// Places that were refused, by a name or by the address of a file in them: each one time, by the address of
+// its site, and none that the list has.
+export const unlistedPlaces = (places: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const listed = new Set(known.map(comparable));
+  const bySite = new Map(places.map(siteUrlOfFile).map((place) => [comparable(place), place]));
+  return [...bySite].filter(([key]) => !listed.has(key)).map(([, place]) => place);
+};
+
 export const unlistedSiteUrls = (libraryUrls: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {
   const seen = new Set(known.map(comparable));
   const found: string[] = [];
