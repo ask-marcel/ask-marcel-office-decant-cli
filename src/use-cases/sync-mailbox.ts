@@ -1,4 +1,5 @@
 import { folderRoles } from '../domain/folder-role.ts';
+import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
 import { isExcludedFolder, syncableFolders } from '../domain/mail-folder.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
@@ -162,7 +163,7 @@ export const mailStatePath = (kbRoot: string): string => `${mailboxRoot(kbRoot)}
 
 export const loadMailboxState = async (files: Files, path: string, logger: Logger): Promise<MailboxState> => {
   const text = await files.readText(path);
-  if (!text.ok) return emptyMailboxState();
+  if (!text.ok) return { ...emptyMailboxState(), ...PICTURES_BROUGHT };
   const parsed = parseJson(text.value);
   if (!parsed.ok) return unusable(logger, parsed.error.kind);
   const state = parseMailboxState(parsed.value);
@@ -171,7 +172,7 @@ export const loadMailboxState = async (files: Files, path: string, logger: Logge
 
 const unusable = (logger: Logger, cause: string): MailboxState => {
   logger.warn('mail-state.unusable', { cause });
-  return emptyMailboxState();
+  return { ...emptyMailboxState(), ...PICTURES_BROUGHT };
 };
 
 const save = async (files: Files, path: string, state: MailboxState, dryRun: boolean): Promise<Result<void, StepError>> => {
