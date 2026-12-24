@@ -7,7 +7,7 @@ import type { Files, FilesError } from './ports/files.ts';
 const REST = 10;
 
 // A save under this many milliseconds costs nothing worth waiting for.
-const CHEAP_MS = 50;
+const CHEAP_MS = 5;
 
 // Saves a state whose text is made only when it lands: making the text of a large one takes long too.
 export type SaveState = (path: string, text: () => string) => Promise<Result<void, FilesError>>;
