@@ -290,3 +290,25 @@ describe('getting one file by the address Office gives it', () => {
     expect(got).toEqual({ ok: true, value: { path: 'kb/Picked/Files/Pepco/Shared Documents/Operations/QBR.docx.md' } });
   });
 });
+
+describe('getting one file that the source gives only in part', () => {
+  const BUSY = { kind: 'throttled', message: 'slow down' } as const;
+  const workbook = { '01QBR': item({ name: 'Budget.xlsx', path: 'Operations/Budget.xlsx' }), root: LIBRARY };
+
+  it('names the note and says which part was refused', async () => {
+    const { got } = await get({ items: workbook, failImages: BUSY });
+
+    expect(got).toEqual({
+      ok: true,
+      value: { path: 'kb/Picked/Files/Pepco/Shared Documents/Operations/Budget.xlsx.md', lost: 'the pictures could not be read: throttled: slow down' },
+    });
+  });
+
+  it('says nothing for a file that came whole, or for slides that Microsoft 365 does not render', async () => {
+    const whole = await get({ items: workbook });
+    const deck = await get({ items: { '01QBR': item({ name: 'QBR.pptx', path: 'Operations/QBR.pptx' }), root: LIBRARY }, failPdf: { kind: 'unrenderable', message: 'HTTP 406' } });
+
+    expect(whole.got.ok && 'lost' in whole.got.value).toBe(false);
+    expect(deck.got.ok && 'lost' in deck.got.value).toBe(false);
+  });
+});

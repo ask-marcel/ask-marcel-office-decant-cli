@@ -293,7 +293,9 @@ ask-marcel-office-sync get "C:\Users\me\Desktop\Roadmap.pptx"
 
 ask-marcel-office-sync prints the path of the markdown file on the standard output, and nothing else there. Thus a
 script or an agent can read the file immediately. The exit code is 0 for success. If ask-marcel-office-sync cannot
-get the item, it prints the cause and the exit code is 1. The cause has the same words as the
+get the item, it prints the cause and the exit code is 1. If Microsoft 365 refuses only the pictures or the scanned
+pages of a file, the text is there and the exit code is 0. A line on stderr that starts with `warning: ` says what is
+missing: get the file again later. The cause has the same words as the
 report of a sync. If no file is at the address, or if you
 cannot open the file, the cause is `no file is at this address, or you cannot open it`. Microsoft 365
 gives the same answer for the two conditions. The cause ends with the words of Microsoft 365, for

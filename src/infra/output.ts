@@ -25,3 +25,8 @@ const forTerminal = (text: string): string => [...text].filter(isPrintable).join
 export const printLine = (text: string): void => {
   process.stdout.write(`${forTerminal(text)}\n`);
 };
+
+// A line for the person beside the answer of a command, which a script reads alone on stdout.
+export const printNotice = (text: string): void => {
+  process.stderr.write(`${forTerminal(text)}\n`);
+};

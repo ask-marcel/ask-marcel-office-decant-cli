@@ -4,9 +4,10 @@ import { libraryFolderOf, officeDocumentOf } from '../domain/get-target.ts';
 import type { OfficeDocument } from '../domain/get-target.ts';
 import { disambiguateSegment, fitSegment, idHash, safeRelPath, safeSegment } from '../domain/kb-path.ts';
 import { readableReason, skipReason } from '../domain/report.ts';
+import { lacksRefusedPart } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import type { ConvertFile, Placement } from './convert-file.ts';
+import type { ConvertFile, ConvertOutcome, Placement } from './convert-file.ts';
 import type { DriveReader, DriveReaderError, ItemRef } from './ports/drive-reader.ts';
 import type { StepError } from './ports/step-error.ts';
 
@@ -15,8 +16,8 @@ import type { StepError } from './ports/step-error.ts';
 // then sync the whole library the file came from.
 export const PICKED_FILES = 'Picked/Files';
 
-// The note of what was fetched, for the caller to read next.
-export type Got = { readonly path: string };
+// The note of what was fetched, for the caller to read next, and what the source refused of the file.
+export type Got = { readonly path: string; readonly lost?: string };
 
 export type GetFileDeps = {
   readonly drive: Pick<DriveReader, 'fromLink' | 'filesNamed' | 'item'>;
@@ -46,7 +47,13 @@ const folderOf = async (deps: GetFileDeps, driveId: string): Promise<string> => 
 
 // What stands for the whole file when the conversion names it (the folder of an archive), else the
 // markdown among what the conversion wrote, or the first file when it wrote none.
-export const noteOf = (primary: string | undefined, outputs: ReadonlyArray<string>): string => primary ?? outputs.find((path) => path.endsWith('.md')) ?? outputs[0] ?? '';
+const noteOf = (primary: string | undefined, outputs: ReadonlyArray<string>): string => primary ?? outputs.find((path) => path.endsWith('.md')) ?? outputs[0] ?? '';
+
+// A get asks one time, so what was refused is said now: no later run brings it.
+export const gotOf = (outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>): Got => ({
+  path: noteOf(outcome.primary, outcome.outputs),
+  ...(outcome.lost !== undefined && lacksRefusedPart(outcome.lost) ? { lost: outcome.lost } : {}),
+});
 
 // How many times the kind of the file writes its name along one path. The size plays no part: a file
 // too large is refused by the conversion, which says so.
@@ -117,5 +124,5 @@ export const createGetFile =
     const outcome = await deps.convertFile({ item, driveId: ref.driveId, site: 'Picked', library: folder, maxBytes: input.maxBytes, ...placed });
     if (outcome.kind === 'failed') return failed('convert', 'failed', readableReason(outcome.reason));
     if (outcome.kind === 'skipped') return failed('convert', outcome.reason, skipReason(outcome.reason, input.maxBytes, item.name));
-    return ok({ path: noteOf(outcome.primary, outcome.outputs) });
+    return ok(gotOf(outcome));
   };

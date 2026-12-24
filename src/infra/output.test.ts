@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { printLine } from './output.ts';
+import { printLine, printNotice } from './output.ts';
 
 const originalWrite = process.stdout.write.bind(process.stdout);
 
@@ -54,5 +54,25 @@ describe('printing what the operator asked to see', () => {
     printLine('  2) 工作组网站');
 
     expect(written).toEqual(['  2) 工作组网站\n']);
+  });
+});
+
+describe('a line beside the answer of a command', () => {
+  const originalError = process.stderr.write.bind(process.stderr);
+
+  afterEach(() => {
+    process.stderr.write = originalError;
+  });
+
+  it('goes to stderr with its newline and no control character, and leaves stdout alone', () => {
+    const answered: string[] = [];
+    const said: string[] = [];
+    process.stdout.write = (chunk: string): boolean => answered.push(chunk) > 0;
+    process.stderr.write = (chunk: string): boolean => said.push(chunk) > 0;
+
+    printNotice('warning: slow \u001b[Adown');
+
+    expect(said).toEqual(['warning: slow [Adown\n']);
+    expect(answered).toStrictEqual([]);
   });
 });
