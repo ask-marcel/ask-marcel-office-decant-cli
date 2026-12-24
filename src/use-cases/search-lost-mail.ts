@@ -11,7 +11,7 @@ import { joinedUnresolved } from '../domain/unresolved-mail.ts';
 import { ok } from '../domain/result.ts';
 import { isBefore } from '../domain/sync-window.ts';
 import { FILTERED_CEILING } from './filtered-ceiling.ts';
-import { expiredCursor } from './graph-status.ts';
+import { expiredCursor, notFound } from './graph-status.ts';
 import type { Logger } from './ports/logger.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
@@ -21,12 +21,16 @@ export type SearchDeps = { readonly reader: MailReader; readonly logger: Logger;
 
 export type SearchInput = {
   readonly folders: ReadonlyArray<MailFolder>;
+  // The folders among them that no list of this run named, for one was refused, and whether one was: a folder
+  // that nobody knows can be there then. Absent, every list came.
+  readonly unlisted?: ReadonlySet<string>;
+  readonly listed?: boolean;
   readonly since: string | undefined;
   readonly save: (state: MailboxState) => Promise<Result<void, StepError>>;
 };
 
 // `found` is the conversations the search asks for, given by the run that read all it could, and `whole`
-// says that it read each folder to its end. `refused` names each folder it stopped in.
+// says that it read each folder of the mailbox to its end. `refused` names each folder it stopped in.
 export type Searched = {
   readonly state: MailboxState;
   readonly found?: ReadonlyArray<string>;
@@ -60,7 +64,10 @@ const after = (at: SearchedFolder, page: MailDeltaPage, seen: Set<string>): Sear
   return { id: at.id, next: page.nextLink, ...(read === undefined ? {} : { read }) };
 };
 
+const NONE_UNLISTED: ReadonlySet<string> = new Set();
+
 type Asking = {
+  readonly unlisted: ReadonlySet<string>;
   readonly since: string | undefined;
   readonly isLost: (message: FoundMail) => boolean;
   readonly keep: (search: LostMailSearch) => Promise<Result<void, StepError>>;
@@ -93,6 +100,8 @@ const searchFolder = async (deps: SearchDeps, folder: MailFolder, from: LostMail
     const kept = pages > 0 && pages % PAGES_A_SAVE === 0 ? await asking.keep(search) : ok(undefined);
     if (!kept.ok) return kept;
     const further = await pageFurther(deps, read.at, read, asking);
+    // A folder that no list named, and that is gone, was deleted since: nothing is left to read of it.
+    if (!further.ok && asking.unlisted.has(folder.id) && notFound(further.error)) return ok({ search: { ...search, done: [...from.done, folder.id], at: rest } });
     if (!further.ok) return ok({ search, refused: further.error });
     read = further.value;
     pages += 1;
@@ -133,7 +142,7 @@ const searchFolders = async (deps: SearchDeps, owed: ReadonlyArray<MailFolder>, 
 // What was found is asked for once no folder is left but the refused ones, like a conversation whose
 // headers were refused. One that is kept already has the messages of both: the kept ones can be gone by the
 // time it is asked for. A search that read no folder to its end knows nothing yet, so it says nothing.
-const handedOn = (state: MailboxState, folders: ReadonlyArray<MailFolder>, { search, refused, cut }: FoldersSearch): Searched => {
+const handedOn = (state: MailboxState, { folders, listed }: SearchInput, { search, refused, cut }: FoldersSearch): Searched => {
   if (cut) return { state: { ...state, lostMail: search }, refused };
   const missing = Object.entries(conversationsFound(search.found)).filter(([id]) => threadOfConversation(state, id) === undefined);
   const silent = search.done.length === 0 || (missing.length === 0 && search.told === true);
@@ -144,7 +153,7 @@ const handedOn = (state: MailboxState, folders: ReadonlyArray<MailFolder>, { sea
     const kept = state.unresolved?.[id];
     return [id, kept === undefined ? entry : joinedUnresolved(entry, kept)] as const;
   });
-  const whole = folders.every((folder) => search.done.includes(folder.id));
+  const whole = listed !== false && folders.every((folder) => search.done.includes(folder.id));
   return {
     state: { ...state, ...left, unresolved: { ...state.unresolved, ...Object.fromEntries(joined) } },
     ...(silent ? {} : { found: missing.map(([id]) => id), whole }),
@@ -162,10 +171,15 @@ export const searchLostMail = async (deps: SearchDeps, input: SearchInput, state
   const owed = owedFolders(state, lostMail, input.folders);
   deps.progress.start(owed.length, SEARCHING);
   const keep = async (now: LostMailSearch): Promise<Result<void, StepError>> => input.save({ ...state, lostMail: now });
-  const read = await searchFolders(deps, owed, lostMail, { since: input.since, isLost: (message) => isLostIn(state, input.since, message), keep });
+  const read = await searchFolders(deps, owed, lostMail, {
+    unlisted: input.unlisted ?? NONE_UNLISTED,
+    since: input.since,
+    isLost: (message) => isLostIn(state, input.since, message),
+    keep,
+  });
   deps.progress.done();
   if (!read.ok) return read;
-  const searched = handedOn(state, input.folders, read.value);
+  const searched = handedOn(state, input, read.value);
   deps.logger.info('mail.searched', { owed: owed.length, refused: searched.refused.length, messages: read.value.search.found.length });
   const saved = await input.save(searched.state);
   return saved.ok ? ok(searched) : saved;

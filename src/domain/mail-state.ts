@@ -346,14 +346,14 @@ export const withFolderCursor = (state: MailboxState, folderId: string, name: st
   folders: { ...state.folders, [folderId]: { name, ...(deltaLink === undefined ? {} : { deltaLink }), ...(filtered === undefined ? {} : { filtered }) } },
 });
 
-// The folders this sweep passed over, as the listing named them, in place of the ones before. By id,
-// so a listing that gives the same folders in another order leaves the state file as it was.
 // A folder that the mailbox no longer has.
 export const withoutFolder = (state: MailboxState, folderId: string): MailboxState => ({
   ...state,
   folders: Object.fromEntries(Object.entries(state.folders).filter(([id]) => id !== folderId)),
 });
 
+// The folders this sweep passed over, as the listing named them, in place of the ones before. By id,
+// so a listing that gives the same folders in another order leaves the state file as it was.
 export const withUnsweptFolders = (state: MailboxState, folders: ReadonlyArray<MailFolder>): MailboxState => ({
   ...state,
   unsweptFolders: Object.fromEntries(folders.map((folder) => [folder.id, folder.name] as const).toSorted(([left], [right]) => compareText(left, right))),

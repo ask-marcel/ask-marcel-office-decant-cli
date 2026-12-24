@@ -451,7 +451,17 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps.files, statePath, { ...kept, since: input.since }, false);
   const searched = input.dryRun
     ? ok<Searched>({ state: reached, refused: [] })
-    : await searchLostMail(deps, { folders: folders.value.swept, since: input.since, save: saveSearch }, reached);
+    : await searchLostMail(
+        deps,
+        {
+          folders: folders.value.swept,
+          unlisted: folders.value.unlisted,
+          listed: folders.value.refused.length === 0,
+          since: input.since,
+          save: saveSearch,
+        },
+        reached
+      );
   if (!searched.ok) return searched;
   const named = searched.value.state;
   deps.progress.start(folders.value.swept.length, SWEEPING);
