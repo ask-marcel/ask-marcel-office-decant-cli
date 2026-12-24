@@ -31,6 +31,7 @@ import type { SourceKind } from '../domain/sync-state.ts';
 import { isByOrderOnly } from '../domain/update-scope.ts';
 import type { ChosenStore } from './chosen-store.ts';
 import type { StepError } from './ports/step-error.ts';
+import { withSaved } from './stopped-run.ts';
 import type { RefusedPart, SourceRun } from './sync-site.ts';
 
 // What a run knows of the sources that were chosen and are not in the copy yet. It is written down before
@@ -178,9 +179,10 @@ const errorText = (error: StepError): string => (error.cause === IN_PLAIN_WORDS 
 
 // A whole source, or a list of them, that was refused: how it is told, from what it was before.
 const refusalTold = (source: Named, name: string, before: Refusal, after: Refusal, error: StepError): SettledRun => {
-  if (hasNoAccess(before)) return {};
-  if (justLostAccess(before, after)) return { run: withLastRefusal(quiet(source, name), { path: name, reason: '', place: name }, error.status, errorText(error)) };
-  return { run: failedRun(source, name, errorText(error)), error };
+  const told = withSaved(quiet(source, name), error.saved);
+  if (hasNoAccess(before)) return error.saved === undefined ? {} : { run: told };
+  if (justLostAccess(before, after)) return { run: withLastRefusal(told, { path: name, reason: '', place: name }, error.status, errorText(error)) };
+  return { run: withSaved(failedRun(source, name, errorText(error)), error.saved), error };
 };
 
 const afterRefusal = <T extends Refusal>(entry: T, error: StepError, today: string): T => ({ ...(lasts(error) ? refusedOn(entry, today) : entry), reason: errorText(error) });
@@ -253,7 +255,7 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   };
   const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, StepError>> => {
     const key = sourceKey(source);
-    const failed: SettledRun = { run: failedRun(source, sourceLabel(source), errorText(error)), error };
+    const failed: SettledRun = { run: withSaved(failedRun(source, sourceLabel(source), errorText(error)), error.saved), error };
     // A wrong answer leaves what was chosen as it was before this run.
     if (error.cause === NO_CHOICE && QUESTIONS.has(error.step)) return told(() => atFirst, failed);
     // The whole list of the chats came, and the name is no chat in it: it is said, and only the name goes.
@@ -304,7 +306,7 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
 export const NO_FIRST_COPY: FirstCopy = {
   held: () => NOTHING_CHOSEN,
   change: async () => ok(undefined),
-  settle: async (source, outcome) => ok(outcome.ok ? { run: outcome.value } : { run: failedRun(source, sourceLabel(source), errorText(outcome.error)), error: outcome.error }),
+  settle: async (source, outcome) => ok(outcome.ok ? { run: outcome.value } : { run: withSaved(failedRun(source, sourceLabel(source), errorText(outcome.error)), outcome.error.saved), error: outcome.error }),
   refuse: async (asked, error) => {
     const source = askedSource(asked);
     return ok({ run: failedRun(source, source.name, errorText(error)), error });

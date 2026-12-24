@@ -25,6 +25,8 @@ import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { PickerView } from './ports/picker-view.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { RecordProblems } from './ports/record-problems.ts';
+import type { ProblemSource } from '../domain/problem-row.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
@@ -40,6 +42,7 @@ import type { PlanReader } from './ports/plan-reader.ts';
 import type { Plan } from '../domain/planner.ts';
 import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Notebook } from '../domain/onenote.ts';
+import { reportedOf } from './stopped-run.ts';
 import type { SyncTeam } from './sync-team.ts';
 import type { SyncTodo } from './sync-todo.ts';
 import type { SourceRun, SyncSite } from './sync-site.ts';
@@ -204,9 +207,18 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
   return ok(chosen.value.indices.flatMap((index) => (channels[index] === undefined ? [] : [channels[index]])));
 };
 
-// One source with the two files of the run.
-const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<Result<SourceRun, StepError>>): Promise<Result<SourceRun, StepError>> =>
-  source({ recordChanges: input.recordChanges, recordProblems: input.recordProblems });
+// One source with the two files of the run. One that stops part way takes with its error what it recorded
+// last, which is all that it could not get so far.
+const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<Result<SourceRun, StepError>>): Promise<Result<SourceRun, StepError>> => {
+  let saved: ProblemSource | undefined;
+  const recordProblems: RecordProblems = async (problems) => {
+    const recorded = (await input.recordProblems?.(problems)) ?? ok(undefined);
+    if (recorded.ok) saved = problems;
+    return recorded;
+  };
+  const summary = await source({ recordChanges: input.recordChanges, recordProblems });
+  return summary.ok || saved === undefined ? summary : err({ ...summary.error, saved });
+};
 
 // The same rule a site's libraries follow: asked about only when this team is the one thing chosen.
 const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): Promise<Result<ReadonlyArray<ChannelSummary>, StepError>> => {
@@ -1374,7 +1386,7 @@ export const createRunSync =
       : settings;
     // A stopped run still reports: the sources it got through wrote their documents, and the file
     // says where it stopped so a short report is not read as a complete one.
-    const ran = summaries.ok ? summaries.value : (summaries.error.ran ?? []);
+    const ran = reportedOf(summaries);
     const stopped = summaries.ok ? undefined : `${summaries.error.step}: ${summaries.error.message}`;
     const path = await deps.writeGlobalReport({ ran, dryRun: input.dryRun, stopped });
     const left = leftBehind(ran);

@@ -1068,6 +1068,9 @@ first: files of a kind this tool does not read, files above the size cap, files 
 password, the stubs Office leaves beside an open document, files that could not be read, and files
 moved aside because the source no longer has them.
 
+When a source stops part way, for example because the disk is full, `kb/_sync-report.md` also names what
+that source could not get before it stopped.
+
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
 in all. This applies to each source, except to the messages of a chat and to a mail conversation that is not
 filed yet, which each run asks for again.
