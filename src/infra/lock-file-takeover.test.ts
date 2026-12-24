@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLockFileAt } from './lock-file.ts';
@@ -35,14 +35,32 @@ describe('the delete of a lock that holds nothing', () => {
     expect(readdirSync(folder)).toStrictEqual(['.sync.lock']);
   });
 
-  it('waits for a run that writes its lock at this moment', async () => {
-    const folder = folderWith({ '.sync.lock': '' });
-    const removing = lockIn(folder).remove('');
-    await Bun.sleep(50);
-    writeFileSync(join(folder, '.sync.lock'), OLD);
+  it('leaves a lock with no text or a cut one for a minute, because a run can be writing it', async () => {
+    for (const text of ['', '{"pid":']) {
+      const folder = folderWith({ '.sync.lock': text });
+      const removed = await lockIn(folder).remove(text);
 
-    expect((await removing).ok).toBe(false);
-    expect(readFileSync(join(folder, '.sync.lock'), 'utf8')).toBe(OLD);
+      expect(removed.ok === false && removed.error.message).toBe('another process writes it now. Run again in one minute');
+      expect(readdirSync(folder)).toStrictEqual(['.sync.lock']);
+
+      const before = new Date(Date.now() - 61_000);
+      utimesSync(join(folder, '.sync.lock'), before, before);
+      expect((await lockIn(folder).remove(text)).ok).toBe(true);
+    }
+  });
+
+  it('a cut lock that is gone in the meantime is no lock to delete', async () => {
+    const folder = folderWith({});
+
+    expect((await lockIn(folder).remove('')).ok).toBe(false);
+    expect(readdirSync(folder)).toStrictEqual([]);
+  });
+
+  it('a run whose lock another one took over before its text was in the file does not have it', async () => {
+    const folder = folderWith({});
+    const lock = createLockFileAt(join(folder, '.sync.lock'), async (path) => writeFileSync(path, OLD));
+
+    expect(await lock.create('{"pid":2}\n')).toStrictEqual({ ok: true, value: 'exists' });
   });
 
   it('is for one run: another one that runs has the right to it', async () => {
@@ -50,7 +68,7 @@ describe('the delete of a lock that holds nothing', () => {
       const folder = folderWith({ '.sync.lock': OLD, [RIGHT]: owner });
       const removed = await lockIn(folder).remove(OLD);
 
-      expect(removed.ok === false && removed.error.message).toBe('another process takes this lock');
+      expect(removed.ok === false && removed.error.message).toBe(`another process takes it now. When this message stays, delete ${join(folder, RIGHT)}`);
       expect(new Set(readdirSync(folder))).toStrictEqual(new Set(['.sync.lock', RIGHT]));
     }
   });
