@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createNoProgress, createNoStatus, createProgressBar, createStatusLine } from './progress-bar.ts';
+import { createNoProgress, createNoStatus, createProgressBar, createStatusLine, withCount } from './progress-bar.ts';
 
 const capture = (): { readonly bar: ReturnType<typeof createProgressBar>; readonly writes: string[] } => {
   const writes: string[] = [];
@@ -345,5 +345,53 @@ describe('saying what a long listing is doing while it does it', () => {
 describe('a run with no terminal to draw on', () => {
   it('says nothing at all, so a piped or scheduled listing stays clean', () => {
     expect(createNoStatus()('Reading the sites you belong to…')).toBeUndefined();
+  });
+});
+
+describe('a line printed while a block is on the screen', () => {
+  const shownBy = (): { readonly bar: ReturnType<typeof createProgressBar>; readonly writes: string[]; readonly say: (line: string) => void } => {
+    const { bar, writes } = capture();
+    return { bar, writes, say: (line) => bar.aside(() => writes.push(`${line}\n`)) };
+  };
+
+  it('takes the place of the block, which is drawn again below it', () => {
+    const { bar, writes, say } = shownBy();
+    bar.start(3, 'Converting');
+    bar.begin('a.docx');
+    bar.begin('b.docx');
+    writes.length = 0;
+    say('wait: 60 s');
+
+    expect(writes.slice(0, 2)).toEqual(['\x1b[2A\r\x1b[J', 'wait: 60 s\n']);
+    expect(writes[2]).toStartWith('\r');
+    expect(rowsShown(writes[2])).toEqual(['Converting 0/3 (2 running)', '  a.docx', '  b.docx']);
+  });
+
+  it('is printed as it is when no block is there', () => {
+    const { bar, writes, say } = shownBy();
+    say('start: chats');
+    bar.start(1, 'Converting');
+    bar.step('a.docx');
+    bar.done();
+    writes.length = 0;
+    say('stop: chats');
+
+    expect(writes).toEqual(['stop: chats\n']);
+  });
+});
+
+describe('the count of what is done', () => {
+  it('starts again with each kind of thing, and a progress with no block prints a line at once', () => {
+    const counted = withCount(createNoProgress());
+    const lines: string[] = [];
+    counted.start(3, 'Reading');
+    counted.step('a');
+    counted.step('b');
+    counted.aside(() => lines.push('still'));
+
+    expect(counted.counted()).toEqual({ done: 2, total: 3 });
+    expect(lines).toEqual(['still']);
+    counted.start(5, 'Writing');
+    expect(counted.counted()).toEqual({ done: 0, total: 5 });
   });
 });

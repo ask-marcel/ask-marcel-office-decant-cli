@@ -149,6 +149,9 @@ export const renderSourceWait = (at: string, kind: string | undefined, ms: numbe
 export const renderWaitRefused = (at: string, kind: string | undefined, ms: number): string =>
   `busy: ${at} ${kind ?? 'sources'}, Microsoft asks for a wait of ${Math.round(ms / 1000)} s, too long for this run`;
 
+// How much is done as the progress bar counts it: the source can count more than one kind of thing in turn.
+export const renderSourceAlive = (at: string, kind: string, done: number, total: number): string => ['still:', at, kind, ...(total === 0 ? [] : [`${done}/${total}`])].join(' ');
+
 export const renderSourceStop = (at: string, kind: string): string => `stop: ${at} ${kind}, Microsoft was busy or silent for too long`;
 
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
