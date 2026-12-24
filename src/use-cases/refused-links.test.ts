@@ -62,6 +62,28 @@ describe('the list of the linked files that a source refused', () => {
     expect(listOn(files)).toEqual([entry({ days: 3 }), entry({ where: 't2', asked: '2026-09-11' })]);
   });
 
+  it('takes in what each note says, one after the other, and writes the same list only one time', async () => {
+    const { links, files } = await look(await withList([]), [note()]);
+    const writes = files.writeLog.length;
+
+    for (const where of ['t1', 't2', 't2']) await links.note(where, [ITEM]);
+
+    expect(listOn(files)).toEqual([entry({ asked: '2026-09-11' }), entry({ where: 't2', asked: '2026-09-11' })]);
+    expect(files.writeLog).toHaveLength(writes + 2);
+  });
+
+  it('names a note one time when two of its files open, and asks for them no more on that day', async () => {
+    const second = { driveId: 'b!one', itemId: '01DEF' };
+    const files = await withList([entry(), entry({ link: second })]);
+    const file = { id: '01ABC', name: 'Venue.docx', kind: 'file' as const, size: 1, path: 'Venue.docx', lastModified: '', cTag: 'c1', webUrl: '' };
+    const probe = createDriveReaderFake({ items: { '01ABC': file, '01DEF': { ...file, id: '01DEF' } } });
+
+    const { opened } = await askRefusedLinks({ probe, files, clock: createClockFake('2026-09-11T08:00:00Z'), logger: createLoggerFake() }, 'kb/Mailbox', [note()]);
+
+    expect(opened).toEqual(['t1']);
+    expect(listOn(files)).toEqual([entry({ asked: '2026-09-11' }), entry({ link: second, asked: '2026-09-11' })]);
+  });
+
   it('takes from the cards of version 0.3.0 only the files that a card names as no access', async () => {
     const cases: ReadonlyArray<readonly [string, LinkingNote, number]> = [
       [`> ${NO_ACCESS_REASON}`, note(), 1],
@@ -74,6 +96,17 @@ describe('the list of the linked files that a source refused', () => {
       await files.writeText(CARD, card);
       expect((await look(files, [held])).probe.calls).toHaveLength(calls);
     }
+  });
+
+  it('looks only at the card of the file, and passes over one that cannot be read', async () => {
+    const files = createFilesFake();
+    const attached = 'kb/Mailbox/threads/t1/Venue.docx.md';
+    await files.writeText(attached, 'an attachment of the same name');
+    expect((await look(files, [note()])).probe.calls).toHaveLength(0);
+
+    files.written.delete(LIST);
+    await files.writeText(CARD, NO_ACCESS_REASON);
+    expect((await look(files, [note({ files: [attached, CARD] })])).probe.calls).toHaveLength(1);
   });
 
   it('finds the card of such a file among the files of its note, and keeps where the file is', async () => {

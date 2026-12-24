@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isDue, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from './refused-link.ts';
+import { isDue, keyOf, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from './refused-link.ts';
 import { problemLines } from './problem-row.ts';
 import { NO_ACCESS_REASON, withLastRead, withPerhapsLastRead } from './report.ts';
 import type { RefusedLink } from './refused-link.ts';
@@ -34,12 +34,18 @@ describe('the linked files that a source refused', () => {
     expect(refusedNow(known, 't1', [ADDRESS], '2026-09-10')).toEqual([other, entry({ link: ADDRESS })]);
   });
 
+  it('are kept under the drive and the item, or under the address, in a file with a version', () => {
+    expect([keyOf(ITEM), keyOf(ADDRESS)]).toEqual(['b!one:01ABC', 'https://contoso.sharepoint.com/x']);
+    expect(serializeRefusedLinks([])).toBe('{\n  "version": 1,\n  "links": []\n}\n');
+  });
+
   it('are read back as they were written, without an entry that is not whole', () => {
     const links = [entry(), entry({ link: ADDRESS })];
     expect(parseRefusedLinks(JSON.parse(serializeRefusedLinks(links)))).toEqual(links);
 
     const broken = [
       undefined,
+      { where: 't1', days: 1, asked: '2026-09-10' },
       { ...entry(), where: 1 },
       { ...entry(), days: '1' },
       { ...entry(), asked: 1 },
