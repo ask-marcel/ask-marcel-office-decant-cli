@@ -77,6 +77,18 @@ describe('a list of chats that Teams cuts short', () => {
     expect((await run(files, [VENUE], true, {})).summary.failed).toBe(1);
   });
 
+  it('is named one more time when the person begins to follow every chat', async () => {
+    const files = createFilesFake();
+    await run(files, [BUDGET, VENUE], false, { chat: 'Venue' });
+    expect((await run(files, [BUDGET], true, {})).summary.failed).toBe(1);
+    expect((await run(files, [BUDGET], true, {})).summary.failed).toBe(0);
+
+    const { summary, notes } = await run(files, [BUDGET], true, { all: true });
+    expect(summary.failed).toBe(1);
+    expect(notes.failed[0]?.reason).toStartWith('Teams said that there are more chats');
+    expect((await run(files, [BUDGET], true, { all: true })).summary.failed).toBe(0);
+  });
+
   it('is named by the next run when the first one was killed before its end', async () => {
     const files = createFilesFake();
     const full = {
