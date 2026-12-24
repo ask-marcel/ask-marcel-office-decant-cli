@@ -26,6 +26,7 @@ import '../src/infra/files-bun.ts';
 import '../src/infra/group-reader-marcel.ts';
 import '../src/infra/list-reader-marcel.ts';
 import '../src/infra/local-file-reader.ts';
+import '../src/infra/lock-beat.ts';
 import '../src/infra/lock-file.ts';
 import '../src/infra/logger.ts';
 import '../src/infra/mail-reader-marcel.ts';
