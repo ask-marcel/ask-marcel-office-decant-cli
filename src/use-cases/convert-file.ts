@@ -18,6 +18,7 @@ import {
   isDamagedPdf,
   kbDocument,
 } from '../domain/kb-document.ts';
+import { readOrSaid } from '../domain/nothing-read.ts';
 import { fitSegment, safeRelPath, safeSegment } from '../domain/kb-path.ts';
 import type { ArchiveCut, SkipReason, Unread } from '../domain/report.ts';
 import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
@@ -171,7 +172,7 @@ const convertDocument = async (context: Context): Promise<ConvertOutcome> => {
   saying(context, 'reading the text');
   const converted = await context.deps.reader.markdown(ref, { pictures: picturesInText(context.name) });
   if (!converted.ok) return failure(converted.error);
-  const body = converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value;
+  const body = readOrSaid(converted.value, { name: context.name, size: context.input.item.size });
   const kept = largeSheets(body).length === 0 ? undefined : await context.deps.reader.bytes(ref);
   if (kept?.ok === true) return writeBesideRaw(context, kept.value, body);
   if (kept !== undefined) context.lost.push(`the file could not be kept: ${kept.error.kind}: ${kept.error.message}`);
@@ -368,7 +369,10 @@ const writeArchiveEntries = async (context: Context, folder: string, archivePath
     context.tooLarge.push(...largeSheets(entry.text ?? '').map((sheet) => `${entry.path}: ${sheet}`));
     // A page someone saved out of Outlook and zipped keeps each link Outlook wrapped, and the wrapper
     // comes off as it does in mail. A link to another member leads to the file written for it.
-    const written = await context.deps.files.writeText(file, kbDocument(stamp, linkMembers(unwrapSafelinks(entry.text ?? entry.note ?? NO_TEXT_NOTE), entry.path, files)));
+    const written = await context.deps.files.writeText(
+      file,
+      kbDocument(stamp, linkMembers(unwrapSafelinks(readOrSaid(entry.text ?? entry.note ?? '', { name: entry.path })), entry.path, files))
+    );
     if (!written.ok) return failure(written.error);
     outputs.push(file);
   }
