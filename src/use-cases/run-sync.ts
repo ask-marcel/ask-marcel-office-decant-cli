@@ -501,7 +501,9 @@ const refusedAsk = async (copy: FirstCopy, asked: Asked, error: StepError, first
     await copy.refuse(asked, error);
     return ok({ error });
   }
-  if (!(first ? isNoName(error) : isGone(error))) return copy.refuse(asked, error);
+  // The run that named it puts the file back as it was, in one write: an earlier run may have chosen the same.
+  if (first && isNoName(error)) return ok({ error });
+  if (first || !isGone(error)) return copy.refuse(asked, error);
   const settled = await copy.refuse(asked, error);
   const dropped = await copy.change((now) => withoutAsked(now, asked));
   return dropped.ok ? settled : dropped;
