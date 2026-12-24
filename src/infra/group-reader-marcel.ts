@@ -1,6 +1,7 @@
 import { parseGroupPost, parseGroupThread, refParts } from '../domain/group-thread.ts';
 import type { GroupThread } from '../domain/group-thread.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
+import { KEEP_QUOTED, quotedPart } from '../domain/library-hints.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { GroupReader, GroupSummary } from '../use-cases/ports/group-reader.ts';
@@ -97,7 +98,8 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
         const raw = await call('get-group-post-attachment', params);
         if (!raw.ok) return raw;
         const file = fileAttachmentOf(raw.value);
-        return file === undefined ? attachedText('convert-group-post-attachment-to-markdown', params) : textFrom(await convertBytes(file.bytes, file.name, {}));
+        if (file === undefined) return attachedText('convert-group-post-attachment-to-markdown', { ...params, ...KEEP_QUOTED });
+        return textFrom(await convertBytes(file.bytes, file.name, quotedPart(file.name)));
       }),
     attachmentBytes: async (ref, attachmentId) =>
       forPost(ref, (parts) => bytesOf('get-group-post-attachment', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId })),

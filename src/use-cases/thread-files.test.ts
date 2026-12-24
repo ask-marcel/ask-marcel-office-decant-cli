@@ -438,6 +438,12 @@ describe('an email attached to an email', () => {
       expect(after.card).toContain('Which one?');
     });
 
+    it('is read one time for each message that brought it', async () => {
+      const { reader } = await run({ reader: mails([m1, m2], { att1: 'Venue.', att2: 'Dates.' }) });
+
+      expect(reader.calls.filter((call) => call.startsWith('attachmentMarkdown:'))).toEqual(['attachmentMarkdown:att1:m1', 'attachmentMarkdown:att2:m2']);
+    });
+
     it('two mails of one name keep the two names they had', async () => {
       const before = await run({ reader: mails([m1, m2], { att1: 'Venue.', att2: 'Dates.' }) });
 
