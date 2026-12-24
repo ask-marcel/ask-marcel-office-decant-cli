@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import type { CalendarEvent } from '../domain/calendar-event.ts';
 import type { Change } from '../domain/change-row.ts';
+import { parseCalendarState, serializeCalendarState } from '../domain/calendar-state.ts';
 import { err, ok } from '../domain/result.ts';
+import { UNREAD } from '../domain/retry-ledger.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import type { CalendarReaderSeed } from '../test-helpers/calendar-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -127,5 +129,124 @@ describe('the list of files of an event that version 0.3.0 read only the first p
     await sync(files, '2026-09-10T10:00:00Z', { changes: [{ id: 'a', removed: false }], attachments: { a: [PLAN] } });
 
     expect((await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [PLAN] } })).calls).toStrictEqual([]);
+  });
+
+  it('is not asked for in a dry run, which leaves it to the next run', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+
+    expect((await sync(files, '2026-09-11T10:00:00Z', {}, true)).calls).toStrictEqual([]);
+    expect((await sync(files, '2026-09-11T11:00:00Z', { attachments: { a: [PLAN] } })).calls).toStrictEqual(['attachments:a']);
+  });
+
+  it('is not asked for by a command that only saves the state, which leaves it to the next run', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+    const state = parseCalendarState(stateOf(files));
+    files.written.set(STATE_PATH, state.ok ? serializeCalendarState(state.value) : '');
+
+    expect((await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [PLAN] } })).calls).toStrictEqual(['attachments:a']);
+  });
+
+  it('finds a file whose name was cut for its length', async () => {
+    const files = createFilesFake();
+    const long = file(`${'Plan '.repeat(30)}.docx`);
+    await sync(files, '2026-09-10T10:00:00Z', { changes: [{ id: 'a', removed: false }], attachments: { a: [long] } }, false, 120);
+    files.written.set(STATE_PATH, JSON.stringify({ ...stateOf(files), wholeLists: undefined }));
+
+    const ran = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [long] } }, false, 120);
+
+    expect(ran.calls).toStrictEqual(['attachments:a']);
+  });
+
+  it('is not asked for when the event is deleted', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+
+    const ran = await sync(files, '2026-09-11T10:00:00Z', { changes: [{ id: 'a', removed: true }] });
+
+    expect([ran.calls, ran.run.summary.archived]).toEqual([[], 1]);
+  });
+
+  it('waits for the next run when Microsoft is busy, with one line in the report, and the files of the event stay', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', { failListing: ['a'] });
+
+    expect(first.calls).toStrictEqual(['attachments:a']);
+    expect([first.run.summary.failed, first.run.notes.failed]).toEqual([
+      1,
+      [{ path: 'attachments', reason: 'Microsoft 365 was busy: the list of files of 1 of the events of version 0.3.0 is not read yet, and some of their files can be missing' }],
+    ]);
+    expect([filesIn(files), stateOf(files)['unlisted'], stateOf(files)['wholeLists']]).toEqual([['Plan.docx.md'], ['a'], undefined]);
+    const next = await sync(files, '2026-09-11T11:00:00Z', { attachments: { a: [PLAN, COSTS] } });
+    expect([filesIn(files).length, next.run.summary.failed, stateOf(files)['wholeLists']]).toEqual([2, 0, true]);
+  });
+
+  it('is not asked for of each event when Microsoft is busy, and later runs ask only for those not read', async () => {
+    const events = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => [id, event(id, `Meeting ${id}`)]));
+    const attachments = Object.fromEntries(Object.keys(events).map((id) => [id, [PLAN]]));
+    const files = await leftBy030(attachments, events);
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', { events, attachments, failListing: ['b', 'c', 'd', 'e', 'f', 'g'] });
+
+    expect(first.calls).toEqual(['a', 'b', 'c', 'd'].map((id) => `attachments:${id}`));
+    expect(first.run.notes.failed.map((entry) => entry.reason)).toEqual([expect.stringContaining('of 6 of the events')]);
+    const next = await sync(files, '2026-09-11T11:00:00Z', { events, attachments });
+    expect(next.calls).toEqual(['b', 'c', 'd', 'e', 'f', 'g'].map((id) => `attachments:${id}`));
+  });
+
+  it('is not asked for of an event that went while its list was not read', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+    await sync(files, '2026-09-11T10:00:00Z', { changes: [{ id: 'a', removed: true }] });
+    files.written.set(STATE_PATH, JSON.stringify({ ...stateOf(files), wholeLists: undefined, unlisted: ['a'] }));
+
+    expect((await sync(files, '2026-09-11T11:00:00Z', {})).calls).toStrictEqual([]);
+    expect(stateOf(files)).toMatchObject({ wholeLists: true });
+  });
+
+  it('has only the event that lacks a file written again', async () => {
+    const events = { a: event('a', 'Offsite'), b: event('b', 'Standup') };
+    const files = await leftBy030({ a: [PLAN], b: [PLAN] }, events);
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', { events, attachments: { a: [PLAN, COSTS], b: [PLAN] } });
+
+    expect([first.run.summary.converted, filesIn(files).length]).toEqual([1, 2]);
+  });
+
+  it('is asked for one time a day while it is refused for another reason, named by the event, and its files stay', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+    const refused = { refuseLists: true };
+
+    const first = await sync(files, '2026-09-11T10:00:00Z', refused);
+
+    expect(first.run.notes.gaveUp?.map((entry) => entry.path)).toEqual(['Offsite/attachments']);
+    expect([filesIn(files), files.moves.length, stateOf(files)['wholeLists']]).toEqual([['Plan.docx.md'], 0, true]);
+    expect((await sync(files, '2026-09-11T11:00:00Z', refused)).calls).toStrictEqual([]);
+    const next = await sync(files, '2026-09-12T10:00:00Z', { attachments: { a: [PLAN, COSTS] } });
+    expect([filesIn(files).length, next.run.notes.givenUp.length]).toEqual([2, 0]);
+  });
+
+  it('leaves the count of an event that is being tried already', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+    const entry = { attempts: 1, version: UNREAD, name: 'Offsite', reason: 'busy' };
+    files.written.set(STATE_PATH, JSON.stringify({ ...stateOf(files), retry: { a: entry } }));
+
+    await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [PLAN, COSTS] }, failEvents: ['a'] });
+
+    expect(stateOf(files)).toMatchObject({ events: { a: { owed: true } }, retry: { a: { attempts: 2, version: UNREAD } } });
+    await sync(files, '2026-09-12T10:00:00Z', { attachments: { a: [PLAN, COSTS] } });
+    expect(filesIn(files)).toHaveLength(2);
+  });
+
+  it('is not asked for a second time when the event already owes a file', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+    const state = stateOf(files) as { events: Record<string, object> };
+    files.written.set(
+      STATE_PATH,
+      JSON.stringify({ ...state, events: { a: { ...state.events['a'], owed: true } }, retry: { a: { attempts: 1, version: '2026-09-01T07:00:00Z', name: 'x', reason: 'busy' } } })
+    );
+
+    const ran = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [PLAN, COSTS] } });
+
+    expect(ran.calls.filter((call) => call === 'attachments:a')).toHaveLength(1);
+    expect(filesIn(files)).toHaveLength(2);
   });
 });

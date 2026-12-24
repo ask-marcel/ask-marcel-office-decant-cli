@@ -82,6 +82,13 @@ line under `Unreleased` in the same pull request. A release gives that section t
   ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source in a row,
   the run stops these tries for that source, and the next run goes on. Each document library of a site counts for
   itself.
+- **A mail, a group inbox post or an event with many files gets all of them.** 0.3.0 read only the first page of a list
+  of files, and said nothing of the rest. This version reads each page. The first run after the update repairs your
+  copy, one time. Microsoft does not say how long a page of these lists is. For mail, its smallest default page is 10, so
+  the run reads again each thread that has a mail or a post with 10 files or more. The pictures inside its texts count
+  too. For an event it reads the list again when the copy holds at least one of its files, and the files only when one
+  is missing. Two cases cannot be known from the copy: a list that was cut before the tenth file, and an event whose
+  first page held only pictures and archives. Their files come when the thread or the event changes.
 - **A picture inside a mail that does not come keeps one card.** Before, each new try gave its card another name and
   put the card of the try before under `_archive/`. Now the card stays until the picture comes. A picture that 0.3.0
   gave up, and that is still refused at the first run of this version, changes its card one last time.
