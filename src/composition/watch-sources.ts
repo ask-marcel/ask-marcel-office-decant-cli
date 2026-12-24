@@ -16,9 +16,13 @@ const MINUTE_MS = 60_000;
 export const silenceFor = ({ interactive, downloadTimeoutMs }: Pick<Config, 'interactive' | 'downloadTimeoutMs'>): number =>
   Math.max((interactive ? 20 : 10) * MINUTE_MS, (downloadTimeoutMs ?? 0) + MINUTE_MS);
 
-// The files as a source changes them: once it has stopped, each change it would still make never begins.
-export const whileRunning = (files: Files, onDisk: SourceWaits['onDisk']): Files => ({
-  ...files,
+// The files as a source uses them: once it has stopped, each change it would still make never begins. A read
+// shows that it works.
+export const whileRunning = (files: Files, { here, onDisk }: Pick<SourceWaits, 'here' | 'onDisk'>): Files => ({
+  readText: async (path) => here(async () => files.readText(path)),
+  readBytes: async (path) => here(async () => files.readBytes(path)),
+  listDirectoryNames: async (path) => here(async () => files.listDirectoryNames(path)),
+  exists: async (path) => here(async () => files.exists(path)),
   writeText: async (path, content) => onDisk(async () => files.writeText(path, content)),
   writeBytes: async (path, bytes) => onDisk(async () => files.writeBytes(path, bytes)),
   move: async (from, to) => onDisk(async () => files.move(from, to)),
