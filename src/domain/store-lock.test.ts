@@ -65,3 +65,9 @@ describe('the owner of the right to take a lock over', () => {
     expect([isGone(ownerText(8, ''), ''), isGone('8'), isGone('', ''), isGone('soon', '')]).toEqual([true, false, false, false]);
   });
 });
+
+describe('the place of a process', () => {
+  it('is only the computer where no namespace is known', () => {
+    expect([placeMark('one'), placeMark('one', FIRST_NAMESPACE)]).toEqual(['one', 'one pid:[4026531836]']);
+  });
+});

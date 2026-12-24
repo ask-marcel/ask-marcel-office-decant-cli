@@ -25,6 +25,13 @@ describe('the read of a lock', () => {
     expect([gone.ok || gone.error.kind, away.ok || away.error.kind]).toEqual(['not-found', 'read-failed']);
   });
 
+  // Windows says there that no such file exists.
+  it.skipIf(process.platform === 'win32')('says that it cannot be read when its folder is a file', async () => {
+    const read = await lockIn(join(folderWith({ note: 'text' }), 'note')).read();
+
+    expect(read.ok || read.error.kind).toBe('read-failed');
+  });
+
   it('says that it cannot be read when a file is there', async () => {
     const read = await createLockFileAt(folderWith({})).read();
 
