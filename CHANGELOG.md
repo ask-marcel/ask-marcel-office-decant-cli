@@ -118,7 +118,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   version looks one time through the files of mails, group inbox posts and chats, and asks Microsoft 365 for nothing. A PDF
   there with a text, or with a password, gets the true card at the same time. Known limit: a Word attachment that
   0.3.0 left without its pictures cannot be found, because its card does not say so and no copy of the file is kept. If
-  you miss such a picture, run `ask-marcel-office-sync get` with the id of the mail.
+  you miss such a picture, run `ask-marcel-office-sync get` with the id of the mail. A run that is stopped goes on from
+  where it was. The report names a file larger than 20 MB, whose pictures stay in the file beside the card, and a card
+  that the disk refuses three times. A copy that this version makes from its start needs none of this.
 - `ask-marcel-office-sync get` says when Microsoft 365 refused the pictures or the scanned pages of the file, in a line on
   stderr. Before, nothing said it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
