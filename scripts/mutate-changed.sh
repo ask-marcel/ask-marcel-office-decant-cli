@@ -93,14 +93,22 @@ fi
 #
 # git writes a name with a sign outside ASCII in quotes, which no pattern below would match.
 names() { git -c core.quotePath=false "$@"; }
-files=$( {
+changed=$( {
   if [ -n "$first_push" ]; then names diff --name-only --diff-filter=ACMR "$BASE" HEAD
   else names diff --name-only --diff-filter=ACMR "$BASE"...HEAD; fi
   names diff --name-only --diff-filter=ACMR HEAD
   names diff --cached --name-only --diff-filter=ACMR
   names ls-files --others --exclude-standard
-} | sort -u \
-  | grep -E '^src/(domain|use-cases)/' \
+} | sort -u)
+
+# A name with a quote, a tab or another control sign stays in quotes all the same, and would drop out
+# of the list below without a word.
+if quoted=$(grep -E '^"src/(domain|use-cases)/' <<<"$changed"); then
+  echo "mutate:changed: git can only write this name in quotes, so the file cannot be tested: rename it: ${quoted}" >&2
+  exit 1
+fi
+
+files=$(grep -E '^src/(domain|use-cases)/' <<<"$changed" \
   | grep -E '\.ts$' \
   | grep -vE '\.test\.ts$' \
   | grep -vE '/ports/' \

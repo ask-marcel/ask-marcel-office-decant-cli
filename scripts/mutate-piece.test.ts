@@ -107,4 +107,25 @@ describe('listing the changed files for the plan', () => {
     },
     SCRATCH_REPO_MS
   );
+
+  it(
+    'fails on a name in scope that git writes in quotes only, and leaves one outside the scope alone',
+    () => {
+      const withFile = (path: string): Ran =>
+        listed((write, _git, commit) => {
+          const base = commit('chore: start');
+          for (const one of ['src/domain/a.ts', path]) write(one);
+          commit('feat: files');
+          return base;
+        });
+
+      for (const path of ['src/domain/b"c.ts', 'src/use-cases/b\tc.ts']) {
+        const ran = withFile(path);
+        expect(ran).toMatchObject({ code: 1, out: '' });
+        expect(ran.err).toContain(`rename it: ${JSON.stringify(path)}`);
+      }
+      expect(withFile('docs/b"c.md')).toMatchObject({ code: 0, out: 'src/domain/a.ts\n' });
+    },
+    SCRATCH_REPO_MS
+  );
 });
