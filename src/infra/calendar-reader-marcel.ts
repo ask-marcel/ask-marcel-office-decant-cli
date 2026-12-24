@@ -2,7 +2,7 @@ import { parseCalendarEvent, parseEventDelta, parseOccurrence } from '../domain/
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment } from '../use-cases/ports/calendar-reader.ts';
-import { fileAttachmentOf, textFrom } from './drive-reader-marcel.ts';
+import { convertedText, fileAttachmentOf, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyPage, everyEntry } from './every-page.ts';
 import { readString } from './mail-reader-marcel.ts';
@@ -48,7 +48,7 @@ const textOfFile = (raw: Awaited<ReturnType<ConvertBytes>>): Result<string, Cale
 export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: ConvertBytes): CalendarReader => {
   const markdownFromGraph = async (eventId: string, attachmentId: string): Promise<Result<string, CalendarReaderError>> => {
     const raw = await call('convert-calendar-event-attachment-to-markdown', { eventId, attachmentId, includeMetadata: 'true' });
-    return raw.ok ? ok(readString(raw.value, 'text') ?? '') : raw;
+    return raw.ok ? ok(convertedText(raw.value)) : raw;
   };
 
   return {
