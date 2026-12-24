@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { ProcessMark } from './store-lock.ts';
-import { bootMark, FIRST_NAMESPACE, isOtherProcess, isOwnerGone, lockText, ownerText, parseLock, placeMark } from './store-lock.ts';
+import { bootMark, FIRST_NAMESPACE, isOtherProcess, isOwnerGone, lockText, LOOK_MS, LOOKS, MOVE_MS, ownerText, parseLock, placeMark, watchingMessage } from './store-lock.ts';
 
 const at = (time: string): string => `2026-12-23T${time}.000Z`;
 
@@ -69,5 +69,22 @@ describe('the owner of the right to take a lock over', () => {
 describe('the place of a process', () => {
   it('is only the computer where no namespace is known', () => {
     expect([placeMark('one'), placeMark('one', FIRST_NAMESPACE)]).toEqual(['one', 'one pid:[4026531836]']);
+  });
+});
+
+describe('the times of a lock', () => {
+  it('give a run 20 moves before another one takes its lock over', () => {
+    expect([MOVE_MS, LOOK_MS, LOOKS]).toEqual([15_000, 5000, 60]);
+    expect((LOOK_MS * LOOKS) / MOVE_MS).toBeGreaterThanOrEqual(20);
+  });
+
+  it('are the five minutes that a person reads', () => {
+    expect(watchingMessage('C:/kb')).toContain(`up to ${(LOOK_MS * LOOKS) / 60_000} minutes`);
+  });
+});
+
+describe('a damaged lock file', () => {
+  it.each(['', '\n', '{"pid":7,"sta', '5\n', '"text"\n', 'null\n', '[]\n', '{}\n', '\0\0\0\0', '{"pid":"7","started":"x","command":"update"}\n'])('%j names no run', (text) => {
+    expect(parseLock(text)).toBeUndefined();
   });
 });

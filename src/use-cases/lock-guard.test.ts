@@ -41,6 +41,17 @@ describe('a run whose lock another run took over', () => {
     expect(stopped).toHaveLength(1);
   });
 
+  it('stops also when its lock file is damaged: another run takes such a file over', async () => {
+    for (const text of ['', '\n', OWN.slice(0, 5), '\0\0\0']) {
+      const { guard, stopped, disk } = sceneOf();
+      guard.keep(OWN);
+      disk.text = ok(text);
+      await guard.look();
+
+      expect(stopped).toHaveLength(1);
+    }
+  });
+
   it('goes on when the lock cannot be read for a moment, and looks again before the next change', async () => {
     const { guard, stopped, disk } = sceneOf();
     guard.keep(OWN);

@@ -1,6 +1,6 @@
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { LOCK_FILE, heldMessage, isElsewhere, isOtherProcess, lockText, parseLock, watchingMessage } from '../domain/store-lock.ts';
+import { LOCK_FILE, LOOKS, heldMessage, isElsewhere, isOtherProcess, lockText, parseLock, watchingMessage } from '../domain/store-lock.ts';
 import type { LockRecord } from '../domain/store-lock.ts';
 import type { LockGuard } from './lock-guard.ts';
 import type { Clock } from './ports/clock.ts';
@@ -36,10 +36,7 @@ const isGone = async (deps: HoldStoreDeps, held: LockRecord): Promise<boolean> =
   return held.mark !== undefined && isOtherProcess(held.mark, await deps.start?.of(held.pid));
 };
 
-// A run moves the time of its lock each 15 seconds, and this one looks each 5 seconds. So a lock whose time stands
-// still for 60 looks has no run. The looks are counted, and no clock is read: a computer that sleeps counts none.
-const LOOKS = 60;
-
+// The looks are counted, and no clock is read: a computer that sleeps counts none.
 // `changed`: the file is not the same one any more, so its run ended or another one took it over.
 type Life = 'lives' | 'silent' | 'changed';
 const lifeOf = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promise<Life> => {
