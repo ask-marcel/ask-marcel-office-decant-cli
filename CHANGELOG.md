@@ -121,6 +121,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   saved mail of a library again.
 - **A zip that a saved mail carried has a note with the text of each file in it.** Before, that note was empty. A zip that does not
   open has a note that says so. The first update fills the empty notes from your disk.
+- **A note with no text says what is true.** It says that the file is empty, or that nothing could be read from it and where to open
+  it. Before, some notes were blank, and others named a file beside the note that was not there. Notes that you have stay as they are.
 - **The note of a saved mail (`.eml`) in a library names each file that the mail carried**, as on a mail. Both say now which of them
   could not be read, and why: a password, an empty file, or a file that did not come whole.
 - **The note of a saved mail (`.eml`) that is written in HTML only can be read now.** Before, it held the raw HTML. The first

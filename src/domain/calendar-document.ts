@@ -6,6 +6,7 @@ import { isCalendar, renderCalendar } from './icalendar.ts';
 import { joinLine, withoutJoinBlocks } from './join-block.ts';
 import { NO_TEXT_NOTE } from './kb-document.ts';
 import { linkDestination } from './markdown-link.ts';
+import { readOrSaid } from './nothing-read.ts';
 import { unwrapSafelinks } from './safelink.ts';
 import { markedDayIn, timeIn } from './zoned-day.ts';
 
@@ -133,4 +134,4 @@ const invitationOf = (text: string, event: CalendarEvent): string => {
 const saidBy = (text: string, event: CalendarEvent): string => (isCalendar(text) ? invitationOf(text, event) : text);
 
 export const renderEventAttachment = (input: RenderEventAttachmentInput): string =>
-  withFrontMatter(renderFrontMatter(attachmentFields(input)), unwrapSafelinks(saidBy(withoutFrontMatter(input.text), input.event)));
+  withFrontMatter(renderFrontMatter(attachmentFields(input)), unwrapSafelinks(readOrSaid(saidBy(withoutFrontMatter(input.text), input.event), input)));
