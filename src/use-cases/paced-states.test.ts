@@ -118,4 +118,18 @@ describe('the saves of a state that takes long to write', () => {
     });
     expect(saved).toMatchObject(refused);
   });
+
+  it('land when the work of the source throws, and the next source is not paced by it', async () => {
+    const at = bench(100);
+    const failing = at.states.during(async () => {
+      for (const text of ['one', 'two']) await at.states.files.writeText(STATE, text);
+      throw new Error('a fault');
+    });
+
+    expect(failing).rejects.toThrow('a fault');
+    await failing.catch(() => undefined);
+    expect(at.disk.written.get(STATE)).toBe('two');
+    await at.states.files.writeText(STATE, 'three');
+    expect(at.disk.written.get(STATE)).toBe('three');
+  });
 });

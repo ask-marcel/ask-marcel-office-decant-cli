@@ -1,5 +1,30 @@
 import type { Progress } from '../use-cases/ports/progress.ts';
 
+export type RunProgress = Progress & {
+  // Prints a line of its own while a block is on the screen: the block goes, and is drawn again below it.
+  readonly aside: (print: () => void) => void;
+  // How many of how many things are done, of the kind that is counted now.
+  readonly counted: () => { readonly done: number; readonly total: number };
+};
+
+// Counts what any progress is told. A block that cannot step aside lets the line be printed as it is.
+export const withCount = (progress: Progress & Partial<Pick<RunProgress, 'aside'>>): RunProgress => {
+  let [done, total] = [0, 0];
+  return {
+    ...progress,
+    start: (count, what) => {
+      [done, total] = [0, count];
+      progress.start(count, what);
+    },
+    step: (label) => {
+      done += 1;
+      progress.step(label);
+    },
+    aside: progress.aside ?? ((print) => print()),
+    counted: () => ({ done, total }),
+  };
+};
+
 // Draws a block that rewrites itself where it already stands: a header row carrying the count, then
 // one row per item in flight. `\x1b[{n}A` climbs the cursor back over the rows the last draw covered,
 // `\x1b[K` clears each row before it is rewritten, and `\x1b[J` wipes whatever the block no longer
@@ -17,7 +42,7 @@ const withoutOne = (labels: ReadonlyArray<string>, label: string): ReadonlyArray
   return labels.filter((_, index) => index !== at);
 };
 
-export const createProgressBar = (write: (text: string) => void, columns?: () => number, rows?: () => number): Progress => {
+export const createProgressBar = (write: (text: string) => void, columns?: () => number, rows?: () => number): Progress & Pick<RunProgress, 'aside'> => {
   // The screen to fit inside: whatever a caller names, else the terminal's own size, else a size no
   // terminal is smaller than. Read per write rather than once, since a terminal can be resized.
   const width = (): number => columns?.() ?? process.stderr.columns ?? DEFAULT_COLUMNS;
@@ -35,6 +60,7 @@ export const createProgressBar = (write: (text: string) => void, columns?: () =>
   // zero is never written: a terminal reads `\x1b[0A` as `\x1b[1A`, which would walk the block up the
   // screen a row at a time.
   let drawn = 0;
+  let last = '';
   // A row wider than the screen wraps, and `\x1b[K` clears only the row the cursor sits on, so the
   // wrapped remainder stays behind and the block garbles. The tail is what goes: this cuts the
   // header, where `what` names the source and reads left to right. Cut by code point, so a character
@@ -86,6 +112,7 @@ export const createProgressBar = (write: (text: string) => void, columns?: () =>
 
   const render = (label: string): void => {
     if (total === 0) return;
+    last = label;
     const lines = block(label);
     const climb = drawn > 1 ? `\x1b[${drawn - 1}A` : '';
     const body = lines.map((line) => `\x1b[K${line}`).join('\n');
@@ -118,6 +145,18 @@ export const createProgressBar = (write: (text: string) => void, columns?: () =>
     },
     done: () => {
       if (total > 0 && done > 0) write('\n');
+      drawn = 0;
+    },
+    aside: (print) => {
+      if (drawn === 0) {
+        print();
+        return;
+      }
+      const climb = drawn > 1 ? `\x1b[${drawn - 1}A` : '';
+      write(`${climb}\r\x1b[J`);
+      drawn = 0;
+      print();
+      render(last);
     },
   };
 };
@@ -135,7 +174,8 @@ export const createNoProgress = (): Progress => ({
 // What the real command wires in: a moving counter on stderr when that is a terminal, and silence
 // when it is not, so a piped or headless run stays clean. The platform read lives here, in infra,
 // rather than in the composition root.
-export const createStderrProgress = (): Progress => (process.stderr.isTTY ? createProgressBar((text) => process.stderr.write(text)) : createNoProgress());
+export const createStderrProgress = (): Progress & Partial<Pick<RunProgress, 'aside'>> =>
+  process.stderr.isTTY ? createProgressBar((text) => process.stderr.write(text)) : createNoProgress();
 
 // The same one-line rewrite the counter uses, for a wait that has no count to show: finding the
 // sites you can read takes three listings and a lookup each for the ones the index did not name,

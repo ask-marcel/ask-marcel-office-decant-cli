@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { renderChannelPicker, renderLibraryPicker, renderProblemFile, renderSitePicker, renderSourceFailed, renderSummary } from './render-picker.ts';
+import { renderChannelPicker, renderLibraryPicker, renderProblemFile, renderSitePicker, renderSourceAlive, renderSourceFailed, renderSummary } from './render-picker.ts';
 
 const rows = [
   { id: 'a', name: 'Espace Contoso', webUrl: 'https://x', synced: { lastRun: '2026-07-22T09:00:00Z', fileCount: 143 } },
@@ -129,5 +129,12 @@ describe('telling the operator what happened', () => {
 describe('pointing a program at the problem file of a run', () => {
   it('the problem file line starts with problems: and gives the path', () => {
     expect(renderProblemFile('/data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl')).toBe('problems: /data/kb/_runs/2026-11-17T09-00-02.123Z/problems.jsonl');
+  });
+});
+
+describe('a source that works for long', () => {
+  it('says how much is done, when it counts something', () => {
+    expect(renderSourceAlive('2026-09-09T08:05:00Z', 'chats', 214, 6900)).toBe('still: 2026-09-09T08:05:00Z chats 214/6900');
+    expect(renderSourceAlive('2026-09-09T08:05:00Z', 'calendar', 0, 0)).toBe('still: 2026-09-09T08:05:00Z calendar');
   });
 });
