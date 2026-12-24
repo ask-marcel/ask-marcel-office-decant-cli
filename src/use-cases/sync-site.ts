@@ -40,12 +40,12 @@ import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
 import { withoutPruneMark } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
-import type { ArchiveCut, ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
-import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason } from '../domain/report.ts';
+import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
+import { appendReportRun, cutArchiveEntry, hasSomethingToReport, skipReason, unreadReason } from '../domain/report.ts';
 import type { ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
-import type { ConvertFile } from './convert-file.ts';
+import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
@@ -57,7 +57,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
-import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import { heldInPlace, letGo, putAside, putBack, setAside, withEarlier } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
@@ -597,19 +597,6 @@ const setAsideBefore = async (deps: SyncSiteDeps, held: ReadonlyArray<string>): 
 
 const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
 
-// A document left out now had its earlier files set aside first. The report says where they went,
-// the folder of the run under the archive, since the document is no longer where it was.
-const leftOutReason = (kbRoot: string, reason: string, aside: SetAside): string => {
-  const to = aside.moved[0]?.to;
-  return to === undefined
-    ? reason
-    : `${reason}. Its earlier version is in ${to
-        .slice(kbRoot.length + 1)
-        .split('/')
-        .slice(0, 2)
-        .join('/')}/.`;
-};
-
 // A document converted again at the version already recorded, to bring back a part that would not
 // read, writes over its own files: a copy of the same version under the archive for each try would
 // keep nothing worth keeping. What such a conversion no longer writes goes aside after it, so no file
@@ -675,18 +662,25 @@ const convertOne = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Drive
   const rows = row === undefined ? [] : [row];
   const update = (manifest: DriveState): DriveState => forgetFailure(recordItem(manifest, item.id, recorded), item.id);
   if (outcome.kind === 'converted')
-    return { ...(outcome.lost === undefined ? landed(update, item, outcome.leftOut) : partly(deps, driveState, item, recorded, outcome.lost)), rows };
+    return { ...(outcome.lost === undefined ? landed(update, leftOut(deps, item, outcome, moved)) : partly(deps, driveState, item, recorded, outcome.lost)), rows };
   return {
     update,
     counted: { skipped: 1 },
-    notes: { skipped: [{ path: item.path, reason: leftOutReason(deps.kbRoot, skipReason(outcome.reason, input.maxBytes, item.name), moved) }] },
+    notes: { skipped: [{ path: item.path, reason: withEarlier(deps.kbRoot, skipReason(outcome.reason, input.maxBytes, item.name), moved) }] },
   };
 };
 
-// A document that landed whole, or an archive the library read in part: counted as left out as well,
-// with what it left in the archive, and not tried again, since no run would read more of it.
-const landed = (update: (manifest: DriveState) => DriveState, item: DriveItem, leftOut: ArchiveCut | undefined): WorkOutcome =>
-  leftOut === undefined ? { update, counted: { converted: 1 } } : { update, counted: { converted: 1, skipped: 1 }, notes: { skipped: [cutArchiveEntry(item.path, leftOut)] } };
+// What the report says of a document that landed and was not read whole: the files an archive kept back, a
+// damaged PDF, or one that a password closes now, whose earlier version could be read.
+const leftOut = (deps: SyncSiteDeps, item: DriveItem, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, moved: SetAside): ReportEntry | undefined => {
+  if (outcome.leftOut !== undefined) return cutArchiveEntry(item.path, outcome.leftOut);
+  if (outcome.unread === undefined || (outcome.unread === 'protected' && moved.moved.length === 0)) return undefined;
+  return { path: item.path, reason: withEarlier(deps.kbRoot, unreadReason(outcome.unread), moved) };
+};
+
+// Counted as left out as well when the report names it, and not tried again, since no run would read more.
+const landed = (update: (manifest: DriveState) => DriveState, left: ReportEntry | undefined): WorkOutcome =>
+  left === undefined ? { update, counted: { converted: 1 } } : { update, counted: { converted: 1, skipped: 1 }, notes: { skipped: [left] } };
 
 // A document that landed without a part of it, its pictures or its slides: recorded at what it wrote,
 // counted as failed as well, and tried again on the next run for the rest, three times in all, as one

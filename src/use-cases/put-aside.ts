@@ -67,6 +67,13 @@ export const putAside = async (deps: PutAsideDeps, outputs: ReadonlyArray<string
   return aside.failed;
 };
 
+// Why an item was left out or could not be read, with where the version before it went: the folder of the
+// run under the archive, since the item is no longer where it was.
+export const withEarlier = (kbRoot: string, reason: string, aside: SetAside): string => {
+  const to = aside.moved[0]?.to;
+  return to === undefined ? reason : `${reason}. Its earlier version is in ${relativeOf(kbRoot, to).split('/').slice(0, 2).join('/')}/.`;
+};
+
 // The files a set put aside go back where they were: the edit they made room for did not land, and
 // the version before it is still the current one.
 export const putBack = async (deps: Pick<PutAsideDeps, 'files'>, aside: SetAside): Promise<ReadonlyArray<NotPutAside>> => {
