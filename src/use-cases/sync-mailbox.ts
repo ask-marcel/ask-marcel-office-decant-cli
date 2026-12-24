@@ -467,10 +467,12 @@ const queueWork = async (deps: SyncMailboxDeps, input: SyncMailboxInput, state: 
   const addressed = await wellKnownRead(deps, await ownAddressesRead(deps, state), folders.value.parents);
   const reached = withUnsweptFolders(sweptFrom(deps, addressed, input.since), folders.value.unswept);
   // Before the sweep, so what it finds is kept in the state when this run stops, and the sweep that
-  // follows asks for it.
+  // follows asks for it. The day it read from is kept with it: a later run that reaches further back then
+  // reads each folder again, also when this run stops before its end.
+  const saveSearch = async (kept: MailboxState): Promise<Result<void, StepError>> => save(deps.files, statePath, { ...kept, since: input.since }, false);
   const searched = input.dryRun
     ? ok<Searched>({ state: reached, refused: [] })
-    : await searchLostMail(deps, { folders: folders.value.swept, since: input.since, save: async (kept) => save(deps.files, statePath, kept, false) }, reached);
+    : await searchLostMail(deps, { folders: folders.value.swept, since: input.since, save: saveSearch }, reached);
   if (!searched.ok) return searched;
   const named = searched.value.state;
   deps.progress.start(folders.value.swept.length, SWEEPING);

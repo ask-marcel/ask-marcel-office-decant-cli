@@ -97,6 +97,33 @@ describe('a search that Microsoft stops', () => {
   });
 });
 
+describe('a search from a later day, in a run that stops before its end', () => {
+  const old = message('old', { received: '2026-08-10T09:00:00Z' });
+
+  it('does not hide what was lost before that day from a run that reaches further back', async () => {
+    const files = copyOf(['inbox']);
+    const mailbox = { inbox: [old] };
+
+    const stopped = await sync(files, { mailbox, since: '2026-09-01', sweepRefused: BUSY });
+    const next = await run(files, { mailbox });
+
+    expect(stopped.ok).toBe(false);
+    expect(next.rendered).toEqual(['conv-old']);
+  });
+
+  it('does not hide it either when the search itself stopped part way', async () => {
+    const files = copyOf(['inbox']);
+    const mailbox = { inbox: [...many(150), old] };
+
+    const stopped = await sync(files, { mailbox, since: '2026-09-01', refuse: { 'inbox|100|2026-09-01': BUSY }, sweepRefused: BUSY });
+    const next = await run(files, { mailbox });
+
+    expect(stopped.ok).toBe(false);
+    expect(next.rendered).toContain('conv-old');
+    expect(next.rendered).toHaveLength(151);
+  });
+});
+
 describe('a folder that Microsoft refuses for good', () => {
   const REFUSED: MailReaderError = { kind: 'permanent', status: 403, message: 'ErrorAccessDenied' };
   const mailbox = { inbox: [message('a')], shut: [message('b')], sent: [message('c')] };
