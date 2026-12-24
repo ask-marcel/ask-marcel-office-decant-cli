@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOCK_FILE } from '../src/domain/store-lock.ts';
@@ -35,7 +35,10 @@ const race = async (name: string, lock?: string): Promise<ReadonlyArray<string>>
   const folders = Array.from({ length: ROUNDS }, (_, round) => join(root, `${name}-${round}`));
   for (const folder of folders) {
     mkdirSync(folder);
-    if (lock !== undefined) writeFileSync(join(folder, LOCK_FILE), lock);
+    if (lock === undefined) continue;
+    writeFileSync(join(folder, LOCK_FILE), lock);
+    // A cut lock counts as left only after a minute.
+    utimesSync(join(folder, LOCK_FILE), new Date(0), new Date(0));
   }
   const script = join(root, 'race.ts');
   writeFileSync(script, SCRIPT);

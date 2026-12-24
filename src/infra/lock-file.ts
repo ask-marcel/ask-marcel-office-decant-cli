@@ -1,6 +1,6 @@
 // The lock of a knowledge base is made with an exclusive create (flag `wx`), which the Bun file API
 // does not have: the boundary carve-out of rule 20, as in `files-bun.ts`.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
@@ -12,19 +12,6 @@ const codeOf = (error: unknown): string => (typeof error === 'object' && error !
 
 const failed = (path: string, error: unknown): Result<never, FilesError> => err({ kind: 'write-failed', path, message: formatError(error) });
 
-// The folder first, apart: a folder that is a file also answers EEXIST, which is no lock.
-const exclusive = async (path: string, text: string): Promise<Result<'created' | 'exists', FilesError>> => {
-  try {
-    await writeFile(path, text, { flag: 'wx' });
-    return ok('created');
-  } catch (error) {
-    return codeOf(error) === 'EEXIST' ? ok('exists') : failed(path, error);
-  }
-};
-
-// How long a process may need to write a lock file that it just made.
-const WRITTEN_MS = 300;
-
 const textAt = async (path: string): Promise<string | undefined> => {
   try {
     return await Bun.file(path).text();
@@ -33,10 +20,31 @@ const textAt = async (path: string): Promise<string | undefined> => {
   }
 };
 
-// A lock ends with a line end. A text with none was cut, or its process is writing it now.
-const stillHolds = async (path: string, text: string): Promise<boolean> => {
-  if (!text.endsWith('\n')) await Bun.sleep(WRITTEN_MS);
-  return (await textAt(path)) === text;
+type WriteNew = (path: string, text: string) => Promise<void>;
+const writeNew: WriteNew = async (path, text) => writeFile(path, text, { flag: 'wx' });
+
+// The folder first, apart: a folder that is a file also answers EEXIST, which is no lock. The text is read
+// back: a computer that slept between the create and the write can find that another process took the empty file over.
+const exclusive = async (path: string, text: string, write: WriteNew = writeNew): Promise<Result<'created' | 'exists', FilesError>> => {
+  try {
+    await write(path, text);
+    return ok((await textAt(path)) === text ? 'created' : 'exists');
+  } catch (error) {
+    return codeOf(error) === 'EEXIST' ? ok('exists') : failed(path, error);
+  }
+};
+
+// A lock ends with a line end. A text with none was cut, or its process is writing it now. After this time,
+// nobody writes it any more.
+const WRITTEN_MS = 60_000;
+
+const isBeingWritten = async (path: string, text: string): Promise<boolean> => {
+  if (text.endsWith('\n')) return false;
+  try {
+    return Date.now() - (await stat(path)).mtimeMs < WRITTEN_MS;
+  } catch {
+    return false;
+  }
 };
 
 const remove = async (path: string): Promise<Result<void, FilesError>> => {
@@ -59,25 +67,26 @@ const rightTo = async (path: string, text: string, step = 0): Promise<Result<str
   if (taken.value === 'created') return ok(right);
   const owner = Number(await textAt(right));
   const isLeft = Number.isInteger(owner) && !processAlive(owner);
-  return isLeft ? rightTo(path, text, step + 1) : failed(path, 'another process takes this lock');
+  return isLeft ? rightTo(path, text, step + 1) : failed(path, `another process takes it now. When this message stays, delete ${right}`);
 };
 
 const removeOnly = async (path: string, text: string): Promise<Result<void, FilesError>> => {
+  if (await isBeingWritten(path, text)) return failed(path, 'another process writes it now. Run again in one minute');
   const right = await rightTo(path, text);
   if (!right.ok) return right;
-  const removed = (await stillHolds(path, text)) ? await remove(path) : failed(path, 'another process has this lock now');
+  const removed = (await textAt(path)) === text ? await remove(path) : failed(path, 'another process has this lock now');
   await remove(right.value);
   return removed;
 };
 
-export const createLockFileAt = (path: string): LockFile => ({
+export const createLockFileAt = (path: string, write?: WriteNew): LockFile => ({
   create: async (text) => {
     try {
       await mkdir(dirname(path), { recursive: true });
     } catch (error) {
       return failed(path, error);
     }
-    return exclusive(path, text);
+    return exclusive(path, text, write);
   },
   read: async () => {
     const text = await textAt(path);
