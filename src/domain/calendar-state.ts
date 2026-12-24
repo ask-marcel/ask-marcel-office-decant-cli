@@ -141,7 +141,8 @@ export const withoutEvent = (state: CalendarState, id: string): CalendarState =>
 
 const MARKDOWN = '.md';
 
-const nameOf = (event: CalendarEvent): string => (event.subject.length > 0 ? event.subject : `event ${event.id}`);
+// The name of an event for a person, in its note and in the reports: its subject, or its id when it has none.
+export const eventName = (event: CalendarEvent): string => (event.subject.length > 0 ? event.subject : `event ${event.id}`);
 
 // The day an event starts: an all-day event stands for a day, any other begins at a moment.
 export const eventDay = (event: CalendarEvent, zone: string): string => (event.allDay ? markedDayIn(event.start, zone) : dayIn(event.start, zone));
@@ -152,7 +153,7 @@ export const eventDay = (event: CalendarEvent, zone: string): string => (event.a
 // library does. `taken` is every path some other event holds, on disk or planned this run, and
 // `own` is the file the event already has.
 export const eventFileFor = (root: string, event: CalendarEvent, zone: string, taken: ReadonlySet<string>, own?: string, budget?: number): string => {
-  const name = `${safeSegment(nameOf(event))}${MARKDOWN}`;
+  const name = `${safeSegment(eventName(event))}${MARKDOWN}`;
   return freePath(`${root}/${eventDay(event, zone)}`, name, event.id, taken, own, budget);
 };
 

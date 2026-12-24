@@ -267,7 +267,7 @@ describe('syncing the calendar', () => {
     const third = await failing(await failing(await failing()));
     const fourth = await failing(third);
 
-    expect(third.notes.gaveUp).toEqual([{ path: 'a', reason: `cannot write ${ROOT}/2026-09-12/Offsite planning.md` }]);
+    expect(third.notes.gaveUp).toEqual([{ path: 'Offsite planning', reason: `cannot write ${ROOT}/2026-09-12/Offsite planning.md` }]);
     expect(fourth.summary.failed).toBe(0);
     expect(fourth.logger.calls.some((call) => call.event === 'event.failed')).toBe(false);
     expect(stateOf(fourth.files).deltaLink).toBe('https://graph/delta?token=next');
@@ -318,7 +318,7 @@ describe('syncing the calendar', () => {
     const done = await run({ files: { failWritesMatching: 'Offsite planning' } });
 
     expect(done.summary).toMatchObject({ converted: 1, failed: 2 });
-    expect(done.notes.failed.map((note) => note.path)).toEqual(['Offsite planning/Venues.xlsx', 'a']);
+    expect(done.notes.failed.map((note) => note.path)).toEqual(['Offsite planning/Venues.xlsx', 'Offsite planning']);
   });
 
   it('an event rewritten under the same day keeps its file where it is, with nothing moved aside', async () => {
@@ -430,11 +430,17 @@ describe('syncing the calendar', () => {
     expect(done.summary.queued).toBe(1);
   });
 
+  it('an event with no subject whose file will not write is named as its note is', async () => {
+    const done = await run({ reader: { events: { a: { ...OFFSITE, subject: '' }, b: STANDUP } }, files: { failWritesMatching: 'event a.md' } });
+
+    expect(done.notes.failed.map((entry) => entry.path)).toEqual(['event a']);
+  });
+
   it('an event whose file will not write is reported as failed with whatever it carried, and the cursor is kept', async () => {
     const done = await run({ files: { failWritesMatching: 'Offsite planning.md' } });
 
     expect(done.summary).toMatchObject({ converted: 1, failed: 1 });
-    expect(done.notes.failed).toEqual([{ path: 'a', reason: `cannot write ${ROOT}/2026-09-12/Offsite planning.md` }]);
+    expect(done.notes.failed).toEqual([{ path: 'Offsite planning', reason: `cannot write ${ROOT}/2026-09-12/Offsite planning.md` }]);
     expect(done.logger.calls).toContainEqual({ level: 'warn', event: 'event.failed', meta: { event: 'a', cause: 'write-failed' } });
     expect(stateOf(done.files).events['a']).toBeUndefined();
     expect(stateOf(done.files).deltaLink).toBeUndefined();
