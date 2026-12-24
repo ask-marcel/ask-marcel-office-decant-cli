@@ -76,6 +76,7 @@ import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
 import { createWriteProblemFile } from '../use-cases/problem-file.ts';
+import { createOpenProblemLog } from '../use-cases/problem-log.ts';
 import { createGetFile } from '../use-cases/get-file.ts';
 import { createGetLocal } from '../use-cases/get-local.ts';
 import { PICKED_MAILBOX, createGetMail } from '../use-cases/get-mail.ts';
@@ -635,9 +636,12 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     return ran;
   };
   const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
+  // The change file and the problem file grow the same way: no row of a source that was stopped, and none
+  // without a look at the lock.
+  const appendText: AppendText = async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text));
   const openChangeLog = createOpenChangeLog({
     ...runFolders,
-    appendText: async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text)),
+    appendText,
     files,
     logger,
     kbRoot: config.kbRoot,
@@ -655,6 +659,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     view: pickerView,
     kbRoot: config.kbRoot,
     openChangeLog,
+    openProblemLog: createOpenProblemLog({ appendText, kbRoot: config.kbRoot }),
     writeProblems,
     prune,
     pruneView: PRUNE_VIEW,
