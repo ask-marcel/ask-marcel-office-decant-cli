@@ -36,6 +36,17 @@ describe('writing only what changed', () => {
     expect(disk.written.get('kb/Mailbox/_meta/raw.txt')).toBe('one\r\ntwo\r\n');
   });
 
+  it('a state that did not change is not written again, and one that changed in any line is', async () => {
+    const path = 'kb/Chats/.sync-state.json';
+    const disk = createFilesFake({ texts: { [path]: '{"synced_at: ": 1}' } });
+    const files = withSteadyWrites(disk);
+
+    await files.writeText(path, '{"synced_at: ": 1}');
+    expect(disk.writeLog).toHaveLength(0);
+    await files.writeText(path, '{"synced_at: ": 2}');
+    expect(disk.writeLog).toEqual([path]);
+  });
+
   // A picture or an original fetched again holds the same bytes, and writing them again would change
   // nothing but the time on the file, which a copy of the knowledge base still takes as news.
   it('a file whose bytes did not change is not written again, and one whose bytes changed is', async () => {
