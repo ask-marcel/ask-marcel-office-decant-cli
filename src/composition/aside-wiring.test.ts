@@ -53,7 +53,7 @@ const update = async (files: FilesFake, overrides: Partial<DepOverrides>): Promi
     prompt: createPromptFake(),
     clock: createClockFake('2026-10-18T09:00:00Z'),
     ...overrides,
-  }).runSync({ command: 'update', driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
+  }).runSync({ command: 'update', people: true, driveIds: [], maxBytes: 50 * 1024 * 1024, concurrency: 1, dryRun: false });
   return Object.keys(JSON.parse(files.written.get(LEDGER) ?? '{}'));
 };
 
