@@ -1,4 +1,5 @@
 import { CALENDAR_NAME } from './calendar-state.ts';
+import { CHATS_FOLDER } from './chat-state.ts';
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { MAILBOX_NAME } from './mail-state.ts';
 import { PEOPLE_NAME } from './people-state.ts';
@@ -16,7 +17,7 @@ const isRecord = (value: unknown): value is Json => typeof value === 'object' &&
 // The folders a run writes at the top of the knowledge base. A path a state records goes into one of
 // them; the place of a document in its library, `kb/Plan.docx` under a SharePoint folder named `kb`,
 // does not, though it starts with the same name.
-const TOP_FOLDERS: ReadonlyArray<string> = [...Object.values(CATEGORY_FOLDER), MAILBOX_NAME, CALENDAR_NAME, PEOPLE_NAME, '_archive', '_meta'];
+const TOP_FOLDERS: ReadonlyArray<string> = [...Object.values(CATEGORY_FOLDER), MAILBOX_NAME, CHATS_FOLDER, CALENDAR_NAME, PEOPLE_NAME, '_archive', '_meta'];
 
 const topOf = (text: string, from: string): string | undefined => (text.startsWith(`${from}/`) ? text.slice(from.length + 1).split('/')[0] : undefined);
 
