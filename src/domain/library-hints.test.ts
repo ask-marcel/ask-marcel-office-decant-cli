@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { inPlainWords, oldLosses, quotedPart } from './library-hints.ts';
+import { besideTheNote, inPlainWords, largeSheets, oldLosses, quotedPart } from './library-hints.ts';
 
 // The sentences of the library, as version 3.2.0 writes them; `library-words.test.ts` takes them from its commands.
 const large = (cells: string, rows: string, columns: string, cap: string): string =>
@@ -92,5 +92,26 @@ describe('the earlier mails that a file quotes', () => {
 
   it.each(['Budget.xlsx', 'Notes.msg.docx', 'eml'])('are not asked for in %s, which is no mail and holds none', (name) => {
     expect(quotedPart(name)).toEqual({});
+  });
+});
+
+describe('the sheets that a note leaves out', () => {
+  const ROWS = inPlainWords(large('60 006', '10 001', '6', '50 000'));
+
+  it('are named by their sheet, a table with no sheet as the table', () => {
+    expect(largeSheets(`## Plan\n\n| A |\n\n## Rows\n\n${ROWS}\n\n## Costs\n\n${ROWS}`)).toEqual(['the sheet Rows (about 60 006 cells)', 'the sheet Costs (about 60 006 cells)']);
+    expect(largeSheets(ROWS)).toEqual(['the table (about 60 006 cells)']);
+    expect(largeSheets('_This sheet is too large for this note. Open the file itself to read it._')).toEqual(['the table']);
+  });
+
+  it('are none in a text that only talks of one', () => {
+    expect(largeSheets(`He wrote: ${ROWS}`)).toHaveLength(0);
+    expect(largeSheets(`${ROWS} Is that so?`)).toHaveLength(0);
+  });
+
+  it('lead to the file beside the note when it is there, and no other line changes', () => {
+    const other = 'Open the file itself to read it.';
+
+    expect(besideTheNote(`${other}\n${ROWS}`)).toBe(`${other}\n${ROWS.replace('the file itself', 'the file beside this note')}`);
   });
 });

@@ -867,6 +867,10 @@ a formula, a second sheet, a number format and a chart survive nowhere but the f
 markdown names it under `original:`. Every other document kind is markdown alone, since for text the
 markdown is the content.
 
+A note does not hold a sheet of more than 50,000 cells. The note says so in its place, and
+`_sync-report.md` names the sheet. The workbook is beside the note. A CSV file of that size is kept beside
+its note too.
+
 ask-marcel-office-sync puts a zip file of a library into a folder with the full name of the zip file, for example
 `Livraison.zip/`. The markdown of each file in the zip file goes into this folder too, in the folders
 that the zip file holds. A zip file can hold all its files in one folder with the name of the zip
@@ -1984,7 +1988,7 @@ reach into another to be read.
 The card and the file share a name. `Contrat.docx.md` carries what belongs to the arrival, who
 sent it, when, under which message, and the text read out of the file, so a reader opening the
 folder finds one document per thing rather than a card and an extract saying the same. When the
-file itself was kept, a workbook or a PDF, the card names it under `original:` and links it. Two
+file itself was kept, a workbook, a PDF or a large CSV file, the card names it under `original:` and links it. Two
 files of one name in a single thread, a form resent after correction being the usual way, are
 both kept and the second is numbered. A card is still written for a file too large to fetch or of
 a kind nothing reads, since it is the only record that the thread depended on something the
