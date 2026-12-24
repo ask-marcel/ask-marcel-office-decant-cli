@@ -63,3 +63,6 @@ const HEAD_OF_TEXT = /^\s*# .*\n\nPointed at on [\w-]+\.\n\n/;
 // Whether a document of the linked folder holds a text: a card with one, also when a part of the document
 // is missing, or what the converter wrote before its card.
 export const holdsLinkedText = (document: string): boolean => !document.startsWith('---\nlinked_from: ') || HEAD_OF_TEXT.test(withoutFrontMatter(document));
+
+// The text of the document, from its card.
+export const textOfLinked = (card: string): string => withoutFrontMatter(card).replace(HEAD_OF_TEXT, '');
