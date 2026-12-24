@@ -523,7 +523,8 @@ const shownAs = (entry: Fetched): string => {
 
 // The events a run asks for by itself, since the delta does not name them: `due` are all of them, `last`
 // those out of tries. `relink` are the events to write although they did not change.
-type Asked = { readonly due: ReadonlySet<string>; readonly last: ReadonlySet<string>; readonly relink: ReadonlySet<string> };
+// `unnamed` are those in the copy that a whole read of the calendar did not name.
+type Asked = { readonly due: ReadonlySet<string>; readonly last: ReadonlySet<string>; readonly relink: ReadonlySet<string>; readonly unnamed: ReadonlySet<string> };
 
 // An event the run asks for by itself that is before the kept day, or that a prune deleted, is never
 // written, so it has nothing left to try. Kept, it would be asked for on every run.
@@ -533,13 +534,13 @@ const outOfPlace = (deps: SyncCalendarDeps, input: SyncCalendarInput, state: Cal
 // One that could not be read in three runs and that the calendar, asked again on a later day, does not
 // hold was deleted at a time the delta did not tell of. It goes as one the delta says is deleted. A
 // mailbox that is not there answers the same for each of its events, so the calendar itself has to answer
-// in this run first.
+// in this run first. One that a whole read did not name has that answer already.
 const notHeld = async (deps: SyncCalendarDeps, state: CalendarState, fetched: ReadonlyArray<Fetched>, asked: Asked): Promise<ReadonlyArray<string>> => {
-  const ids = fetched.filter(({ id, gone }) => gone === true && asked.last.has(id) && isGivenUp(state.retry?.[id], UNREAD)).map(({ id }) => id);
-  if (ids.length === 0) return ids;
+  const missing = fetched.filter(({ gone }) => gone === true).map(({ id }) => id);
+  const last = missing.filter((id) => asked.last.has(id) && isGivenUp(state.retry?.[id], UNREAD));
   const { start, end } = agendaRange(deps.clock.nowIso());
-  const answered = await deps.reader.occurrences(start, end);
-  return answered.ok ? ids : [];
+  const answered = last.length > 0 && (await deps.reader.occurrences(start, end)).ok;
+  return missing.filter((id) => asked.unnamed.has(id) || (answered && last.includes(id)));
 };
 
 const forgetting = (ids: ReadonlyArray<string>): Done => ({ apply: (carried) => ({ ...carried, retry: forgetAttempts(carried.retry, ids) }), counted: {}, notes: {} });
@@ -595,7 +596,7 @@ const writeChanged = async (
   return ok(progressing);
 };
 
-const ASKED_NONE: Asked = { due: new Set(), last: new Set(), relink: new Set() };
+const ASKED_NONE: Asked = { due: new Set(), last: new Set(), relink: new Set(), unnamed: new Set() };
 
 // A ledger entry holds a stale note back when the run recorded it, a new entry, since a second try in
 // this run would spend one of the event's three, and when it is out of tries at any version, read or
@@ -679,23 +680,50 @@ const finish = async (
   return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary, notes });
 };
 
+type CalendarRead = EventsDelta & { readonly named?: ReadonlySet<string> };
+
+// `named` are the events a whole read named, when it went on to the cursor that closes it. A read that was cut
+// short says nothing of the events it does not name.
+const wholeRead = (delta: EventsDelta): CalendarRead => (delta.deltaLink === undefined ? delta : { ...delta, named: new Set(delta.changes.map(({ id }) => id)) });
+
+const readWhole = async (deps: SyncCalendarDeps): Promise<Result<CalendarRead, CalendarReaderError>> => {
+  const whole = await deps.reader.eventsDelta(undefined);
+  return whole.ok ? ok(wholeRead(whole.value)) : whole;
+};
+
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back
 // through it. It is read out first all the same, so what was removed since the last run is still put
 // aside, then the delta is read whole for what the narrower reach passed over; an event already filed
 // is fetched and left be.
 // Graph answers 410 to a cursor whose sync state it no longer keeps: the calendar is read from the
-// start, which reaches as far back as a wider day would. Nothing is compared with the ledger, since
-// that read reaches only as far back as the day, and an event before it is not gone for that.
-const deltaFor = async (deps: SyncCalendarDeps, state: CalendarState, since: string | undefined): Promise<Result<EventsDelta, CalendarReaderError>> => {
+// start, which reaches as far back as a wider day would.
+const deltaFor = async (deps: SyncCalendarDeps, state: CalendarState, since: string | undefined): Promise<Result<CalendarRead, CalendarReaderError>> => {
+  if (state.deltaLink === undefined) return readWhole(deps);
   const drained = await deps.reader.eventsDelta(state.deltaLink);
   if (!drained.ok && expiredCursor(drained.error)) {
     deps.logger.warn('calendar.cursor-expired', {});
-    return deps.reader.eventsDelta(undefined);
+    return readWhole(deps);
   }
   if (!drained.ok || !widens(state.since, since)) return drained;
-  const whole = await deps.reader.eventsDelta(undefined);
+  const whole = await readWhole(deps);
   return whole.ok ? ok({ ...whole.value, changes: [...drained.value.changes, ...whole.value.changes] }) : whole;
 };
+
+// The events in the copy that a whole read of the calendar should have named and did not. One that was deleted
+// before the calendar had a cursor is one: no later read names it. That alone does not say that it is gone, so
+// each is asked for by its id, and only one that Microsoft does not have moves. One before the kept day is
+// left as it is, and so is one that is out of tries for this day.
+const unnamedEvents = (deps: SyncCalendarDeps, state: CalendarState, input: SyncCalendarInput, named: ReadonlySet<string> | undefined): ReadonlyArray<string> => {
+  if (named === undefined) return [];
+  const today = dayOfRun(deps.clock.nowIso());
+  return Object.entries(state.events)
+    .filter(([id, record]) => !named.has(id) && filedInReach(input, record) && !isLeftAlone(state.retry?.[id], state.retry?.[id]?.version ?? '', today))
+    .map(([id]) => id);
+};
+
+// The reach of a run for an event as it was filed: a series is kept whatever its day.
+const filedInReach = (input: SyncCalendarInput, record: EventRecord): boolean =>
+  input.since === undefined || record.series?.exceptions !== undefined || dayOfNote(record.file) >= input.since;
 
 // Once each: a delta can name an event twice when it changed twice while the pages were read, and
 // a second fetch of the same event would only find it unchanged.
@@ -707,7 +735,8 @@ const dueEvents = (deps: SyncCalendarDeps, state: CalendarState): ReadonlyArray<
 
 // One that was read and not written is written also when the calendar says nothing new of it: its entry
 // stands for that write, and would have it fetched on every run.
-const askedFor = (state: CalendarState, due: ReadonlyArray<string>): Asked => ({
+const askedFor = (state: CalendarState, due: ReadonlyArray<string>, unnamed: ReadonlyArray<string>): Asked => ({
+  unnamed: new Set(unnamed),
   due: new Set(due),
   last: new Set(due.filter((id) => isGivenUp(state.retry?.[id], state.retry?.[id]?.version ?? ''))),
   relink: new Set(due.filter((id) => state.retry?.[id]?.version !== UNREAD)),
@@ -728,8 +757,10 @@ export const createSyncCalendar =
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
     deps.logger.info('calendar.delta', { changed: ids.length, removed: removed.size });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
-    deps.progress.start(ids.length, CALENDAR_NAME);
-    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), ids, askedFor(state, due));
+    const unnamed = unnamedEvents(deps, state, input, delta.value.named).filter((id) => !removed.has(id));
+    const all = [...new Set([...unnamed, ...ids])];
+    deps.progress.start(all.length, CALENDAR_NAME);
+    const written = await writeChanged(deps, input, fold({ summary: EMPTY, notes: NO_NOTES, state, rows: [], given: [] }, gone), all, askedFor(state, due, unnamed));
     const linked = written.ok ? await relinked(deps, input, state, written.value) : written;
     deps.progress.done();
     if (!linked.ok) return linked;
