@@ -243,6 +243,17 @@ describe('reading a mailbox through the ask-marcel library', () => {
     expect(recorded[0]?.params).toEqual({ messageId: 'm1', attachmentId: 'att1', includeMetadata: 'true' });
   });
 
+  it('a file inside an attached mail that gives no text says so in plain words', async () => {
+    const text =
+      '_ppt (legacy PowerPoint, OLE binary) has no markdown path — extract it, convert it to PDF first (e.g. upload to OneDrive and use `download-drive-item-as-pdf`), then read it with a vision model_';
+    const said = ok('_The text of an old PowerPoint file (ppt) cannot be read here. Open it in the mail or the archive that it came in._');
+    const answer = async (): Promise<Result<unknown, never>> => ok({ text });
+
+    // With the child process for files, as a run has it, and without.
+    expect(await createMailReaderFromCall(answer, answer).attachmentMarkdown('m1', 'att1')).toEqual(said);
+    expect(await createMailReaderFromCall(answer).attachmentMarkdown('m1', 'att1')).toEqual(said);
+  });
+
   it('a file attachment is converted in a child process with its metadata, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];

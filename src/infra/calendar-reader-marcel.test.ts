@@ -96,6 +96,17 @@ describe('reading the calendar through the ask-marcel library', () => {
     expect(recorded[1]).toEqual({ name: 'convert-calendar-event-attachment-to-markdown', params: { eventId: 'AAMkAGI-event', attachmentId: 'att-1', includeMetadata: 'true' } });
   });
 
+  it('a file inside an attached mail that gives no text says so in plain words', async () => {
+    const text =
+      '_ppt (legacy PowerPoint, OLE binary) has no markdown path — extract it, convert it to PDF first (e.g. upload to OneDrive and use `download-drive-item-as-pdf`), then read it with a vision model_';
+    const { reader } = readerFor({ 'convert-calendar-event-attachment-to-markdown': [ok({ text })] });
+
+    expect(await reader.attachmentMarkdown('AAMkAGI-event', 'att-1')).toEqual({
+      ok: true,
+      value: '_The text of an old PowerPoint file (ppt) cannot be read here. Open it in the mail or the archive that it came in._',
+    });
+  });
+
   it('a file on an invitation is converted in a child process with its metadata, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];

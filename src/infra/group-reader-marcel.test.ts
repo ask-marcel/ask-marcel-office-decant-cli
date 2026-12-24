@@ -132,6 +132,17 @@ describe('reading a group inbox through the ask-marcel library', () => {
     expect(recorded).toHaveLength(0);
   });
 
+  it('a file inside an attached mail that gives no text says so in plain words', async () => {
+    const text =
+      '_ppt (legacy PowerPoint, OLE binary) has no markdown path — extract it, convert it to PDF first (e.g. upload to OneDrive and use `download-drive-item-as-pdf`), then read it with a vision model_';
+    const said = ok('_The text of an old PowerPoint file (ppt) cannot be read here. Open it in the mail or the archive that it came in._');
+    const answer = async (): Promise<Result<unknown, never>> => ok({ text });
+
+    // With the child process for files, as a run has it, and without.
+    expect(await createGroupReaderFromCall(answer, answer).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'att-1')).toEqual(said);
+    expect(await createGroupReaderFromCall(answer).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'att-1')).toEqual(said);
+  });
+
   it('a file attached to a post is converted in a child process, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];
