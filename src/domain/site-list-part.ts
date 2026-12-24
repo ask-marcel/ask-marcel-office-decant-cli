@@ -33,12 +33,21 @@ export const refusedSource = (source: string): SiteListPart | undefined =>
 // its name or address, with the id it has as a part. `archived`: how many sites the search left out because they are locked or archived.
 export type SitesLeftOut = { readonly places: ReadonlyArray<SiteListPart>; readonly archived: number };
 
-// What a question for these parts (`of`) has to tell, and the rest. A part that was asked for again until now
-// and is locked today is told; the run that read the list first told the others.
-export const leftOutOf = ({ places, archived }: SitesLeftOut, of: ReadonlyArray<{ readonly id: string }>): { readonly told: SitesLeftOut; readonly rest: SitesLeftOut } => {
-  const ids = new Set(of.map(({ id }) => id));
-  return { told: { places: places.filter(({ id }) => ids.has(id)), archived: 0 }, rest: { places: places.filter(({ id }) => !ids.has(id)), archived } };
-};
+export const NOTHING_LEFT_OUT: SitesLeftOut = { places: [], archived: 0 };
+
+// What the last list left out and the person was told: the ids of the places, and the number.
+export type ToldLeftOut = { readonly ids: ReadonlyArray<string>; readonly archived: number };
+
+// `stored` is given when the new list lacks a part: a place can then be missing from the answer and still be refused.
+export const toldAfter = ({ places, archived }: SitesLeftOut, stored: ToldLeftOut | undefined): ToldLeftOut => ({
+  ids: [...new Set([...(stored?.ids ?? []), ...places.map(({ id }) => id)])],
+  archived,
+});
+
+export const untold = ({ places, archived }: SitesLeftOut, stored: ToldLeftOut | undefined): SitesLeftOut => ({
+  places: places.filter(({ id }) => stored?.ids.includes(id) !== true),
+  archived: archived === stored?.archived ? 0 : archived,
+});
 
 export const isNothing = ({ places, archived }: SitesLeftOut): boolean => places.length + archived === 0;
 
