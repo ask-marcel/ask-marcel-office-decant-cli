@@ -19,4 +19,28 @@ describe('a member of a chat without a name', () => {
     expect(chat && chatMembers(chat)).toStrictEqual([]);
     expect(chat && chatName(chat)).toBe('Unnamed chat');
   });
+
+  it('is not listed when only one of the two ids is of the person who is signed in, in small or capital letters', () => {
+    const chat = chatOf([{ mri: '8:orgid:U-ME' }, { objectId: 'U-Me', displayName: 'Me' }, { objectId: 'u-9', mri: '8:orgid:u-me' }, { objectId: 'u-me', mri: '8:orgid:u-9' }]);
+
+    expect(chat && chatMembers(chat)).toStrictEqual([]);
+  });
+
+  it('is not listed when the id of the person who is signed in came in capital letters', () => {
+    const chat = parseChat({ id: '19:aaa111@thread.v2', members: [{ mri: '8:orgid:u-me' }] }, 'U-ME');
+
+    expect(chat && chatMembers(chat)).toStrictEqual([]);
+  });
+
+  it('is listed by the id of Microsoft 365 when the other id is not the same', () => {
+    const chat = chatOf([{ objectId: 'u-1', mri: '8:orgid:u-2' }]);
+
+    expect(chat && chatMembers(chat)).toEqual(['u-1']);
+  });
+
+  it('is listed with everybody else when nobody could say who is signed in', () => {
+    const chat = parseChat({ id: '19:aaa111@thread.v2', members: [{ mri: '8:orgid:u-me' }, { role: 'Admin' }, { objectId: 'u-1', displayName: 'Li Wei' }] }, undefined);
+
+    expect(chat && chatMembers(chat)).toEqual(['Li Wei', 'u-me']);
+  });
 });
