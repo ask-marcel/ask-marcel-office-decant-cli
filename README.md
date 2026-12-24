@@ -2199,7 +2199,8 @@ Move that file to `_archive/` yourself, or remove the entry from the list.
 A run that finds nothing new at the source changes no file in `kb/`, with two exceptions. The first
 is the `.sync-cursor.json` beside each `.sync-state.json`. That file holds the time of the last run
 and the delta cursors, which change on each run. The second is `kb/.last-update.json`, which each
-`update` and each named run that gets to the end writes (see Run). Such a run writes no file in
+`update` and each named run that gets to the end writes (see Run). A run in which you choose sources also writes
+your choice in `kb/.chosen-sources.json` and takes it out again, so that file ends with the same words. Such a run writes no file in
 `kb/_runs/`, but it can delete the `_runs/` folders older than `--keep-runs`. If the cursor file is lost or does not agree with the
 state, the next run reads the source whole one time. For a library, ask-marcel-office-sync then also moves to
 `_archive/` each recorded document that is not in the new list.
