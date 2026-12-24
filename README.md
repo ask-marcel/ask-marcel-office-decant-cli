@@ -1683,8 +1683,12 @@ holds a wrong day corrects the note.
 Labels are named from the plan's details, read once a plan per run, on the page and in the board's
 last column; a label nobody named is a colour in Planner and is left out rather than shown as
 `category3`, and renaming one rewrites the pages that carry it. The details come through
-`get-planner-plan-details`; when that read is refused, the plan still syncs, without its labels,
-and the log says so (`labels.unnamed`).
+`get-planner-plan-details`.
+
+When Microsoft 365 refuses the name of a person or the names of the labels, the plan still syncs, with
+the names of an earlier run. If no run could read them before, the card shows the id of the person, or
+goes without its labels, and the report names it as failed. After three runs, a run asks for such a name
+one time a day, with no wait. The card is written again when the name comes.
 
 The plans offered are the ones Graph lists for you and those of every group you belong to, one
 call per group through `list-group-planner-plans`. On the tenant this was built against your own
