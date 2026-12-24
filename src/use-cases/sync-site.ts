@@ -53,10 +53,10 @@ import type { DriveReader, DriveReaderError, DriveSummary } from './ports/drive-
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
 
@@ -77,7 +77,7 @@ export type SyncSiteDeps = {
   readonly writeDown?: WriteDown;
 };
 
-export type SyncSiteInput = {
+export type SyncSiteInput = RunFiles & {
   readonly site: SiteRef;
   readonly drives: ReadonlyArray<DriveSummary>;
   readonly maxBytes: number;
@@ -88,9 +88,6 @@ export type SyncSiteInput = {
   readonly concurrency: number;
   // Only files last edited on or after this day are converted; absent, every file is.
   readonly since?: string;
-  // Takes the row of each file the run adds, changes, moves or removes, before the state save that
-  // holds the file.
-  readonly recordChanges?: RecordChanges;
 };
 
 // Defined in the domain, where the presenter can read it too; exported here as well, where every
@@ -510,12 +507,14 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
     async (work, done) => {
       const held = current.drives[drive.id] ?? EMPTY_DRIVE;
       // The row lands before the state that stops the next run from giving it again.
-      const recorded = await recordRows(input.recordChanges, done.rows ?? []);
+      const next = { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) };
+      const reported = mergeNotes(mergeNotes(notes, done.notes ?? {}), { gaveUp: gaveUpNotes(state.drives[drive.id], next) });
+      const recorded = await recordAll(input, done.rows ?? [], { kind: 'site', source: input.site.name, notes: reported });
       if (!recorded.ok) {
         unsaved = recorded;
         return false;
       }
-      const advanced = withDrive(current, drive.id, { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) });
+      const advanced = withDrive(current, drive.id, next);
       const saved = await save(deps.files, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;

@@ -35,8 +35,8 @@ import { inOrder, inPool } from './in-pool.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll, recordRows } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
@@ -66,15 +66,13 @@ export type SyncGroupDeps = {
   readonly writeDown?: WriteDown;
 };
 
-export type SyncGroupInput = {
+export type SyncGroupInput = RunFiles & {
   readonly group: GroupSummary;
   readonly maxBytes: number;
   readonly dryRun: boolean;
   readonly concurrency: number;
   // Only threads last written to on or after this day are filed; absent, every thread is.
   readonly since?: string;
-  // Where the rows of the threads this run writes go, before the state save that holds them.
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncGroup = (input: SyncGroupInput) => Promise<Result<SourceRun, StepError>>;
@@ -373,12 +371,13 @@ const render = async (
     inOrder(threads, async (_thread, done) => {
       // The row first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
-      const recorded = await recordRows(input.recordChanges, done.changes ?? []);
+      const advanced = done.apply(current);
+      const reported = abandonedNotes(noted(notes, [done]), state, advanced, listing);
+      const recorded = await recordAll(input, done.changes ?? [], { kind: KIND, source: labelOf(input), notes: reported });
       if (!recorded.ok) {
         unsaved = err(recorded.error);
         return false;
       }
-      const advanced = done.apply(current);
       const saved = await save(deps, `${root}/${GROUP_STATE_FILE}`, advanced);
       if (!saved.ok) {
         unsaved = saved;
@@ -398,9 +397,11 @@ const render = async (
   // stale on the strength of that.
   // The day is kept only here, once every thread in reach has been tried: kept any earlier, a run
   // stopped halfway would leave the rest of a widened reach below the watermark for good.
+  const reported = abandonedNotes(notes, state, current, listing);
+  const recorded = await recordAll(input, [], { kind: KIND, source: labelOf(input), notes: reported });
+  if (!recorded.ok) return err(recorded.error);
   const finished = await save(deps, `${root}/${GROUP_STATE_FILE}`, { ...current, since: input.since });
   if (!finished.ok) return finished;
-  const reported = abandonedNotes(notes, state, current, listing);
   await writeReport(deps, input, root, labelOf(input), summary, reported);
   return ok({ id: input.group.id, kind: KIND, source: labelOf(input), summary, notes: reported });
 };
