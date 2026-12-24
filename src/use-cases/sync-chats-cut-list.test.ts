@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { Chat } from '../domain/chat.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
@@ -40,7 +41,7 @@ const run = async (files: FilesFake, listed: ReadonlyArray<Chat>, cut: boolean):
   return done.value;
 };
 
-const notesIn = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.endsWith('2026-11-12.md')).toSorted();
+const notesIn = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.endsWith('2026-11-12.md')).toSorted(compareText);
 
 describe('a list of chats that Teams cuts short', () => {
   it('files the chats it has, and counts and names what is missing in each run', async () => {
