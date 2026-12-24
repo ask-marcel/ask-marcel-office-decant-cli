@@ -57,6 +57,18 @@ const remove = async (path: string): Promise<Result<void, FilesError>> => {
   }
 };
 
+const isMissing = async (path: string): Promise<boolean> => {
+  try {
+    await stat(path);
+    return false;
+  } catch (error) {
+    return codeOf(error) === 'ENOENT';
+  }
+};
+
+// A shared folder that cannot be reached for a moment also answers that there is no such file.
+const isGone = async (path: string): Promise<boolean> => (await isMissing(path)) && !(await isMissing(dirname(path)));
+
 // The right to delete one lock text is a file too, made with an exclusive create: its name comes from
 // the text, so nobody can have it for the lock that comes after. A process that was cut off with it
 // leaves it. Nobody deletes the one of another process, since two could do so at the same moment: the
@@ -91,7 +103,8 @@ export const createLockFileAt = (path: string, write?: WriteNew): LockFile => ({
   },
   read: async () => {
     const text = await textAt(path);
-    return text === undefined ? err({ kind: 'not-found', path, message: `no such file: ${path}` }) : ok(text);
+    if (text !== undefined) return ok(text);
+    return (await isGone(path)) ? err({ kind: 'not-found', path, message: `no such file: ${path}` }) : err({ kind: 'read-failed', path, message: `cannot read ${path}` });
   },
   remove: async (only, where = '') => (only === undefined ? remove(path) : removeOnly(path, only, where)),
 });

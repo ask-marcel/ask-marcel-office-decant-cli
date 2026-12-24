@@ -6,6 +6,7 @@ import type { FilesError } from './files.ts';
 // so two processes cannot both make it, and makes its folder first: a first run has no folder yet.
 export type LockFile = {
   readonly create: (text: string) => Promise<Result<'created' | 'exists', FilesError>>;
+  // `not-found` only when the folder is there and the file is not.
   readonly read: () => Promise<Result<string, FilesError>>;
   // With `only`: when the file still holds this text, and for one of the processes that ask at the same
   // moment. The others get an error, and a lock that was made again in the meantime stays.
@@ -17,7 +18,8 @@ export type LockFile = {
 // cannot see the process, but it sees this time move. The time itself says nothing, since the clock of a computer can be wrong.
 export type LockBeat = {
   // Starts to move the time. The answer stops it. A move that fails does no harm, and none makes the file again.
-  readonly start: () => () => Promise<void>;
+  // `before`: goes in front of each move.
+  readonly start: (before?: () => Promise<void>) => () => Promise<void>;
   // The time now, undefined when it cannot be read.
   readonly look: () => Promise<number | undefined>;
   // Waits until the next look.
