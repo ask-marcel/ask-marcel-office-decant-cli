@@ -17,8 +17,10 @@ const savedRun = ({ kind, source, notes }: ProblemSource): SourceRun => {
 export const withSaved = (run: SourceRun, saved: ProblemSource | undefined): SourceRun => {
   if (saved === undefined) return run;
   const { summary, notes } = savedRun(saved);
+  // The name it was recorded under: one that was renamed since is held under its old name.
   return {
     ...run,
+    source: saved.source,
     summary: { ...summary, skipped: summary.skipped + run.summary.skipped, failed: summary.failed + run.summary.failed },
     notes: { ...run.notes, ...notes, skipped: [...notes.skipped, ...run.notes.skipped], failed: [...notes.failed, ...run.notes.failed] },
   };

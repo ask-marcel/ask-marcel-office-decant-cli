@@ -25,12 +25,14 @@ import { PEOPLE_COMMAND } from '../domain/people-state.ts';
 import { NO_ACCESS_REASON } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 import { isByOrderOnly } from '../domain/update-scope.ts';
 import type { ChosenStore } from './chosen-store.ts';
+import type { RecordProblems } from './ports/record-problems.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { RunFailure } from './run-sync.ts';
 import { withSaved } from './stopped-run.ts';
 import type { RefusedPart, SourceRun } from './sync-site.ts';
 
@@ -38,11 +40,12 @@ import type { RefusedPart, SourceRun } from './sync-site.ts';
 // anything is read, and changed only when a source has arrived, was refused, or cannot exist.
 export type FirstCopy = {
   readonly held: () => Chosen;
-  readonly change: (change: (chosen: Chosen) => Chosen) => Promise<Result<void, StepError>>;
+  // What was refused for the last time is named one time only: `told` is the run that names it, on disk before the change.
+  readonly change: (change: (chosen: Chosen) => Chosen, told?: SourceRun) => Promise<Result<void, StepError>>;
   // What one source came to: the run to report for it, or nothing when there is nothing to say.
-  readonly settle: (source: ChosenSource, outcome: Result<SourceRun, StepError>, landed: () => Promise<ReadonlyArray<string>>) => Promise<Result<SettledRun, StepError>>;
+  readonly settle: (source: ChosenSource, outcome: Result<SourceRun, StepError>, landed: () => Promise<ReadonlyArray<string>>) => Promise<Result<SettledRun, RunFailure>>;
   // The same for a list of sources that was refused.
-  readonly refuse: (asked: Asked, error: StepError) => Promise<Result<SettledRun, StepError>>;
+  readonly refuse: (asked: Asked, error: StepError) => Promise<Result<SettledRun, RunFailure>>;
   readonly missing: () => ReadonlyArray<string>;
   // The runs with a failure for each source that is still missing and that no run names yet.
   readonly named: (ran: ReadonlyArray<SourceRun>) => ReadonlyArray<SourceRun>;
@@ -235,13 +238,19 @@ const withRows = (run: SourceRun, { rows }: Left): SourceRun => {
   return rows.filter((row) => !known.has(row.path)).reduce(withFailure, run);
 };
 
-export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: boolean): Promise<Result<FirstCopy, StepError>> => {
+// The next run names what failed again, so only the rest has to be on disk before the change.
+const recordLast = async (record: RecordProblems | undefined, told: SourceRun | undefined): Promise<Result<void, StepError>> =>
+  told === undefined || record === undefined ? ok(undefined) : record({ kind: told.kind, source: told.source, notes: { ...told.notes, failed: [] } });
+
+export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: boolean, record?: RecordProblems): Promise<Result<FirstCopy, StepError>> => {
   const loaded = await store.load();
   if (!loaded.ok) return loaded;
   let chosen = loaded.value;
-  const change = async (next: (chosen: Chosen) => Chosen): Promise<Result<void, StepError>> => {
+  const change: FirstCopy['change'] = async (next, last) => {
     const changed = datedOn(withoutPeople(next(chosen)), today);
     if (JSON.stringify(changed) === JSON.stringify(chosen)) return unchanged();
+    const recorded = await recordLast(record, last);
+    if (!recorded.ok) return recorded;
     chosen = changed;
     return dryRun ? unchanged() : store.save(chosen);
   };
@@ -249,11 +258,12 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   const cleaned = chosen.sources.some(({ kind }) => kind === 'people') ? await change((now) => now) : ok(undefined);
   if (!cleaned.ok) return cleaned;
   const atFirst = chosen;
-  const told = async (next: (chosen: Chosen) => Chosen, settled: SettledRun): Promise<Result<SettledRun, StepError>> => {
-    const kept = await change(next);
-    return kept.ok ? ok(settled) : kept;
+  const told = async (next: (chosen: Chosen) => Chosen, settled: SettledRun): Promise<Result<SettledRun, RunFailure>> => {
+    const kept = await change(next, settled.run);
+    // What the source did is in the report of the run that stops here too.
+    return kept.ok ? ok(settled) : err({ ...kept.error, ran: settled.run === undefined ? [] : [settled.run] });
   };
-  const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, StepError>> => {
+  const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, RunFailure>> => {
     const key = sourceKey(source);
     const failed: SettledRun = { run: withSaved(failedRun(source, sourceLabel(source), errorText(error)), error.saved), error };
     // A wrong answer leaves what was chosen as it was before this run.
