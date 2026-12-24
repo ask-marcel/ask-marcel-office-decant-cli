@@ -19,7 +19,9 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
 - What you choose of a site or a team at different times is added together. A wrong answer to the question
   which libraries or channels to take changes nothing in the file.
 - With two empty lists, or with no file, nothing is missing.
-- A file that ask-marcel-office-sync cannot read stops the run, and stays as it is.
+- A file that ask-marcel-office-sync cannot read stops the run, and stays as it is. The same holds for one field in a
+  damaged form: an entry is never read without it. The message names the file. Put an earlier version of the file back,
+  or delete it and choose your sources again. What is in the knowledge base stays.
 - A dry run does not write it. A name that no source has is not kept.
 - The people directory is never in it, because each sync of it costs a question for each person. When it is refused,
   the run names it as failed, and no update asks for it by itself: run `ask-marcel-office-sync --people` again. An
