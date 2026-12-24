@@ -167,6 +167,13 @@ line under `Unreleased` in the same pull request. A release gives that section t
   thread could not be written, and a prune in the same run deleted the thread by its old last day. The reply was then
   missing for good, with no word. Now a mail thread, a post, an event or a task that a sync must try again stays until
   it is written, as a group thread, a OneNote page and a library file already did.
+- **A run with thousands of chats does not stand still.** After each chat, the whole state of the chats was written
+  again, which takes seconds when there are thousands of them. Now the saves take a tenth of the time at most.
+- **A busy Microsoft 365 does not hold up the whole run.** Before, a run waited as long as Microsoft 365 asked, with no
+  limit and no word. Now the waits of one source have a limit. A source that reaches it, or gets no answer for ten
+  minutes, is named as failed. What is saved stays, the other sources go on, and the next run continues.
+- **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than ten
+  seconds (`wait: `) and when a source has to stop (`stop: `), with the time and the kind of source only.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

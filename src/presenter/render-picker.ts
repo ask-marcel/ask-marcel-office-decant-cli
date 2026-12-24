@@ -139,6 +139,15 @@ export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): str
 export const renderSourceSeconds = (seconds: number, kind: string, name: string | undefined): string =>
   ['seconds:', seconds.toFixed(1), kind, ...(name === undefined ? [] : [name])].join(' ');
 
+// What a log needs to say where the time of a run went: the moment of each start, wait and stop, with the
+// kind of the source and nothing it holds.
+export const renderSourceStart = (at: string, kind: string): string => `start: ${at} ${kind}`;
+
+export const renderSourceWait = (at: string, kind: string | undefined, ms: number): string =>
+  `wait: ${at} ${kind ?? 'sources'} ${Math.round(ms / 1000)} s, Microsoft is busy or does not answer`;
+
+export const renderSourceStop = (at: string, kind: string): string => `stop: ${at} ${kind}, Microsoft was busy or silent for too long`;
+
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
 export const renderChangeFile = (path: string): string => `changes: ${path}`;
 

@@ -39,6 +39,7 @@ import '../src/infra/progress-bar.ts';
 import '../src/infra/prompt-stdin.ts';
 import '../src/infra/prune-disk.ts';
 import '../src/infra/remove-file.ts';
+import '../src/infra/source-waits.ts';
 import '../src/infra/team-reader-marcel.ts';
 import '../src/infra/todo-reader-marcel.ts';
 import '../src/infra/whole-answers.ts';
@@ -55,6 +56,7 @@ import '../src/composition/pdf-renders.ts';
 import '../src/composition/picker-view.ts';
 import '../src/composition/prune-plan.ts';
 import '../src/composition/run-input.ts';
+import '../src/composition/watch-sources.ts';
 
 // --- src/presenter/ ---
 import '../src/presenter/render-picker.ts';
