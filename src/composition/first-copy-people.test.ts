@@ -1,34 +1,46 @@
 import { describe, expect, it } from 'bun:test';
 import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, EXIT_STOPPED } from './exit-code.ts';
 import { BUSY, CHOSEN, SIGNED_OUT, chosen, missing, nothingLeft, rowsOf, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
+import type { World } from '../test-helpers/first-copy-world.ts';
 
 const AGAIN = 'People: no update asks for it by itself. To ask again, run ask-marcel-office-sync --people.';
 
+const nobodyAsksAgain = async (world: World): Promise<void> => {
+  world.refused.clear();
+  const later = await update(world);
+
+  expect(later.exit).toBe(EXIT_DONE);
+  expect(later.runs.map((one) => one.kind)).not.toContain('people');
+  nothingLeft(world);
+};
+
 describe('the people directory, which costs a call for each person', () => {
-  for (const [what, input, answers] of [
-    ['named beside another source', { people: true, mailbox: true }, []],
-    ['taken with all in the picker', {}, ['all']],
-  ] as const) {
-    it(`${what} and refused is named as failed with the way to ask again, and no later run owes it`, async () => {
-      const world = worldOf();
-      world.refused.set('teams', BUSY);
+  it('named beside another source and refused is named as failed with the way to ask again, and no later run owes it', async () => {
+    const world = worldOf();
+    world.refused.set('teams', BUSY);
 
-      const first = await run(world, input, answers);
+    const first = await run(world, { people: true, mailbox: true });
 
-      expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
-      expect(rowsOf(world)).toContainEqual(expect.objectContaining({ source_kind: 'people', source: 'People', list: 'failed', message: 'failed at listTeams: HTTP 429' }));
-      expect(first.shown).toContain(AGAIN);
-      expect(world.files.written.get(CHOSEN)).not.toContain('"people"');
-      expect(missing(first) ?? '').not.toContain('People');
+    expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
+    expect(rowsOf(world)).toContainEqual(expect.objectContaining({ source_kind: 'people', source: 'People', list: 'failed', message: 'failed at listTeams: HTTP 429' }));
+    expect(first.shown).toContain(AGAIN);
+    expect(world.files.written.get(CHOSEN)).not.toContain('"people"');
+    expect(missing(first) ?? '').not.toContain('People');
+    await nobodyAsksAgain(world);
+  });
 
-      world.refused.clear();
-      const later = await update(world);
+  it('chosen by hand in the picker and refused stops the run with the way to ask again, and no later run owes it', async () => {
+    const world = worldOf();
+    world.refused.set('teams', BUSY);
 
-      expect(later.exit).toBe(EXIT_DONE);
-      expect(later.runs.map((one) => one.kind)).not.toContain('people');
-      nothingLeft(world);
-    });
-  }
+    const first = await run(world, {}, ['p']);
+
+    expect([first.exit, first.message]).toEqual([EXIT_STOPPED, 'HTTP 429']);
+    expect(first.shown).toContain(AGAIN);
+    expect(world.files.written.get(CHOSEN) ?? '').not.toContain('"people"');
+    expect(missing(first)).toBeUndefined();
+    await nobodyAsksAgain(world);
+  });
 
   it('refused by a sign-in that ended says only that', async () => {
     const world = worldOf();
