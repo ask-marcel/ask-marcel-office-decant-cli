@@ -55,6 +55,18 @@ describe('the problem file while the sources of a run write', () => {
     expect(appends.map((append) => append[1])).toEqual(['failed Plan.docx', 'given-up Plan.docx']);
   });
 
+  it('leaves what is about a whole library or channel to the end of the run, and takes the rest', async () => {
+    const { log, appends } = open();
+    const [library, channel] = [
+      { path: 'Documents', reason: 'busy' },
+      { path: 'Planning', reason: NO_ACCESS_REASON },
+    ];
+    await log.record({ ...chats({ skipped: [REFUSED, channel], failed: [library, BUSY] }), later: [library, channel] });
+
+    expect(appends).toEqual([[PATH, 'failed Plan.docx', 'no-access Budget.xlsx', '']]);
+    expect(log.lines()).toHaveLength(2);
+  });
+
   it('stops the source when the disk refuses a row, and takes the row when it is given again', async () => {
     const disk = open();
     disk.full = true;

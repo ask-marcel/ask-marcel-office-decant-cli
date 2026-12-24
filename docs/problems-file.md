@@ -14,7 +14,7 @@ retention are in [change-file.md](change-file.md).
   `ask-marcel-office-sync --mailbox`), or a sync from the picker.
 - A source writes the rows of an item before it saves that the item is done. Thus no `given-up` or
   `no-access` row is lost when a run stops part way or is killed. The rows that no source wrote, for
-  example of a source that could not be read at all, come at the end of the run.
+  example of a source, library or channel that could not be read at all, come at the end of the run.
 - A run that stopped with an error has the file with the problems of the sources that ran before, and
   of the items that the last source saved before it stopped.
 - A killed run also keeps the rows that it wrote, but it prints no `problems:` line. The last line of its
