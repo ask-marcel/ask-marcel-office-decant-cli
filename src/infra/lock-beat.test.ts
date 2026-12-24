@@ -35,6 +35,19 @@ describe('the time of a lock file', () => {
     expect(await beat.look()).toBe(OLD.getTime());
   });
 
+  it('has the look of the caller in front of each move', async () => {
+    const path = lockIn('looks');
+    const seen: number[] = [];
+    const stop = createLockBeat(path, FAST).start(async () => {
+      seen.push(statSync(path).mtimeMs);
+    });
+    await until(() => seen.length > 1);
+    await stop();
+
+    expect(seen[0]).toBe(OLD.getTime());
+    expect(seen[1]).toBeGreaterThan(OLD.getTime());
+  });
+
   it('makes no lock again that is gone, and does not fail for it', async () => {
     const path = lockIn('gone');
     rmSync(path);

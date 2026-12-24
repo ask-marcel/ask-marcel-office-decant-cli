@@ -67,5 +67,8 @@ export const isOwnerGone = (text: string, where: string, alive: (pid: number) =>
 
 export const watchingMessage = (kbRoot: string): string => `Another computer or container left ${kbRoot}/${LOCK_FILE}. Looking for up to 5 minutes if it still runs...`;
 
+export const lostMessage = (kbRoot: string): string =>
+  `This run stopped, because another run took over ${kbRoot} while this computer slept or did not answer. All that it saved stays. Run again later.`;
+
 export const heldMessage = (kbRoot: string, held: LockRecord, file: string = LOCK_FILE): string =>
   `${kbRoot} is in use by ask-marcel-office-sync process ${held.pid} (${held.command}, started ${held.started}). Wait for it to end, then run again. When the computer was restarted since then and this message stays, delete ${kbRoot}/${file}.`;
