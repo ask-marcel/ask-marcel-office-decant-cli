@@ -346,7 +346,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const files = whileRunning(ledger.files, waits);
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
-  const convertBytes: ConvertBytes = async (...given) => waits.here(async () => child.bytes(...given));
+  const converts = graph.convertBytes ?? child.bytes;
+  const convertBytes: ConvertBytes = async (...given) => waits.here(async () => converts(...given));
   const api = { ...graph, waits, ...(graph.convertBytes === undefined ? {} : { convertBytes }) };
   const reader = given(overrides.reader, () => createDriveReaderFromApi(api));
   // Counts the refusals in a row, for each source by itself.
@@ -529,7 +530,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncSite: seconds.timed('site', watched('site', syncSite)),
     listSyncedSources,
     savedDrives,
-    syncMailbox: seconds.timed('mailbox', watched('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox))),
+    syncMailbox: seconds.timed(
+      'mailbox',
+      watched('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox))
+    ),
     syncGroup: seconds.timed(
       'group',
       watched('group', async (input) => syncAfter(input, async () => bringPictures.group(`${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`), syncGroup))
