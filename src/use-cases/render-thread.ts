@@ -102,6 +102,8 @@ export type RenderedThread = {
   // Where in the thread's folder this write could not read what the thread held. What sits under them
   // stays: a file the thread held may be there still. Absent when the write read everything.
   readonly unread?: ReadonlyArray<string>;
+  // Microsoft was busy when it was asked for the list of the files or links of a message. Absent when not.
+  readonly listBusy?: true;
 };
 
 export type RenderThreadOutcome = { readonly kind: 'rendered'; readonly thread: RenderedThread } | { readonly kind: 'empty' };
@@ -111,7 +113,9 @@ export type RenderThread = (input: RenderThreadInput) => Promise<Result<RenderTh
 // Whether Microsoft is busy or does not answer, for the whole thread or for a file of it.
 export const busyThread = (rendered: Result<RenderThreadOutcome, MailReaderError>): boolean => {
   if (!rendered.ok) return isBusyKind(rendered.error.kind);
-  return rendered.value.kind === 'rendered' && rendered.value.thread.filesFailed.some((file) => isBusy(file.reason));
+  if (rendered.value.kind !== 'rendered') return false;
+  const { filesFailed, listBusy } = rendered.value.thread;
+  return listBusy === true || filesFailed.some((file) => isBusy(file.reason));
 };
 
 const bodiesOf = async (deps: RenderThreadDeps, messages: ReadonlyArray<MailMessage>): Promise<Result<ReadonlyArray<ThreadPart>, MailReaderError>> => {
@@ -358,6 +362,7 @@ const writeThread = async (
       filesSkipped: inThread([...attachments.skipped, ...links.skipped]),
       filesFailed: inThread([...attachments.failed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
+      ...([...attachments.unlisted, ...links.unlisted].some(isBusyKind) ? { listBusy: true as const } : {}),
     },
   });
 };

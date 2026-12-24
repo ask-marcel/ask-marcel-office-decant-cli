@@ -106,6 +106,8 @@ export type LinkedTally = {
   readonly unread: ReadonlyArray<string>;
   // The version of each document whose files the thread holds after this write, by the item.
   readonly versions: Readonly<Record<string, string>>;
+  // The kind of the error for each message whose list was refused.
+  readonly unlisted: ReadonlyArray<string>;
 };
 
 // What the thread held when it was last written: the name each linked document was written under,
@@ -186,6 +188,7 @@ type Following = {
   readonly paths: string[];
   readonly skipped: ReportEntry[];
   readonly failed: ReportEntry[];
+  readonly unlisted: string[];
   readonly referenced: MessageLink[];
   readonly unread: string[];
 };
@@ -250,6 +253,7 @@ const followMessage = async (deps: LinkDeps, following: Following, part: Linking
   // none is taken for gone in the meantime.
   if (!found.ok) {
     following.failed.push({ path: `message ${part.message.id}`, reason: `could not list what it links to: ${found.error.message}` });
+    following.unlisted.push(found.error.kind);
     addAll(following.unread, [`${following.here}/${LINKED_FOLDER}`]);
     keepRecorded(following);
     return;
@@ -311,6 +315,7 @@ export const linkedFiles = async (deps: LinkDeps, place: LinksPlace, parts: Read
     paths: [],
     skipped: [],
     failed: [],
+    unlisted: [],
     referenced: [],
     unread: [],
   };
@@ -318,8 +323,8 @@ export const linkedFiles = async (deps: LinkDeps, place: LinksPlace, parts: Read
   // A thread written before the names were kept cannot tell what a failure was: none of its linked
   // documents is taken for gone until a write that reads everything.
   if (before.links === undefined && following.failed.length > 0) addAll(following.unread, [`${here}/${LINKED_FOLDER}`]);
-  const { paths, linked, referenced, skipped, failed, names, unread, versions } = following;
-  return { paths, linked, referenced, skipped, failed, names, unread, versions };
+  const { paths, linked, referenced, skipped, failed, names, unread, versions, unlisted } = following;
+  return { paths, linked, referenced, skipped, failed, names, unread, versions, unlisted };
 };
 
 // A document a message of the thread also carried, when its bytes are that file's: the name says when

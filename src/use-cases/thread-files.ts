@@ -90,6 +90,8 @@ export type AttachmentTally = {
   // Where in the thread's folder this write could not read what the thread held: a file whose bytes
   // did not come, or every file of a message whose list did not. What sits under them is kept.
   readonly unread: ReadonlyArray<string>;
+  // The kind of the error for each message whose list was refused.
+  readonly unlisted: ReadonlyArray<string>;
 };
 
 type Placed = {
@@ -343,6 +345,7 @@ type Tally = {
   readonly byMessage: Record<string, MessageFile[]>;
   readonly names: Record<string, string>;
   readonly unread: string[];
+  readonly unlisted: string[];
 };
 
 // What a placed file adds to the report: a file left out, the files a zip kept back, a failure.
@@ -381,6 +384,7 @@ const placeMessage = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   // Every file the message carried before keeps its name and its files: none is taken for gone.
   if (!listed.ok) {
     tally.failed.push({ path: `message ${part.message.id}`, reason: `could not list what it carried: ${listed.error.message}` });
+    tally.unlisted.push(listed.error.kind);
     for (const [arrival, name] of recordedFor(place, part.message)) {
       tally.names[arrival] = name;
       tally.unread.push(`${place.here}/${ATTACHMENTS_FOLDER}/${name}`);
@@ -417,7 +421,7 @@ export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: Rea
   // spreadsheet edited and resent down a thread keeps its name, and an edit that leaves the byte
   // count untouched would pass for the version before it. The content address then dedupes the
   // repeat, here and across every other thread, so the bytes are paid for and the conversion is not.
-  const tally: Tally = { paths: [], media: [], skipped: [], failed: [], byMessage: {}, names: {}, unread: [] };
+  const tally: Tally = { paths: [], media: [], skipped: [], failed: [], byMessage: {}, names: {}, unread: [], unlisted: [] };
   // Graph reports `hasAttachments: false` for a message whose only attachment is an inline image, so
   // a signature or a pasted screenshot would never be listed at all. A body showing a picture it does
   // not carry is the other half of the question, and asking it costs nothing on a message with neither.
