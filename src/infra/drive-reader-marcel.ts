@@ -474,11 +474,18 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   };
 };
 
-// The library reads the first page of the owners, of the members and of the grants of a site. It says so
-// when the members go on, and only then are the people read here, each list to its last page, and that
-// sentence goes. It never says so of the grants, so those are read here on each run.
+// The library reads the first page of the members of a site and each page of its owners. When the members go
+// on, or a page of the owners was refused, it says so, and only then are the people read here, each list to
+// its last page, and the sentence about the members goes. The grants are read here on each run, so a refused
+// page of them is a refused read.
 const PEOPLE_FIELDS = { select: 'id,displayName,mail,userType', top: '999' };
 const CUT_SENTENCE = / The group has more than \d+ members; the first \d+ are listed\./;
+
+// The library names in `missing` each list it does not hold whole.
+const lacksPeople = (found: Record<string, unknown>): boolean => {
+  const missing = found['missing'];
+  return Array.isArray(missing) && missing.some((entry) => ['owners', 'members'].includes(readString(entry, 'part') ?? ''));
+};
 
 const wholeMembers = async (call: MarcelCall, siteId: string, found: Record<string, unknown>): Promise<Result<unknown, DriveReaderError>> => {
   const group = found['group'];
@@ -488,7 +495,7 @@ const wholeMembers = async (call: MarcelCall, siteId: string, found: Record<stri
   if (!grants.ok) return grants;
   const access = siteAccessOf(grants.value);
   const note = readString(found, 'note') ?? '';
-  if (groupId === undefined || !CUT_SENTENCE.test(note)) return ok({ ...found, ...access });
+  if (groupId === undefined || !(CUT_SENTENCE.test(note) || lacksPeople(found))) return ok({ ...found, ...access });
   const owners = await everyEntry(call, { name: 'list-group-owners', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);
   if (!owners.ok) return owners;
   const members = await everyEntry(call, { name: 'list-group-members', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);

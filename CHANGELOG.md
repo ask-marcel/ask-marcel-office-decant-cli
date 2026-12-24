@@ -128,6 +128,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   link, as an Excel file already was. It is left out and not tried again until somebody changes it. Before, it was
   named as a failed or a damaged file. An old `.doc` with a password gave a note full of unreadable signs. Such a note
   of an older version stays until the file changes at the source.
+- `_members.md` never holds only a part of the owners of a site. When Microsoft 365 refuses a part of that list, the
+  page of the last run stays.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that

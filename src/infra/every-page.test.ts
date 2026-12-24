@@ -349,6 +349,20 @@ describe('who can open a site', () => {
     expect(asked).toEqual(['list-sharepoint-site-members', GRANTS, `${GRAPH}/grants2`]);
   });
 
+  it.each(['owners', 'members'])('the people are read here when the library says that it lacks some of the %s', async (part) => {
+    const { members } = await membersOf({ ...scanned(GROUP), missing: [{ part, reason: 'refused', read: 1 }] });
+
+    expect(members.ok && members.value.owners.map((owner) => owner.name)).toEqual(['Ann', 'Cleo']);
+    expect(members.ok && members.value.members.map((member) => member.name)).toEqual(['Bob', 'Dan']);
+  });
+
+  it('the people of the library stay when it lacks only some of the grants, which are read here', async () => {
+    const { members, asked } = await membersOf({ ...scanned(GROUP), missing: [{ part: 'grants', reason: 'refused', read: 1 }, null] });
+
+    expect(members.ok && members.value.owners.map((owner) => owner.name)).toEqual(['cut']);
+    expect(asked).toEqual(['list-sharepoint-site-members', GRANTS, `${GRAPH}/grants2`]);
+  });
+
   it('a page that is refused refuses the whole read', async () => {
     const long = { ...scanned(GROUP), note: `${NOTE} The group has more than 999 members; the first 999 are listed.` };
     for (const page of ['owners2', 'members2', 'grants2']) {
