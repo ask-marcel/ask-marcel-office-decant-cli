@@ -126,8 +126,10 @@ const partReason = (kind: SourceKind, refused: RefusedPart): string => `${COULD_
 
 // The run of a source as it reads once the parts Microsoft refused are weighed: not complete until the
 // third day, then no access one time, then nothing.
-const partTold = (run: SourceRun, before: Part, after: Part, refused: RefusedPart, reason: string): SourceRun => {
-  const note = { path: before.name, reason, place: before.name };
+const partTold = (held: ChosenSource, run: SourceRun, before: Part, after: Part, refused: RefusedPart, reason: string): SourceRun => {
+  // The ids of a channel, as each row about a full channel has them: two channels can have one name.
+  const ids = held.kind === 'team' ? { teamId: held.id, channelId: before.id } : {};
+  const note = { path: before.name, reason, place: before.name, ...ids };
   if (hasNoAccess(before)) return run;
   return justLostAccess(before, after) ? withLastRefusal(run, note, refused.status, reason) : withFailure(run, note);
 };
@@ -153,7 +155,7 @@ const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): {
     if (refused === undefined) return part;
     const reason = partReason(held.kind, refused);
     const after = { ...refusedPart(part, refused, settling.today), reason };
-    told = partTold(told, part, after, refused, reason);
+    told = partTold(held, told, part, after, refused, reason);
     return after;
   });
   const after = { ...held, parts };
