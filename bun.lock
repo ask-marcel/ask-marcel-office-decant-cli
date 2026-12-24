@@ -5,8 +5,8 @@
     "": {
       "name": "ask-marcel-office-sync",
       "dependencies": {
-        "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.1.0-20261223.tgz",
-        "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.1.0-20261223.tgz",
+        "@ask-marcel/office-read": "file:vendor/ask-marcel-office-read-1.2.0-20261224.tgz",
+        "@ask-marcel/office-write": "file:vendor/ask-marcel-office-write-1.2.0-20261224.tgz",
         "winston": "^3.19.0",
       },
       "devDependencies": {
@@ -31,9 +31,9 @@
     "zod": "^4.6.6",
   },
   "packages": {
-    "@ask-marcel/office-read": ["@ask-marcel/office-read@vendor/ask-marcel-office-read-1.1.0-20261223.tgz", { "dependencies": { "@kenjiuno/msgreader": "^1.28.0", "fast-xml-parser": "^5.12.1", "jszip": "^3.10.1", "mammoth": "^1.12.3", "postal-mime": "~4.0.11", "turndown": "^7.2.4", "turndown-plugin-gfm": "^1.0.2", "unpdf": ">=1.6.2 <1.8.0", "winston": "^3.19.0", "word-extractor": "^1.0.4", "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", "zod": "^4.6.6" }, "bin": { "ask-marcel-office-read": "./dist/cli.js" } }, "sha512-8TpV0FB0D/OXHjArIbZNeRjMzM1GXhh9Jw7ps5sF6YHcpYaD2B98Y92CJHnpxg7PbVMKa5Fj1Hci/IdbgiReeQ=="],
+    "@ask-marcel/office-read": ["@ask-marcel/office-read@vendor/ask-marcel-office-read-1.2.0-20261224.tgz", { "dependencies": { "@kenjiuno/msgreader": "^1.28.0", "fast-xml-parser": "^5.12.1", "jszip": "^3.10.1", "mammoth": "^1.12.3", "postal-mime": "~4.0.11", "turndown": "^7.2.4", "turndown-plugin-gfm": "^1.0.2", "unpdf": ">=1.6.2 <1.8.0", "winston": "^3.19.0", "word-extractor": "^1.0.4", "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz", "zod": "^4.6.6" }, "bin": { "ask-marcel-office-read": "./dist/cli.js" } }, "sha512-7jGQlKOMUvGeRce/lBJ5DAVOGBZWH2XcRWv1gPflkUpcwSY5rSA1TyfuuAfUz9WSBAjt0E7JmpdQrSfXi5Qb7A=="],
 
-    "@ask-marcel/office-write": ["@ask-marcel/office-write@vendor/ask-marcel-office-write-1.1.0-20261223.tgz", { "dependencies": { "zod": "^4.6.6" }, "bin": { "ask-marcel-office-write": "./dist/cli.js" } }, "sha512-YfjVT/ukj+HBczFY/r+qBzgZU1lKYeZiLOAzrMHVUIlgDVh6IAdSPkExJ/NZYapEax6e8dwdVUohdgJcW5mVUQ=="],
+    "@ask-marcel/office-write": ["@ask-marcel/office-write@vendor/ask-marcel-office-write-1.2.0-20261224.tgz", { "dependencies": { "zod": "^4.6.6" }, "bin": { "ask-marcel-office-write": "./dist/cli.js" } }, "sha512-Oc9ie1urVTGDUIBNVa1V8NBHiZys7G+K86g754u+01vW2kLEToiJU+GTFBja5k9fTvOmfIwteNz2KwCs1Gim5g=="],
 
     "@babel/code-frame": ["@babel/code-frame@8.0.6", "", { "dependencies": { "@babel/helper-validator-identifier": "^8.0.6", "js-tokens": "^10.0.0" } }, "sha512-uMHhvmDmwFiLuiozaoRYTZHqMFuu3fem/X9JY78lohAuLoh8LSGGC8JqUzo2cVuBsBxkjMZNk56CE7ock8Xxkw=="],
 
