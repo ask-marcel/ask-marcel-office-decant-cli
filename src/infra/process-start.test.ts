@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isOtherProcess } from '../domain/store-lock.ts';
 import { askSystem, createProcessStart } from './process-start.ts';
@@ -10,14 +10,17 @@ const answering = (text: string | undefined): { readonly asked: string[][]; read
   return { asked, ask: async (command) => (asked.push([...command]), text) };
 };
 const NOBODY = 2_147_483_000;
+const stepsOf = (ms: number): string => String(Math.round(ms + 11_644_473_600_000) * 10_000);
+// `Thu, 24 Dec 2026 01:10:00 GMT` as `ps` prints it.
+const psOf = (ms: number): string => new Date(ms).toUTCString().replace(/^(\w+), (\d+) (\w+) (\d+) (\S+) GMT$/, '$1 $3 $2 $5 $4');
 
 describe('the start of a process', () => {
   it('on this computer, this process is the one with its own id', async () => {
     const start = createProcessStart();
     const [own, same] = [await start.own(), await start.of(process.pid)];
 
-    expect(own).toBeString();
-    expect(same).toBeString();
+    expect(own?.where).toBe(same?.where ?? 'none');
+    expect(own?.where).not.toContain(hostname());
     expect(isOtherProcess(own, same)).toBe(false);
     expect(await start.of(NOBODY)).toBeUndefined();
   }, 30_000);
@@ -28,8 +31,8 @@ describe('the start of a process', () => {
     const [own, other] = [await start.own(), await start.of(child.pid)];
     child.kill();
 
-    expect(other).toBeString();
-    expect(other).not.toBe(own);
+    expect(other?.process).toBeString();
+    expect(other?.process).not.toBe(own?.process);
   }, 30_000);
 
   it.skipIf(process.platform !== 'linux')('Linux gives it also for a program with a space and a bracket in its name', async () => {
@@ -46,39 +49,55 @@ describe('the start of a process', () => {
     child.kill();
     rmSync(folder, { recursive: true, force: true });
 
+    expect(start?.where.endsWith(` ${readlinkSync('/proc/self/ns/pid')}`)).toBe(true);
     expect(named).toContain('(a) b (c)');
-    expect(start?.split(' ').at(-1)).toBe(fields[19]);
+    expect(start?.process.split(' ').at(-1)).toBe(fields[19]);
   });
 
-  it('Windows gives it in steps from the year 1601', async () => {
-    const { asked, ask } = answering('133485408000000000');
+  it('Windows gives it in steps from the year 1601, with the one of this process', async () => {
+    const { asked, ask } = answering(`12 133485408000000000\r\n${process.pid} ${stepsOf(performance.timeOrigin)}`);
 
-    expect(await createProcessStart('win32', ask).of(12)).toBe('2024-01-01T00:00:00.000Z');
-    expect(asked).toStrictEqual([['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', '(Get-Process -Id 12 -ErrorAction Stop).StartTime.ToFileTimeUtc()']]);
+    expect((await createProcessStart('win32', ask).of(12))?.process).toBe('2024-01-01T00:00:00.000Z');
+    const script = `Get-Process -Id 12,${process.pid} -ErrorAction Stop | ForEach-Object { $_.Id.ToString() + ' ' + $_.StartTime.ToFileTimeUtc() }`;
+    expect(asked).toStrictEqual([['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script]]);
   });
 
   it('macOS gives it as a line of ps, in UTC, also on a computer in another zone', async () => {
-    const { asked, ask } = answering('Wed Dec 23 09:05:07 2026');
+    const { asked, ask } = answering(`   12 Tue Dec 23 09:05:07 2025\n${process.pid} ${psOf(performance.timeOrigin)}  `);
     const zone = process.env['TZ'];
     process.env['TZ'] = 'Asia/Tokyo';
     const start = await createProcessStart('darwin', ask).of(12);
     if (zone === undefined) delete process.env['TZ'];
     else process.env['TZ'] = zone;
 
-    expect(start).toBe('2026-12-23T09:05:07.000Z');
-    expect(asked).toStrictEqual([['ps', '-o', 'lstart=', '-p', '12']]);
+    expect(start?.process).toBe('2025-12-23T09:05:07.000Z');
+    expect(asked).toStrictEqual([['ps', '-o', 'pid=,lstart=', '-p', `12,${process.pid}`]]);
+  });
+
+  it('is not known when the same answer is wrong about this process, or gives a start that is still to come', async () => {
+    const [old, own] = ['12 Tue Dec 23 09:05:07 2025', performance.timeOrigin];
+    const answers = [
+      old,
+      `${old}\n${process.pid} ${psOf(own + 3_600_000)}`,
+      `${old}\n${process.pid} ${psOf(own - 3_600_000)}`,
+      `12 ${psOf(own + 3_600_000)}\n${process.pid} ${psOf(own)}`,
+    ];
+
+    for (const text of answers) expect(await createProcessStart('darwin', answering(text).ask).of(12)).toBeUndefined();
   });
 
   it('is not known when the system gives no answer, or one that is no time', async () => {
-    for (const platform of ['win32', 'darwin'])
-      for (const text of [undefined, '', 'access denied']) expect(await createProcessStart(platform, answering(text).ask).of(12)).toBeUndefined();
+    const own = { win32: stepsOf(performance.timeOrigin), darwin: psOf(performance.timeOrigin) };
+    for (const [platform, start] of Object.entries(own))
+      for (const text of [undefined, '', 'access denied', `12 soon\n${process.pid} ${start}`, `12\n${process.pid} ${start}`])
+        expect(await createProcessStart(platform, answering(text).ask).of(12)).toBeUndefined();
   });
 
   it('on Windows and macOS, a run knows its own start and asks no program for it', async () => {
     for (const platform of ['win32', 'darwin']) {
       const { asked, ask } = answering('1');
 
-      expect(await createProcessStart(platform, ask).own()).toBe(new Date(performance.timeOrigin).toISOString());
+      expect((await createProcessStart(platform, ask).own())?.process).toBe(new Date(performance.timeOrigin).toISOString());
       expect(asked).toStrictEqual([]);
     }
   });

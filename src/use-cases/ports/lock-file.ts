@@ -1,4 +1,5 @@
 import type { Result } from '../../domain/result.ts';
+import type { ProcessMark } from '../../domain/store-lock.ts';
 import type { FilesError } from './files.ts';
 
 // The one lock file of a knowledge base. `create` makes it only when no file is there, in one step,
@@ -14,6 +15,6 @@ export type LockFile = {
 // Whether a process with this id runs now. When the system cannot tell, the answer is yes.
 export type ProcessAlive = (pid: number) => boolean;
 
-// When a process started, as `isOtherProcess` compares it: this one, with no call to another program,
+// Which process it is, as `isOtherProcess` compares it: this one, with no call to another program,
 // and the one with an id. Undefined when the system cannot tell.
-export type ProcessStart = { readonly own: () => Promise<string | undefined>; readonly of: (pid: number) => Promise<string | undefined> };
+export type ProcessStart = { readonly own: () => Promise<ProcessMark | undefined>; readonly of: (pid: number) => Promise<ProcessMark | undefined> };

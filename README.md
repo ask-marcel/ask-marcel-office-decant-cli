@@ -160,9 +160,20 @@ after an error. A second run on the same knowledge base stops at once with exit 
 gives the process id, the command and the start time of the first run. A dry run makes no lock
 file and is not stopped by one. If the process in the file does not run any more (for example, the
 computer stopped), the next run takes the lock. It does this also when another program has that process
-id now: the file holds the start of the process too, and the run compares it. When the computer does not
-tell when a process started, the lock stays. To remove a lock by hand, make sure that no ask-marcel-office-sync
-process runs, then delete `kb/.sync.lock`.
+id now: the file holds the start of the process too, and the run compares it. It compares only on the same
+computer and in the same container (`where` in the file: a short code, not the name of the computer). When
+the computer does not tell when a process started, the lock stays. To remove a lock by hand, make sure that
+no ask-marcel-office-sync process runs, then delete `kb/.sync.lock`.
+
+Two cases need such a delete by hand more often:
+
+- **A container that shares the folder of the knowledge base.** When the container starts again after a crash,
+  the lock can name process 1, and process 1 runs again. Nobody can prove that it is another one, so the lock
+  stays. Look that no run works, then delete the file.
+- **Two computers with one shared folder.** A run cannot see the processes of the other computer. When a
+  process here has the same id as the one in the lock, the lock stays. When no process here has it, the run
+  takes the lock, also if the other computer still writes. So let only one computer, or one container, write to
+  one knowledge base.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
 

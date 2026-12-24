@@ -27,8 +27,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   before. Now it is the number of the cards that are left, and a board with none says `_No tasks._`.
 - **A run that was cut off no longer blocks the knowledge base after a restart of the computer.** `.sync.lock` holds the
   id of its process, and the computer can give that id to another program. Then each run ended with exit code 4. The
-  file now also holds the start of the process (`process`), so the next run sees that it is another program and goes on.
-  A lock of 0.3.0 does not hold it: delete such a file by hand if it stays.
+  file now also holds the start of the process (`process`) and a short code for its computer and container (`where`), so
+  the next run in the same place sees that it is another program and goes on. In doubt the lock stays.
+  A lock of 0.3.0 does not hold them: delete such a file by hand if it stays.
 - Two runs that start at the same moment after a run that was cut off no longer both write: only one of them gets the lock.
 - **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
   in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
