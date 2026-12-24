@@ -496,6 +496,30 @@ describe('reading SharePoint through the ask-marcel library', () => {
   });
 
   // The library converts the first 100 members of an archive and says how many it held.
+  it('a mail in a library, or on the disk, is asked for with the mails it quotes', async () => {
+    const asked: Array<Record<string, string>> = [];
+    const answers: Readonly<Record<string, unknown>> = { 'get-drive-item': { id: '01A', name: 'Venue.msg' }, 'download-drive-item-content': { base64: 'AQI=' } };
+    const command = (name: string): MarcelCommand => ({ execute: async () => ok(answers[name]) });
+    const commands = {
+      'get-drive-item': command('get-drive-item'),
+      'download-drive-item-content': command('download-drive-item-content'),
+      'convert-local-file-to-markdown': { ...command(''), executeLocal: async (_fs: unknown, params: Record<string, string>) => (asked.push(params), ok({ text: 'Yes.' })) },
+    };
+    const convertBytes = async (_bytes: Uint8Array, _name: string, params: Record<string, string>): Promise<Result<unknown, never>> => (
+      asked.push({ ...params }),
+      ok({ text: 'Yes.' })
+    );
+    const reader = createDriveReaderFromApi({ graph: {}, fs: {}, commands, sleep: async () => undefined, convertBytes });
+
+    await reader.markdown({ driveId: 'b!1', itemId: '01A' });
+    await reader.localMarkdown('kb/Venue.msg');
+
+    expect(asked).toEqual([
+      { includeMetadata: 'true', keepQuoted: 'true' },
+      { path: 'kb/Venue.msg', keepQuoted: 'true' },
+    ]);
+  });
+
   it('a member of an archive that gives no text, or not all of it, says so in plain words', async () => {
     const picture =
       'png is an image — extract it from the archive/message first (for a mail or a forwarded mail, `extract-mail-attachment-images` returns it), then read it with a vision-capable model';

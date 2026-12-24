@@ -50,6 +50,20 @@ describe('reading a file on the disk the way a library file is read', () => {
     expect(recorded[0]?.params).toEqual({ path: DECK, includeMetadata: 'true', inlineImages: 'true' });
   });
 
+  it('a mail, and a zip that can hold one, is asked for with the mails it quotes', async () => {
+    const { reader, recorded } = readerFor({ 'convert-local-file-to-markdown': ok({ text: 'Yes.', files: [] }) }, 'kb/Venue.msg');
+
+    await reader.markdown(REF);
+    await reader.localMarkdown('kb/Venue.eml');
+    await reader.localArchive('kb/Files.zip');
+
+    expect(recorded.map((call) => call.params)).toEqual([
+      { path: 'kb/Venue.msg', includeMetadata: 'true', keepQuoted: 'true' },
+      { path: 'kb/Venue.eml', keepQuoted: 'true' },
+      { path: 'kb/Files.zip', keepQuoted: 'true' },
+    ]);
+  });
+
   it('what the library leaves out of the text is said in plain words', async () => {
     const hint = "> _Table omitted: this sheet's used range is ~60,006 cells (10,001 rows × 6 cols), over the `--max-cells` 50,000 render cap._";
     const { reader } = readerFor({ 'convert-local-file-to-markdown': ok({ text: hint }) });

@@ -1,4 +1,4 @@
-import { inPlainWords } from '../domain/library-hints.ts';
+import { inPlainWords, quotedPart } from '../domain/library-hints.ts';
 import { refusedSource, siteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
@@ -460,7 +460,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       const name = readString(item.value, 'name') ?? '';
       if (RENDERED_BY_GRAPH.test(name)) return markdownOf('download-drive-item-as-markdown', { driveId: ref.driveId, itemId: ref.itemId, ...asked });
       const raw = await bytesOf('download-drive-item-content', ref);
-      return raw.ok ? textFrom(await convert(raw.value, name, asked)) : raw;
+      return raw.ok ? textFrom(await convert(raw.value, name, { ...asked, ...quotedPart(name) })) : raw;
     },
     pdf: async (ref) => bytesOf('download-drive-item-as-pdf', ref),
     bytes: async (ref) => bytesOf('download-drive-item-content', ref),
@@ -469,9 +469,9 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       if (!raw.ok) return raw;
       return ok(mediaOf(raw.value));
     },
-    localMarkdown: async (path) => markdownOf('convert-local-file-to-markdown', { path }, true),
+    localMarkdown: async (path) => markdownOf('convert-local-file-to-markdown', { path, ...quotedPart(path) }, true),
     localArchive: async (path) => {
-      const raw = await call('convert-local-file-to-markdown', { path }, true);
+      const raw = await call('convert-local-file-to-markdown', { path, ...quotedPart(path) }, true);
       if (!raw.ok) return raw;
       return ok(toArchiveEntries(raw.value));
     },

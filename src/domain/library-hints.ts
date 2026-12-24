@@ -25,11 +25,20 @@ export const inPlainWords = (text: string): string =>
     .replaceAll(NESTED_SCAN, `This PDF has no text layer: its pages are pictures. ${WHERE_IT_IS}`)
     .replaceAll(NESTED_OLD_DECK, `The text of an old PowerPoint file (ppt) cannot be read here. ${WHERE_IT_IS}`);
 
+// A mail that is a file keeps the earlier mails it quotes: no other note has them, where a message of a
+// thread is beside the ones it answers. The converter leaves them out unless it is asked, and a zip can hold
+// such a mail. Any other kind of file has no such part.
+const CAN_HOLD_A_MAIL = /\.(eml|msg|zip)$/i;
+
+export const KEEP_QUOTED = { keepQuoted: 'true' } as const;
+
+export const quotedPart = (name: string): Readonly<Record<string, string>> => (CAN_HOLD_A_MAIL.test(name) ? KEEP_QUOTED : {});
+
 // What a note of an earlier version lacks, by the sentence that the library left in it: the table of a large
 // sheet, or the earlier mails that a mail kept as a file quoted. A note of this version holds neither sentence.
 export type OldLoss = 'table' | 'quoted';
 
-const QUOTED_LEFT_OUT = /^[>\s]*_?\\?\[Quoted reply chain removed — pass --keep-quoted true to include it\\?\]_?\s*$/;
+const QUOTED_LEFT_OUT = /^(?:[>\s]|[-*+]\s|\d+\.\s)*_?\\?\[Quoted reply chain removed — pass --keep-quoted true to include it\\?\]_?\s*$/;
 
 export const oldLosses = (note: string): ReadonlyArray<OldLoss> => {
   const lines = note.split('\n');

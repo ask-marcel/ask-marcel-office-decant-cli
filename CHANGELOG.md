@@ -137,6 +137,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A picture in a post of a Teams channel, which is not copied, now says `[image: a picture is in this post, open it in Teams]`.
   Before, the note named an option that this tool does not have. A post that is already written gets this when it is
   written again.
+- **A mail that is a file keeps the earlier mails that it quotes.** This is for a mail attached to a mail, a post or a
+  meeting, for an Outlook file (`.msg`), and for a mail inside a zip or a saved mail. Before, the note had one line in
+  place of them, and the report said nothing.
 - **What a note leaves out of a file is said in plain words.** This is for a sheet of more than 50,000 cells, and for a
   picture, an old PowerPoint file or a scanned PDF inside a zip or a saved mail. Before, the note named options and commands
   that this tool does not have. A note that is already written gets this when it is written again.
