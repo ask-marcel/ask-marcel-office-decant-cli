@@ -190,4 +190,16 @@ describe('the people of a site', () => {
     expect(members.ok && members.value.members.map(({ name }) => name)).toEqual(['Bob', 'Dan']);
     expect(members.ok && members.value.note).not.toContain('are listed.');
   });
+
+  it('are refused when a later page of the owners is, and are never a short list that looks whole', async () => {
+    const answers = {
+      ...GROUP,
+      ...GRANTS,
+      '/groups/g/owners': { value: [people('Ann')], '@odata.nextLink': `${V1}/groups/g/owners-2` },
+      '/groups/g/owners-2': refusal(403, 'Access denied'),
+      '/groups/g/members': { value: [people('Bob')] },
+    };
+
+    expect(await createDriveReaderFromApi(apiOf(answers)).members('s')).toMatchObject({ ok: false, error: { kind: 'permanent', status: 403, message: 'Access denied' } });
+  });
 });

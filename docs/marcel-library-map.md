@@ -69,6 +69,17 @@ Some `api_error`s are synthesized client-side with an invented status (400 when 
 where a file was expected, 404 for a missing local file, 500 for an unexpected envelope), so
 `status` is not always an HTTP status.
 
+## A success that is not whole
+
+Since 1.2.0, an answer that lacks a part names it in `missing`: `{ part, reason, name?, count?, read?, error? }`.
+When nothing is missing, the field is not there. This repo reads it for the pictures of a notebook page and for the
+owners and members of a site. For the other gaps it reads what 1.0.0 already gave: the `note` of a channel post, the
+`error` of a link, `truncated` and `partialErrors`.
+
+A Word, PowerPoint or Excel file with a password fails with a message that says `password`, which `translate` turns
+into `protected`. `src/infra/library-words.test.ts` runs the real commands and holds these words and fields, so a new
+version of the library that changes one fails there.
+
 ## Mail delta and page size (truncation fixed in v2.3.0)
 
 History, verified against a live 67-message Inbox on 2026-07-23 under v2.2.0: calling
