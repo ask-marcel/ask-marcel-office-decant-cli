@@ -2198,7 +2198,8 @@ break per file as well.
 The pre-push hook runs `scripts/verify-commits.sh` over what is being pushed: each commit is checked
 out alone in a detached worktree and has to typecheck and pass the suite there, since the pre-commit
 hook only ever sees the working tree. A commit touching only prose (`*.md`, `.claude/`, `docs/`) is
-skipped.
+skipped. A commit that is already on `origin/main` is left out, so a rebased branch builds only its own
+commits. A clone with no `origin/main`, or a push to another remote, builds the whole range.
 
 How GitHub protects `main` is kept as a file, `scripts/host-ruleset.json`: a pull request with the
 `gates` check green, linear history, no force push, no deletion. `python3 scripts/check-host.py`
