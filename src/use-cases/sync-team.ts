@@ -464,6 +464,8 @@ const unread = (deps: SyncTeamDeps, carried: Progressing, channel: ChannelSummar
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
   const { own, lost } = duePosts(deps, carried.state, channel);
+  // Nothing tells which channel waits longest for this search, so each one counts for itself.
+  if (lost.length > 0) deps.lastTries?.startAgain?.();
   const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
   if (!read.ok) return read.error.kind === 'auth' ? failed('postsDelta', read.error.kind, read.error.message) : unread(deps, carried, channel, read.error);
   const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, own) } : carried;

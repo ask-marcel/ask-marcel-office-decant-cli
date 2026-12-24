@@ -232,6 +232,19 @@ describe('a channel read again from its start, for a post given up, when that re
   });
 });
 
+describe('two channels with posts given up on different days', () => {
+  it('come in the order of the post that waits longest, whatever its place in the ledger', async () => {
+    const files = await givenUp();
+    const state = JSON.parse(files.written.get(STATE) ?? '{}') as { readonly retry: Readonly<Record<string, object>> };
+    const day = (place: string, asked: string): object => ({ ...state.retry['a'], place, asked });
+    files.written.set(STATE, JSON.stringify({ ...state, retry: { young: day('c1', '2026-09-09'), old: day('c1', '2026-09-05'), middle: day('c2', '2026-09-07') } }));
+
+    const { calls } = await teamRun(files, { day: 11, channels: [PLANNING, GENERAL] });
+
+    expect(calls.filter((call) => call.endsWith(':fresh'))).toEqual(['c1:fresh', 'c2:fresh']);
+  });
+});
+
 describe('many posts given up while Microsoft is busy', () => {
   it('are asked for three in a run, those that wait longest first', async () => {
     const files = createFilesFake();

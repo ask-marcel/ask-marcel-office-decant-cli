@@ -559,13 +559,21 @@ const writeWindow = async (deps: SyncCalendarDeps, input: SyncCalendarInput, car
     )
   );
   for (const entry of fetched) deps.progress.step(shownAs(entry));
-  // An event left for the next run keeps its entry as it is, whether it was fetched or not.
-  const left = new Set(planned.filter((_entry, at) => written[at] === undefined).map(({ event }) => event.id));
   const gone = await notHeld(deps, state, fetched, asked);
   const beyond = outOfPlace(deps, input, state, fetched, asked);
-  const settled = fetched.filter((entry) => entry.left !== true && !left.has(entry.id) && !gone.includes(entry.id));
+  // An event left for the next run keeps its entry as it is. One that was read is always written: it is alone
+  // in its window, so no other answer comes between.
+  const settled = fetched.filter((entry) => entry.left !== true && !gone.includes(entry.id));
   const archived = await Promise.all(gone.map((id) => archiveGone(deps, state, id)));
   return [unread(deps, state, settled), ...archived, ...(beyond.length === 0 ? [] : [forgetting(beyond)]), ...written.filter((done) => done !== undefined)];
+};
+
+// An event out of tries is alone in its window: read and written before the next one is asked for. Beside
+// three that never answer, one that was read would be left before its write, on every day.
+const windowsOf = (ids: ReadonlyArray<string>, last: ReadonlySet<string>, concurrency: number): ReadonlyArray<ReadonlyArray<string>> => {
+  const first = ids.filter((id) => !last.has(id));
+  const together = Array.from({ length: Math.ceil(first.length / concurrency) }, (_, at) => first.slice(at * concurrency, (at + 1) * concurrency));
+  return [...together, ...ids.filter((id) => last.has(id)).map((id) => [id])];
 };
 
 // Saved once per window that changed the ledger, so a stopped run resumes without rewriting what
@@ -578,8 +586,8 @@ const writeChanged = async (
   asked: Asked
 ): Promise<Result<Progressing, StepError>> => {
   let progressing = carried;
-  for (let at = 0; at < ids.length; at += input.concurrency) {
-    const next = fold(progressing, await writeWindow(deps, input, progressing, ids.slice(at, at + input.concurrency), asked));
+  for (const window of windowsOf(ids, asked.last, input.concurrency)) {
+    const next = fold(progressing, await writeWindow(deps, input, progressing, window, asked));
     const saved = next.state === progressing.state ? ok(next) : await save(deps, input, next);
     if (!saved.ok) return saved;
     progressing = saved.value;
