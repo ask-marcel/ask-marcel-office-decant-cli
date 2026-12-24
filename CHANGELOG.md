@@ -15,6 +15,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
 
+- **`update` no longer refreshes the people directory**, also in a knowledge base that holds it. It cost one
+  call for each person in each run. The pages and the links to them stay as they are, nothing is moved to the archive,
+  and the first update says this one time. `all` at the picker does not take the directory. To
+  refresh it, name it: `ask-marcel-office-sync --people`, `update --people` or `update --only people`.
+  `update --skip people` stays valid.
+
 ### Added
 
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
