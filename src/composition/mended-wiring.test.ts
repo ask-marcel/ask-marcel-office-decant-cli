@@ -112,7 +112,7 @@ describe('the wired update of a knowledge base with mails that 0.3.0 cut', () =>
 
     for (const source of SOURCES) {
       expect(files.written.get(`${mailOf(source)}.md`)).toContain(`converted ${mailOf(source)}`);
-      expect(first).toContain(`1 file of ${source === 'Leads' ? 'Leads (group inbox)' : source}, copied before, lacked a part of its text.`);
+      expect(first).toContain(`1 file of ${source === 'Leads' ? 'Leads (group inbox)' : source}, copied before, lacked a part of its text or could not be read well.`);
     }
     expect(second).not.toContain('copied before');
   });

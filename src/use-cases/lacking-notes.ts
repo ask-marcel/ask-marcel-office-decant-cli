@@ -1,11 +1,13 @@
 import { extensionOf } from '../domain/conversion-plan.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { noteOf } from '../domain/file-change.ts';
+import { withoutFrontMatter } from '../domain/front-matter.ts';
 import { oldLosses } from '../domain/library-hints.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
+import { holdsRawHtml } from '../domain/saved-mail.ts';
 import type { DriveState } from '../domain/site-state.ts';
 import { notFound } from './graph-status.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
@@ -15,21 +17,36 @@ import type { Logger } from './ports/logger.ts';
 // The kinds whose original no older version kept beside the note, so only the library has the part left out.
 const KINDS: ReadonlySet<string | undefined> = new Set(['csv', 'eml', 'msg']);
 
-// The documents whose note lacks a part that version 0.3.0 left out: a big table, or the quoted earlier mails. Looked
-// for one time, on the disk. A note that the disk does not give now counts as one, since nobody can tell.
+const isToMend = (note: string): boolean => oldLosses(note).length > 0 || holdsRawHtml(withoutFrontMatter(note));
+
+// The documents whose note lacks a part that version 0.3.0 left out, a big table or the quoted earlier mails, or
+// holds a mail as raw HTML. Looked for one time, on the disk. A note that the disk does not give now counts as one,
+// since nobody can tell.
 const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> => {
   const found: string[] = [];
   for (const [id, entry] of Object.entries(known.items)) {
     const note = noteOf(entry.outputs);
     if (note === undefined || !KINDS.has(extensionOf(entry.path))) continue;
     const text = await files.readText(note);
-    if (text.ok ? oldLosses(text.value).length > 0 : text.error.kind !== 'not-found') found.push(id);
+    if (text.ok ? isToMend(text.value) : text.error.kind !== 'not-found') found.push(id);
   }
   return found;
 };
 
 export const lackingNotes = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> =>
   known.lacking?.filter((id) => known.items[id] !== undefined) ?? lookFor(files, known);
+
+// How many documents have a whole note now, of those that were converted once more. One whose new note still lacks a part
+// was not repaired, so it is not told as one. It is not asked for again: the converter would give the same.
+export const countWhole = async (files: Pick<Files, 'readText'>, rewritten: ReadonlyArray<ReadonlyArray<string>>): Promise<number> => {
+  let whole = 0;
+  for (const outputs of rewritten) {
+    const note = noteOf(outputs);
+    const text = note === undefined ? undefined : await files.readText(note);
+    if (text?.ok === true && !isToMend(text.value)) whole += 1;
+  }
+  return whole;
+};
 
 export type AskAgain = {
   readonly driveId: string;
