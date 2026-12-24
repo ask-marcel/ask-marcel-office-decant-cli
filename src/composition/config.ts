@@ -16,6 +16,8 @@ export type Config = {
   readonly zoneWarning?: string;
   // How long one file may take to convert before it is stopped.
   readonly convertTimeoutSeconds: number;
+  // How long the library lets one download take, when the environment names it.
+  readonly downloadTimeoutMs?: number;
 };
 
 export type ConfigInput = {
@@ -95,5 +97,6 @@ export const readConfig = (input: ConfigInput): Config => {
     interactive: input.interactive,
     timezone: input.timezone === '' ? (input.storedTimezone ?? input.machineTimezone) : input.timezone,
     convertTimeoutSeconds: input.convertTimeoutSeconds ?? CONVERT_TIMEOUT_SECONDS,
+    downloadTimeoutMs: Number(input.env['ASKMARCEL_BINARY_TIMEOUT_MS'] ?? 0) || undefined,
   };
 };
