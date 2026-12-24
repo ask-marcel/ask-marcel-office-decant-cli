@@ -19,12 +19,15 @@ export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE): L
   };
   return {
     start: (before) => {
-      let moving = Promise.resolve();
+      let moving: Promise<void> | undefined;
+      const lookAndMove = async (): Promise<void> => {
+        await before?.();
+        await move();
+        moving = undefined;
+      };
+      // On a slow disk a move can take longer than the time between two of them. The next one waits for its turn.
       const timer = setInterval(() => {
-        moving = (async () => {
-          await before?.();
-          await move();
-        })();
+        moving ??= lookAndMove();
       }, moveMs);
       // A run that ends in an error does not live on for its sign of life.
       timer.unref();
