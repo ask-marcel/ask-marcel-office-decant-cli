@@ -4,6 +4,8 @@ import type { MessageMarks, MessageRecord } from './message-record.ts';
 import { draftChanged, parseMessageRecords, readChanged, sameMarks } from './message-record.ts';
 import { picturesMarkOf } from './brought-pictures.ts';
 import type { PicturesMark } from './brought-pictures.ts';
+import { carriedMarkOf } from './mended-notes.ts';
+import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -168,6 +170,7 @@ export type MailboxState = {
   readonly askFirst?: AskFirst;
 } & PruneMark &
   PicturesMark &
+  CarriedMark &
   LostMailMark;
 
 export type MailStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -326,6 +329,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     ...parseLostMail(raw),
     ...pruneMarkOf(raw),
     ...picturesMarkOf(raw),
+    ...carriedMarkOf(raw),
   });
 };
 
