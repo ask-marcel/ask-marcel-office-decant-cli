@@ -6,6 +6,7 @@ import type { CutPost, TeamReader, TeamReaderError } from '../use-cases/ports/te
 import type { MarcelCall } from './drive-reader-marcel.ts';
 import { everyPage, everyEntry } from './every-page.ts';
 import { readString } from './mail-reader-marcel.ts';
+import { remembered } from './remembered.ts';
 
 // A team reads through four commands that arrived together in 2.7.0, all on Graph and the basic
 // token. The channel delta is the same shape the drive and mail deltas are, cursors and all, and the
@@ -43,13 +44,13 @@ const withoutReplies = (error: TeamReaderError): Result<never, TeamReaderError> 
 export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
   // Who is signed in, asked of Graph once for the reader, and only when a post carries its replies. A
   // refusal is not kept: the next channel asks again.
-  let signedIn: Promise<string | undefined> | undefined;
-  const ownId = async (): Promise<string | undefined> => {
-    signedIn ??= call('get-current-user', { select: 'id' }).then((me) => (me.ok ? readString(me.value, 'id') : undefined));
-    const own = await signedIn;
-    if (own === undefined) signedIn = undefined;
-    return own;
-  };
+  const ownId = remembered(
+    async () => {
+      const me = await call('get-current-user', { select: 'id' });
+      return me.ok ? readString(me.value, 'id') : undefined;
+    },
+    (own) => own !== undefined
+  );
 
   // A post with replies says which of its messages are yours. A read that cannot say who you are leaves
   // that unsaid.
