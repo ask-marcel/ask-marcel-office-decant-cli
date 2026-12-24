@@ -64,10 +64,20 @@ export const PDF_TEXT_REFUSED_NOTE = '_The text of this PDF could not be read. O
 // A PDF nobody can read without its password. It is kept all the same: its owner can open it.
 export const PROTECTED_PDF_NOTE = '_This PDF is protected by a password. Open the file beside this note._';
 
+// A PDF whose structure the converter cannot follow. It says nothing about a text layer.
+export const DAMAGED_PDF_NOTE = '_This PDF could not be read: the file seems to be damaged. Open the file beside this note._';
+
+// How the converter says so, where a scan says that the PDF has no text layer.
+export const isDamagedPdf = (message: string): boolean => message.startsWith('pdf text extraction failed: ');
+
 // Before 0.4.0 the note of a PDF closed by a password said that it had no text layer.
 export const saysNoTextLayer = (body: string): boolean => body.trimEnd().endsWith(SCANNED_PDF_NOTE);
 
-export const saidProtected = (body: string): string => `${body.trimEnd().slice(0, -SCANNED_PDF_NOTE.length)}${PROTECTED_PDF_NOTE}`;
+const inItsPlace = (body: string, note: string): string => `${body.trimEnd().slice(0, -SCANNED_PDF_NOTE.length)}${note}`;
+
+export const saidProtected = (body: string): string => inItsPlace(body, PROTECTED_PDF_NOTE);
+
+export const saidDamaged = (body: string): string => inItsPlace(body, DAMAGED_PDF_NOTE);
 
 export const VECTOR_NOTE = '_This drawing is XML. Open the file beside this note to read it._';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
+import { DAMAGED_PDF_NOTE, SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -16,6 +16,7 @@ type Written = Awaited<ReturnType<typeof run>>;
 const BUSY: MailReaderError = { kind: 'throttled', message: 'slow down' };
 const LAPSED: MailReaderError = { kind: 'auth', message: 'the sign-in ended' };
 const NO_TEXT: MailReaderError = { kind: 'unrenderable', message: 'pdf has no extractable text layer' };
+const DAMAGED: MailReaderError = { kind: 'unrenderable', message: 'pdf text extraction failed: Invalid PDF structure' };
 const GONE: MailReaderError = { kind: 'permanent', status: 404, message: 'item not found' };
 const PAGES = { att1: [{ path: 'pdf/page1/img_p0_1.png', bytes: new Uint8Array([1, 2, 3]) }] };
 const TEXT_NOT_READ = 'The text of this PDF could not be read';
@@ -182,6 +183,13 @@ describe('a PDF whose card of an older version says that it has no text', () => 
     expect(files.written.get(`${raw}.md`)).toContain(SCANNED_PDF_NOTE);
   });
 
+  it('says that the file is damaged when the PDF on the disk cannot be read', async () => {
+    const after = await again(await older(), carrying('Contract.pdf'), undefined, { failWith: { kind: 'unrenderable', message: DAMAGED.message } });
+
+    expect(cardOf(after, 'Contract.pdf')).toContain(`${DAMAGED_PDF_NOTE}\n`);
+    expect(cardOf(after, 'Contract.pdf')).not.toContain('no text layer');
+  });
+
   it('is not read from the disk by the write that converts it', async () => {
     expect((await older()).drive.calls).toStrictEqual([]);
   });
@@ -219,6 +227,33 @@ describe('a PDF attached to a mail that really has no text', () => {
     expect(cardOf(twice, 'Scan.pdf')).toContain('![image-01.png](./Scan.pdf.media/image-01.png)');
     expect(cardOf(twice, 'Scan.pdf')).not.toContain('Not all of it was read');
     expect(failedIn(twice)).toStrictEqual([]);
+  });
+});
+
+describe('a damaged PDF attached to a mail', () => {
+  const skippedIn = (done: Written): ReadonlyArray<ReportEntry> => threadOf(done).filesSkipped.map(({ item, reason }) => ({ path: item ?? '', reason }));
+  const PAGES_FAILED: MailReaderError = { kind: 'permanent', status: 500, message: 'pdf image extraction failed: Invalid PDF structure' };
+
+  it('is kept, says so in its card, is named one time, and is not asked for again', async () => {
+    const once = await run({ reader: carrying('Broken.pdf', refusing({ attachmentMarkdown: DAMAGED, attachmentImages: PAGES_FAILED })) });
+    const twice = await again(once, carrying('Broken.pdf'));
+
+    expect(cardOf(once, 'Broken.pdf')).toContain(DAMAGED_PDF_NOTE);
+    expect(cardOf(once, 'Broken.pdf')).not.toContain('Not all of it was read');
+    expect(once.files.binary.has(`${ATTACHMENTS_STORE}/Broken.pdf`)).toBe(true);
+    expect(skippedIn(once)).toEqual([{ path: 'Broken.pdf', reason: 'the PDF seems to be damaged: it was kept, and nothing could be read out of it' }]);
+    expect(failedIn(once)).toStrictEqual([]);
+    expect(asks(twice, 'attachmentMarkdown')).toBe(0);
+    expect(skippedIn(twice)).toStrictEqual([]);
+  });
+
+  it('shows its pages when they can be read, and asks again when they are refused for the moment', async () => {
+    const shown = await run({ reader: carrying('Broken.pdf', { ...refusing({ attachmentMarkdown: DAMAGED }), attachmentImages: PAGES }) });
+    const busy = await run({ reader: carrying('Broken.pdf', refusing({ attachmentMarkdown: DAMAGED, attachmentImages: BUSY })) });
+
+    expect(cardOf(shown, 'Broken.pdf')).toContain(`${DAMAGED_PDF_NOTE}\n\n## Images`);
+    expect(skippedIn(shown)).toStrictEqual([]);
+    expect(failedIn(busy)).toEqual([{ path: 'Broken.pdf', reason: NO_PAGES }]);
   });
 });
 

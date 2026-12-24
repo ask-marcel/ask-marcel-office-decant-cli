@@ -60,8 +60,13 @@ const isProtected = (error: GraphErrorShape): boolean => /password/i.test(error.
 // server error of Graph is still tried again.
 const serverError = (error: GraphErrorShape): DriveReaderError => {
   if (error.message.includes('unexpected envelope')) return { kind: 'permanent', status: error.status, message: `the library cannot read this file: ${error.message}` };
+  if (PARTS_UNREADABLE.test(error.message)) return { kind: 'permanent', status: error.status, message: `${NOT_CONVERTED}${error.message}` };
   return { kind: 'transient', message: CONVERTER_FAILED.test(error.message) ? `${NOT_CONVERTED}${error.message}` : error.message };
 };
+
+// The parser of the library holds the file and cannot take its pictures or pages out: the file is damaged,
+// and the same file gives the same answer each time.
+const PARTS_UNREADABLE = /^(?:pdf image extraction|ooxml media extraction|ooxml zip parse) failed: /;
 
 // What the converters of the library say of a file they hold and cannot take apart: `xlsx parse failed: …`,
 // `pdf image extraction failed: …`. They give it the status of a server error.

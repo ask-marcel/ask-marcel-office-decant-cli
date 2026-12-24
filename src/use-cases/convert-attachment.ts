@@ -10,7 +10,17 @@ import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
-import { NO_TEXT_NOTE, PDF_TEXT_REFUSED_NOTE, PICTURE_NOTE, PROTECTED_PDF_NOTE, SCANNED_PDF_NOTE, VECTOR_NOTE, kbDocument } from '../domain/kb-document.ts';
+import {
+  NO_TEXT_NOTE,
+  PDF_TEXT_REFUSED_NOTE,
+  PICTURE_NOTE,
+  DAMAGED_PDF_NOTE,
+  PROTECTED_PDF_NOTE,
+  SCANNED_PDF_NOTE,
+  VECTOR_NOTE,
+  isDamagedPdf,
+  kbDocument,
+} from '../domain/kb-document.ts';
 import { fitSegment, safeSegment } from '../domain/kb-path.ts';
 import { holdsWholeText } from '../domain/thread-card.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
@@ -72,6 +82,8 @@ export type AttachmentOutcome =
       readonly media: ReadonlyArray<string>;
       readonly leftOut?: ArchiveCut;
       readonly lost?: string;
+      // The PDF was kept and nothing can be read out of it.
+      readonly damaged?: true;
     }
   | { readonly kind: 'skipped'; readonly reason: SkipReason }
   | { readonly kind: 'failed'; readonly reason: string };
@@ -112,7 +124,7 @@ const withImages = async (context: Context, body: string): Promise<Result<{ read
   return placed.ok ? ok({ body: `${body}${placed.value.section}`, paths: placed.value.paths }) : placed;
 };
 
-type WrittenMarkdown = { readonly path: string; readonly media: ReadonlyArray<string> };
+type WrittenMarkdown = { readonly path: string; readonly media: ReadonlyArray<string>; readonly damaged?: true };
 
 // What a conversion that ended in one markdown file came to: the file, whatever was written before
 // it, and the pictures taken out of the document on the way.
@@ -121,6 +133,7 @@ const converted_ = (written: WrittenMarkdown, before: ReadonlyArray<string> = []
   outputs: [...before, written.path, ...written.media],
   primary: written.path,
   media: written.media,
+  ...(written.damaged === undefined ? {} : { damaged: written.damaged }),
 });
 
 // A card with the whole text is not written over by a reading that lacks a part of the file.
@@ -161,7 +174,7 @@ const asSlides = async (context: Context): Promise<AttachmentOutcome> => {
 
 // What a conversion that keeps the file itself reads out of it: the text for its document, the stamp,
 // and the pictures written beside the document on the way, the pages of a scan.
-type Rendering = { readonly text: string; readonly stamp: DocumentStamp; readonly media?: ReadonlyArray<string> };
+type Rendering = { readonly text: string; readonly stamp: DocumentStamp; readonly media?: ReadonlyArray<string>; readonly damaged?: true };
 
 const rawAndMarkdown = async (context: Context, body: (rawPath: string) => Promise<Result<Rendering, FilesError>>): Promise<AttachmentOutcome> => {
   const raw = await context.deps.reader.attachmentBytes(context.input.messageId, context.input.attachment.id);
@@ -176,24 +189,28 @@ const rawAndMarkdown = async (context: Context, body: (rawPath: string) => Promi
   // caller to be pointed at, only the picture.
   if (context.input.textOnly === true) return { kind: 'converted', outputs: [rawPath], primary: rawPath, media: [] };
   const written = await writeMarkdown(context, rendered.stamp, rendered.text);
-  return written.ok ? converted_({ ...written.value, media: [...written.value.media, ...(rendered.media ?? [])] }, [rawPath]) : failure(written.error);
+  return written.ok ? converted_({ ...written.value, media: [...written.value.media, ...(rendered.media ?? [])], damaged: rendered.damaged }, [rawPath]) : failure(written.error);
 };
 
-type PdfText = { readonly body: string; readonly media?: ReadonlyArray<string> };
+type PdfText = { readonly body: string; readonly media?: ReadonlyArray<string>; readonly damaged?: true };
 
 // A PDF with a text layer yields it straight. One without (a scan) holds pictures of its pages, so the
 // pages are taken out and linked below the note, the way a library keeps a scan. A PDF whose pages do
 // not come back keeps the note alone.
-const pdfText = async (context: Context, extracted: string): Promise<Result<PdfText, FilesError>> => {
-  if (extracted.trim().length > 0) return ok({ body: extracted });
+const pdfPages = async (context: Context, note: string): Promise<Result<PdfText, FilesError>> => {
+  const damaged = note === DAMAGED_PDF_NOTE;
   const pages = await context.deps.reader.attachmentImages(context.input.messageId, context.input.attachment.id);
-  if (!pages.ok) imagesFailed(context, 'pages', pages.error);
+  // The pages of a damaged PDF that are refused for good are what the note says already.
+  if (!pages.ok && !(damaged && pages.error.kind === 'permanent')) imagesFailed(context, 'pages', pages.error);
   if (pages.ok && pages.value.length > 0) {
     const placed = await placeImages(context.deps, context.input.folder, context.name, pages.value);
-    return placed.ok ? ok({ body: `${SCANNED_PDF_NOTE}${placed.value.section}`, media: placed.value.paths }) : placed;
+    return placed.ok ? ok({ body: `${note}${placed.value.section}`, media: placed.value.paths }) : placed;
   }
-  return ok({ body: SCANNED_PDF_NOTE });
+  return ok({ body: note, ...(damaged ? { damaged } : {}) });
 };
+
+const pdfText = async (context: Context, extracted: string): Promise<Result<PdfText, FilesError>> =>
+  extracted.trim().length > 0 ? ok({ body: extracted }) : pdfPages(context, SCANNED_PDF_NOTE);
 
 // `unrenderable` is the source saying that the PDF has no text layer, and `protected` that a password
 // closes it, which no later try changes: the PDF lands, its note says so, and it is no failure. Any other
@@ -201,7 +218,7 @@ const pdfText = async (context: Context, extracted: string): Promise<Result<PdfT
 // write asks again.
 const readPdf = async (context: Context, text: Result<string, MailReaderError>): Promise<Result<PdfText, FilesError>> => {
   if (text.ok) return pdfText(context, text.value);
-  if (text.error.kind === 'unrenderable') return pdfText(context, '');
+  if (text.error.kind === 'unrenderable') return pdfPages(context, isDamagedPdf(text.error.message) ? DAMAGED_PDF_NOTE : SCANNED_PDF_NOTE);
   if (text.error.kind === 'protected') return ok({ body: PROTECTED_PDF_NOTE });
   context.lost.push(`the text could not be read: ${text.error.kind}: ${text.error.message}`);
   return ok({ body: PDF_TEXT_REFUSED_NOTE });
@@ -211,7 +228,7 @@ const asPdf = async (context: Context): Promise<AttachmentOutcome> =>
   rawAndMarkdown(context, async () => {
     const text = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
     const read = await readPdf(context, text);
-    return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media }) : read;
+    return read.ok ? ok({ text: read.value.body, stamp: { ...context.input.stamp, pdf: `./${context.name}` }, media: read.value.media, damaged: read.value.damaged }) : read;
   });
 
 // A picture is kept as it came, with a note in place of text.

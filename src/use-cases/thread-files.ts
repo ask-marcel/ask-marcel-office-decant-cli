@@ -9,7 +9,7 @@ import { isOpaqueName } from '../domain/opaque-name.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { cutArchiveEntry, skipReason, tooLargeReason } from '../domain/report.ts';
+import { DAMAGED_PDF_REASON, cutArchiveEntry, skipReason, tooLargeReason } from '../domain/report.ts';
 import { freeName } from '../domain/thread-card.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ThreadPart } from '../domain/thread.ts';
@@ -326,6 +326,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
   into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   const leftOut = outcome.leftOut === undefined ? {} : { leftOut: cutArchiveEntry(sentAs, outcome.leftOut) };
+  const damaged = outcome.damaged === true ? { leftOut: { path: sentAs, reason: DAMAGED_PDF_REASON } } : {};
   return {
     asName: storedAs,
     paths: outcome.outputs,
@@ -335,6 +336,7 @@ const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<strin
     hash,
     ...(outcome.lost === undefined ? {} : { failed: { path: sentAs, reason: outcome.lost } }),
     ...leftOut,
+    ...damaged,
   };
 };
 

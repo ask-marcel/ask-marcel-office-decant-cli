@@ -660,6 +660,16 @@ describe('reacting to the ways Graph fails', () => {
     expect(recorded).toHaveLength(1);
   });
 
+  it('a damaged file whose pictures the library cannot take out is reported at once', async () => {
+    for (const message of ['pdf image extraction failed: Invalid PDF structure', 'ooxml media extraction failed: x', 'ooxml zip parse failed: x']) {
+      const { reader, recorded } = readerFor({ 'extract-drive-item-images': [err({ type: 'api_error', status: 500, message })] });
+      const found = await reader.images({ driveId: 'b!one', itemId: '01A' });
+
+      expect(found).toEqual({ ok: false, error: { kind: 'permanent', status: 500, message: `the file arrived, but it could not be converted: ${message}` } });
+      expect(recorded).toHaveLength(1);
+    }
+  });
+
   it('a document locked with a password is reported as such, not as a server that failed', async () => {
     const { reader, recorded } = readerFor({
       'download-drive-item-as-markdown': [err({ type: 'api_error', status: 500, message: 'xlsx parse failed: File is password-protected' })],
@@ -677,15 +687,10 @@ describe('reacting to the ways Graph fails', () => {
       return reader.markdown({ driveId: 'b!one', itemId: '01A' });
     };
 
-    for (const message of [
-      'docx conversion failed: no zip',
-      'xlsx parse failed: bad cell',
-      'ooxml zip parse failed: x',
-      'pdf image extraction failed: x',
-      'doc text extraction failed: x',
-      'ooxml media extraction failed: x',
-    ])
+    for (const message of ['docx conversion failed: no zip', 'xlsx parse failed: bad cell', 'doc text extraction failed: x'])
       expect(await saidOf(message)).toEqual({ ok: false, error: { kind: 'transient', message: `the file arrived, but it could not be converted: ${message}` } });
+    for (const message of ['ooxml zip parse failed: x', 'pdf image extraction failed: x', 'ooxml media extraction failed: x'])
+      expect(await saidOf(message)).toEqual({ ok: false, error: { kind: 'permanent', status: 500, message: `the file arrived, but it could not be converted: ${message}` } });
     for (const message of ['generalException', 'the request: docx conversion failed: x', 'conversion failed: x'])
       expect(await saidOf(message)).toEqual({ ok: false, error: { kind: 'transient', message } });
   });

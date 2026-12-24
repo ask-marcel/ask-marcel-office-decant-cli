@@ -69,6 +69,13 @@ export const cutArchiveEntry = (path: string, cut: ArchiveCut): ReportEntry => (
   reason: `the converter reads the first ${cut.read} files of an archive`,
 });
 
+export const DAMAGED_PDF_REASON = 'the PDF seems to be damaged: it was kept, and nothing could be read out of it';
+
+// Why a PDF that was kept has a note in place of its text.
+export type Unread = 'protected' | 'damaged';
+
+export const unreadReason = (unread: Unread): string => (unread === 'damaged' ? DAMAGED_PDF_REASON : PROTECTED_REASON);
+
 export const LOCK_FILE_REASON = 'a file Office leaves beside a document while it is open, holding no content of its own';
 
 export const tooLargeReason = (maxBytes: number): string => `larger than the ${Math.round(maxBytes / 1024 / 1024)} MB cap`;
