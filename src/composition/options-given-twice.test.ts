@@ -40,6 +40,13 @@ describe('a flag that names one source, given twice', () => {
       expect(messageOf(argv)).toBe('give --site-id or --site-url, not both: run ask-marcel-office-sync one time for each site, or give --sites all to take every one');
   });
 
+  it('in a command that copies no source, the message does not say how to take two', () => {
+    for (const command of ['get AAMkAGI2TG93AAA=', 'update', 'prune --older-than 5']) {
+      expect(messageOf([...command.split(' '), '--team', 'a', '--team', 'b'])).toBe('--team takes one value, and this command gives it more than once: give it one time');
+      expect(messageOf(['--site-id', 'a', '--site-url', 'https://contoso.sharepoint.com/sites/b', ...command.split(' ')])).toBe('give --site-id or --site-url, not both');
+    }
+  });
+
   it('is refused only beside another name of the same flag', () => {
     expect(messageOf(['--lists', 'all', '--lists', 'North'])).toBeUndefined();
     expect(messageOf(['--team', 'North', '--teams', 'all'])).toBeUndefined();
