@@ -141,17 +141,36 @@ const settle = async (world: World): Promise<Ran> => {
 
 type Tried = { readonly world: World; readonly wished: Set<string>; readonly log: string[] };
 
+const refusesName = (ran: Ran): boolean => ran.message?.startsWith('no ') === true;
+
+// What a run that is going to be killed would have answered, on a copy of the disk. A name that is on no list
+// leaves the file just before the run says so.
+const wouldRefuseName = async (world: World, work: Step['work']): Promise<boolean> => {
+  const files = liveFiles();
+  for (const [path, text] of world.files.written) files.written.set(path, text);
+  for (const [path, bytes] of world.files.binary) files.binary.set(path, bytes);
+  return refusesName(await work({ ...world, files, asked: [] }));
+};
+
+type Planned = { readonly writes: number | undefined; readonly nameless: boolean };
+
+const plannedEnd = async (world: World, dice: Dice, work: Step['work']): Promise<Planned> => {
+  const writes = dice.chance(15) ? dice.below(25) : undefined;
+  return { writes, nameless: writes !== undefined && (await wouldRefuseName(world, work)) };
+};
+
 // One run of a round. Answers with what the run broke.
 const tryOne = async ({ world, wished, log }: Tried, dice: Dice): Promise<string | undefined> => {
   const { name, dry, work } = stepOf(dice);
   const before = world.files.written.get(CHOSEN);
-  const life = lifeOf(world, dice.chance(15) ? dice.below(25) : undefined);
+  const { writes, nameless } = await plannedEnd(world, dice, work);
+  const life = lifeOf(world, writes);
   const ran = await Promise.race([work(life.world), life.death]);
   const came = ran === undefined ? 'killed' : `exit ${ran.exit} ${ran.message ?? ''}`;
   log.push(`${world.day} ${name}${dry ? ' (dry run)' : ''}: ${came}`);
   if (dry) return world.files.written.get(CHOSEN) === before ? undefined : 'a dry run changed the file';
   // A choice is one from the moment it is on the disk; a name that is on no list is refused at once.
-  const kept = ran === undefined ? life.keptChoice() : ran.message?.startsWith('no ') !== true;
+  const kept = ran === undefined ? life.keptChoice() && !nameless : !refusesName(ran);
   if (kept) wished.add(name);
   return undefined;
 };
