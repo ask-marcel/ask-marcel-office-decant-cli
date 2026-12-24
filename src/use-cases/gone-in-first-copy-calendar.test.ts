@@ -170,6 +170,21 @@ describe('a calendar read again for an earlier day, when that read is cut short'
   });
 });
 
+describe('a prune of a calendar whose first copy never came to its end', () => {
+  it.each([
+    ['cut short', {}, undefined],
+    ['held for an event that Microsoft refuses', { deltaLink: 'one' }, BUSY],
+  ])('%s: an earlier day by hand brings the events before the prune', async (_why, link, refused) => {
+    const files = createFilesFake();
+    await calendarRun(files, { now: '2026-09-10T10:00:00Z', since: '2027-01-01', seed: { changes: BOTH, ...link }, ...(refused === undefined ? {} : { refused }) });
+    files.written.set(CALENDAR, JSON.stringify({ ...(JSON.parse(files.written.get(CALENDAR) ?? '{}') as object), prunedBefore: '2027-01-01' }));
+
+    await calendarRun(files, { now: '2026-09-10T11:00:00Z', since: '2020-01-01', seed: { changes: BOTH, deltaLink: 'one' } });
+
+    expect(noteAt(files, 'Offsite.md')).toBeDefined();
+  });
+});
+
 describe('two events that Microsoft does not have, in one whole read', () => {
   it('both go: one that has a note, and one that never landed and is out of tries', async () => {
     const files = await eventsWithoutCursor();
