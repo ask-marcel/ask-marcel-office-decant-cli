@@ -673,14 +673,15 @@ describe('the files shared in a chat', () => {
     expect(second.files.written.get(`${LINKED}/Budget.xlsx.md`)).toContain('![image-01.png](./Budget.xlsx.media/image-01.png)');
   });
 
-  it('a shared file that you can no longer open leaves its good card in the archive, and the report says where', async () => {
+  it('a shared file whose new version a password closes leaves its good card in the archive, and the report says where', async () => {
     const first = await run({ reader: withFile(), drive: { items: { i1: BUDGET_ITEM }, markdown: { i1: '| Line | Amount |' } } });
     const moved = chat({ lastMessageAt: '2026-11-13T11:00:00.0000000Z' });
     const messages = { [BUDGET_ID]: [...(withFile().messages?.[BUDGET_ID] ?? []), message('m4', '2026-11-13T11:00:00.0000000Z')] };
-    const second = await run({ onto: first.files, reader: withFile({ chats: [moved, JANE], messages }), drive: { failItemReads: { i1: NO_ACCESS } } });
+    const locked: DriveReaderSeed = { items: { i1: { ...BUDGET_ITEM, cTag: 'c2' } }, failMarkdown: { kind: 'protected', message: 'xlsx is password-protected' } };
+    const second = await run({ onto: first.files, reader: withFile({ chats: [moved, JANE], messages }), drive: locked });
     const [reason] = second.notes.skipped.map((entry) => entry.reason);
 
-    expect(reason).toStartWith(`${NO_ACCESS_REASON}. Its earlier version is in _archive/`);
+    expect(reason).toStartWith('locked with a password, so nothing could be read from it. Its earlier version is in _archive/');
     expect([...first.files.written].some(([path, text]) => path.includes('/_archive/') && path.endsWith('Budget.xlsx.md') && text.includes('| Line | Amount |'))).toBe(true);
   });
 

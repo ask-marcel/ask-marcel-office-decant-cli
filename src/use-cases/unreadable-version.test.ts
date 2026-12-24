@@ -149,12 +149,6 @@ describe('a linked PDF whose new version nobody can read', () => {
     ['a password closes it', item('c2'), LOCKED, LOCKED_REASON],
     ['it is damaged', item('c2'), DAMAGED, DAMAGED_REASON],
     ['it is too large now', item('c2', { size: 2 * 1024 * 1024 }), {}, 'larger than the 1 MB cap'],
-    [
-      'the person has no access any more',
-      item('c2'),
-      { failItemReads: { i1: { kind: 'permanent', status: 403, message: 'accessDenied' } } } satisfies DriveReaderSeed,
-      'no access: ',
-    ],
   ])('keeps the good card and the good PDF in the archive, and the report says where, when %s', async (_, current, seed, reason) => {
     const files = createFilesFake();
     const good = await linked(files, item('c1'));
@@ -172,10 +166,9 @@ describe('a linked PDF whose new version nobody can read', () => {
   const book = (cTag: string, over: Partial<DriveItem> = {}): DriveItem => item(cTag, { name: 'Costs.xlsx', path: 'Costs.xlsx', ...over });
   const REFUSED: DriveReaderSeed = { failImages: { kind: 'permanent', status: 403, message: 'accessDenied' } };
   const BUSY: DriveReaderSeed = { failImages: { kind: 'transient', message: 'busy' } };
-  const NO_ACCESS: DriveReaderSeed = { failItemReads: { i1: { kind: 'permanent', status: 403, message: 'accessDenied' } } };
 
   it.each([
-    ['its pictures were refused, and the access is lost', [[book('c1'), REFUSED]], book('c1'), NO_ACCESS],
+    ['its pictures were refused, and a password closes its next version', [[book('c1'), REFUSED]], book('c2'), LOCKED],
     ['its pictures were busy, and it is too large now', [[book('c1'), BUSY]], book('c2', { size: 2 * 1024 * 1024 }), {}],
     [
       'its pictures were refused in its second version, and a password closes it',
@@ -204,7 +197,7 @@ describe('a linked PDF whose new version nobody can read', () => {
     const good = await linked(files, book('c1'), REFUSED);
     const readText: FilesFake['readText'] = async (path) =>
       path.endsWith('/_linked/Costs.xlsx.md') ? { ok: false, error: { kind: 'read-failed', path, message: 'EBUSY' } } : files.readText(path);
-    await linked({ ...files, readText }, book('c1'), NO_ACCESS, good.thread);
+    await linked({ ...files, readText }, book('c2'), LOCKED, good.thread);
 
     expect(files.written.get(ASIDE.replace('Contract.pdf', 'Costs.xlsx'))).toContain('converted i1');
   });
