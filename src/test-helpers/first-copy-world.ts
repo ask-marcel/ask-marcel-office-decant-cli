@@ -87,6 +87,8 @@ export type World = {
   day: string;
   // How the list of what was shared answers: the only list that names the second site.
   short: DriveReaderError | undefined;
+  // How many sites the search named that Microsoft then did not find.
+  unfound: number;
 };
 
 // The folders are those the files are in, so the store of one run is the store of the next.
@@ -114,6 +116,7 @@ export const worldOf = (files: FilesFake = liveFiles()): World => ({
   asked: [],
   day: '2026-10-12',
   short: undefined,
+  unfound: 0,
 });
 
 export type Ran = { readonly exit: number; readonly runs: ReadonlyArray<SourceRun>; readonly shown: ReadonlyArray<string>; readonly message: string | undefined };
@@ -147,9 +150,10 @@ export const run = async (world: World, input: Partial<RunSyncInput>, answers: R
     logger: createLoggerFake(),
     reader: {
       ...drive,
-      listSites: async (refused) => {
+      listSites: async (refused, notFound) => {
         world.asked.push('sites');
         if (world.short !== undefined) refused?.(SHARED_PART, world.short);
+        if (world.unfound > 0) notFound?.(world.unfound);
         return ok(world.short === undefined ? [SITE, OTHER] : [SITE]);
       },
       siteByUrl: async (url) => answer(url, url === SITE.webUrl ? SITE : OTHER),

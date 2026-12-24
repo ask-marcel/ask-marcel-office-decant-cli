@@ -72,6 +72,17 @@ describe('reading SharePoint through the ask-marcel library', () => {
     expect(await reader.listSites()).toEqual({ ok: true, value: [{ id: 'contoso,1,2', name: 'Espace Contoso', webUrl: 'https://tenant.sharepoint.com/sites/X' }] });
   });
 
+  it('tells how many sites the search named and Microsoft did not find, and nothing when it found all', async () => {
+    const told = async (answer: Readonly<Record<string, unknown>>): Promise<ReadonlyArray<number>> => {
+      const counts: number[] = [];
+      await readerFor({ 'search-all-accessible-sites': [ok({ value: [], ...answer })] }).reader.listSites(undefined, (count) => counts.push(count));
+      return counts;
+    };
+
+    expect(await told({ notFoundExcluded: 3 })).toEqual([3]);
+    expect(await told({})).toHaveLength(0);
+  });
+
   it('a Loop workspace is offered beside the sites, under the identity a site lookup gives it', async () => {
     const { reader, recorded } = readerFor({
       'search-all-accessible-sites': [ok({ value: [{ id: 'contoso,1,2', displayName: 'Espace Contoso', webUrl: 'https://tenant.sharepoint.com/sites/X' }] })],
