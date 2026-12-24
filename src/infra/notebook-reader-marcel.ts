@@ -31,9 +31,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isGraphError = (value: unknown): value is GraphErrorShape => isRecord(value) && typeof value['type'] === 'string' && typeof value['message'] === 'string';
 
 // The words of a refusal, by the same kinds as any other answer of Microsoft 365.
-const answerOf = (error: unknown): Pick<LostPicture, 'answer'> => {
-  const read = isGraphError(error) ? textFrom(err(error)) : undefined;
-  return read === undefined || read.ok ? {} : { answer: `${read.error.kind}: ${read.error.message}` };
+const answerOf = (error: unknown): Pick<LostPicture, 'answer' | 'status'> => {
+  if (!isGraphError(error)) return {};
+  const read = textFrom(err(error));
+  return read.ok ? {} : { answer: `${read.error.kind}: ${read.error.message}`, ...(error.status === undefined ? {} : { status: error.status }) };
 };
 
 const lostPicture = (entry: unknown): ReadonlyArray<LostPicture> => {

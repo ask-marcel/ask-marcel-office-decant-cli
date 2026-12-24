@@ -118,7 +118,8 @@ export type NotebookWork = { readonly write: ReadonlyArray<ListedPage>; readonly
 // written, oldest change first so a stopped run leaves a prefix; an unchanged one is left alone;
 // a page the notebook no longer lists is put aside, unless its section is one that could not be
 // listed this run, in which case nothing says the page has gone. A page last changed before the day
-// is left out; the listing is whole every run, so a day moved earlier brings it in with nothing else.
+// is left out, unless an earlier run still owes it; the listing is whole every run, so a day moved earlier
+// brings it in with nothing else.
 // A page the state does not hold that a prune deleted is left out too, until an edit after the mark.
 export const notebookWorklist = (
   state: NotebookState,
@@ -134,7 +135,7 @@ export const notebookWorklist = (
       .filter(
         (entry) =>
           (state.pages[entry.page.id]?.lastModified !== entry.page.lastModified || isOwed(state, entry.page)) &&
-          !isBefore(entry.page.lastModified, since) &&
+          (isOwed(state, entry.page) || !isBefore(entry.page.lastModified, since)) &&
           !isLeftAlone(state.retry?.[entry.page.id], entry.page.lastModified, today) &&
           !(state.pages[entry.page.id] === undefined && prunedAway(state.prunedBefore, entry.page.lastModified, false))
       )

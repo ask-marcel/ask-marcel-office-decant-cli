@@ -12,7 +12,9 @@ import {
   parseAttempts,
   recordAttempt,
   triedReads,
+  withRefusedDays,
 } from './retry-ledger.ts';
+import type { Attempt } from './retry-ledger.ts';
 
 describe('counting the runs that tried an item and failed', () => {
   it('each run that fails on the same version adds a try, and a new version of the item starts the count over', () => {
@@ -165,5 +167,35 @@ describe('the channels searched for a post, read back', () => {
     const known = { attempts: 3, version: 'v1', name: 'General/A', reason: 'r' };
 
     expect(parseAttempts({ a: { ...known, searched: ['c1', 5] }, b: { ...known, searched: 'c1' } })).toStrictEqual({ a: { ...known, searched: ['c1'] }, b: known });
+  });
+});
+
+describe('counting the days of a refusal that does not pass by itself', () => {
+  const tried = (attempts: number, version = 'v1'): Attempt => ({ attempts, version, name: 'A', reason: 'permanent: accessDenied' });
+  const [FIRST, SECOND, THIRD] = ['2026-09-10', '2026-09-11', '2026-09-12'] as const;
+
+  it('is out of tries, with no later day, on the third day, however few tries there were', () => {
+    const once = withRefusedDays(undefined, tried(1), FIRST);
+    const twice = withRefusedDays(once, tried(1), SECOND);
+
+    expect(once).toEqual({ ...tried(1), refusedOn: [FIRST] });
+    expect(withRefusedDays(twice, tried(1), THIRD)).toEqual({ ...tried(3), asked: '9999-12-31', refusedOn: [FIRST, SECOND, THIRD] });
+    expect(withRefusedDays(twice, tried(5), THIRD).attempts).toBe(5);
+  });
+
+  it('counts a day one time, keeps the days over another refusal, and forgets them at a new version', () => {
+    const once = withRefusedDays(undefined, tried(1), FIRST);
+
+    expect(withRefusedDays(once, tried(2), FIRST).refusedOn).toEqual([FIRST]);
+    expect(withRefusedDays(once, tried(2), undefined).refusedOn).toEqual([FIRST]);
+    expect(withRefusedDays(once, tried(1, 'v2'), SECOND).refusedOn).toEqual([SECOND]);
+    expect(withRefusedDays(undefined, tried(1), undefined)).toStrictEqual(tried(1));
+  });
+
+  it('is read back from the state with its days, and with no other value', () => {
+    expect(parseAttempts({ a: { ...tried(1), refusedOn: [FIRST, 7] }, b: { ...tried(1), refusedOn: 'no' } })).toStrictEqual({
+      a: { ...tried(1), refusedOn: [FIRST] },
+      b: tried(1),
+    });
   });
 });

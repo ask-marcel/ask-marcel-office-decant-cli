@@ -11,10 +11,10 @@ import {
   withPage,
   withoutPage,
 } from '../domain/notebook-state.ts';
-import { lostPicturesFailure, lostPicturesNotice } from '../domain/notebook-pictures.ts';
+import { lostPicturesFailure, lostPicturesNotice, picturesLeft } from '../domain/notebook-pictures.ts';
 import type { LostPicture } from '../domain/notebook-pictures.ts';
 import type { ListedPage, NotebookState, PageRecord, PlannedPage } from '../domain/notebook-state.ts';
-import type { Notebook, NotebookSection } from '../domain/onenote.ts';
+import type { Notebook, NotebookPage, NotebookSection } from '../domain/onenote.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
@@ -29,7 +29,7 @@ import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
-import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, lastAsked, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
+import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, lastAsked, nextAttempt, recordAttempt, triedReads, withRefusedDays } from '../domain/retry-ledger.ts';
 import type { Attempts, Unread } from '../domain/retry-ledger.ts';
 import { NOT_BY_DAY, dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
@@ -183,16 +183,38 @@ const owingFor = (deps: SyncNotebookDeps, state: NotebookState, entry: ListedPag
   const failure = lostPicturesFailure(lost);
   if (failure === undefined) return { retry: (ledger) => clearAttempt(ledger, id), failed: 0, notes: {} };
   deps.logger.warn('page.pictures-failed', { page: id, pictures: lost.length });
-  const day = failure.known ? dayOfRun(deps.clock.nowIso()) : NOT_BY_DAY;
-  const attempt = nextAttempt(state.retry?.[id], lastModified, reportName(entry), failure.reason, day);
+  const today = dayOfRun(deps.clock.nowIso());
+  const known = state.retry?.[id];
+  const next = nextAttempt(known, lastModified, reportName(entry), failure.reason, failure.known ? today : NOT_BY_DAY);
+  const attempt = withRefusedDays(known, next, failure.lasting ? today : undefined);
   const notes = isGivenUp(attempt, lastModified) ? {} : { failed: [{ path: reportName(entry), reason: failure.reason }] };
   return { retry: (ledger) => recordAttempt(ledger, id, attempt), failed: 1, notes, busy: isBusy(failure.reason) };
+};
+
+// The note on disk is of this version of the page and shows more of its pictures than the new reading.
+const holdsMore = async (deps: SyncNotebookDeps, before: PageRecord | undefined, page: NotebookPage, markdown: string): Promise<boolean> => {
+  if (before?.lastModified !== page.lastModified) return false;
+  const note = await deps.files.readText(before.file);
+  return note.ok && picturesLeft(note.value).length < picturesLeft(markdown).length;
+};
+
+const notWritten = (deps: SyncNotebookDeps, state: NotebookState, entry: ListedPage, error: { readonly kind: string; readonly message: string }): Done => {
+  const { id, lastModified } = entry.page;
+  deps.logger.warn('page.failed', { page: id, cause: error.kind });
+  const attempt = nextAttempt(state.retry?.[id], lastModified, reportName(entry), error.message, dayOfRun(deps.clock.nowIso()));
+  // Out of tries now: named under its own heading, not as a failure the next run will try again.
+  const notes = isGivenUp(attempt, lastModified) ? {} : { failed: [{ path: reportName(entry), reason: error.message }] };
+  return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes, busy: isBusyKind(error.kind) };
 };
 
 const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots: Roots, state: NotebookState, planned: PlannedPage): Promise<Done> => {
   const { entry, file } = planned;
   const lost: LostPicture[] = [];
   const markdown = await deps.reader.pageMarkdown(input.notebook, entry.page.id, (picture) => lost.push(picture));
+  if (markdown.ok && (await holdsMore(deps, state.pages[entry.page.id], entry.page, markdown.value))) {
+    const { retry, failed: missed, notes, busy } = owingFor(deps, state, entry, lost);
+    return { apply: (carried) => ({ ...carried, retry: retry(carried.retry) }), counted: { failed: missed }, notes, busy };
+  }
   const written = markdown.ok
     ? await deps.files.writeText(
         file,
@@ -207,13 +229,7 @@ const writeOne = async (deps: SyncNotebookDeps, input: SyncNotebookInput, roots:
       )
     : markdown;
   const id = entry.page.id;
-  if (!written.ok) {
-    deps.logger.warn('page.failed', { page: id, cause: written.error.kind });
-    const attempt = nextAttempt(state.retry?.[id], entry.page.lastModified, reportName(entry), written.error.message, dayOfRun(deps.clock.nowIso()));
-    // Out of tries now: named under its own heading, not as a failure the next run will try again.
-    const notes = isGivenUp(attempt, entry.page.lastModified) ? {} : { failed: [{ path: reportName(entry), reason: written.error.message }] };
-    return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, id, attempt) }), counted: { failed: 1 }, notes, busy: isBusyKind(written.error.kind) };
-  }
+  if (!written.ok) return notWritten(deps, state, entry, written.error);
   const before = state.pages[id];
   const aside = before !== undefined && before.file !== file ? await moveAside(deps, before.file, 'supersede') : NOTHING_ASIDE;
   const record: PageRecord = { file, lastModified: entry.page.lastModified, title: entry.page.title, section: entry.section.id };
