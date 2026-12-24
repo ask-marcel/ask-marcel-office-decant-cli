@@ -6,6 +6,7 @@ import type { PruneUnit } from './prune-mail.ts';
 import type { ItemAge } from './prune-mark.ts';
 import { keepKey } from './prune-rule.ts';
 import type { UnitFacts } from './prune-rule.ts';
+import type { Attempts } from './retry-ledger.ts';
 import type { TodoTask } from './todo-task.ts';
 import { compareText } from './utilities/compare-text.ts';
 
@@ -42,18 +43,30 @@ const planDone: Done = (record) => (record.marks?.['status'] === undefined ? und
 
 export type TaskSource = { readonly sourceKind: 'todo' | 'plan'; readonly source: string; readonly kbRoot: string };
 
-const unitsOf = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages: Readonly<Record<string, ItemAge>> | undefined, done: Done): ReadonlyArray<PruneUnit> =>
+type Ages = Readonly<Record<string, ItemAge>>;
+
+// A task owed another try can be open again, which its record does not know, so it stays.
+const settledFacts = (key: string, record: TaskRecordLike, age: ItemAge | undefined, done: Done, owed: boolean): UnitFacts =>
+  owed ? { key, unknown: 'state not known' } : factsOf(key, record, age, done);
+
+const unitsOf = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, done: Done, ages: Ages | undefined, retry: Attempts | undefined): ReadonlyArray<PruneUnit> =>
   Object.entries(tasks).map(([id, record]) => {
     const path = relativeTo(where.kbRoot, record.file);
     const row: Change = { sourceKind: where.sourceKind, source: where.source, key: id, kind: 'pruned', what: [], who: 'unknown', path };
-    return { facts: factsOf(keepKey(where.sourceKind, where.source, id), record, ages?.[id], done), note: path, files: [record.file], row, ageLabel: 'completed' };
+    return {
+      facts: settledFacts(keepKey(where.sourceKind, where.source, id), record, ages?.[id], done, retry?.[id] !== undefined),
+      note: path,
+      files: [record.file],
+      row,
+      ageLabel: 'completed',
+    };
   });
 
-export const todoUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Readonly<Record<string, ItemAge>>): ReadonlyArray<PruneUnit> =>
-  unitsOf(where, tasks, ages, todoDone);
+export const todoUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Ages, retry?: Attempts): ReadonlyArray<PruneUnit> =>
+  unitsOf(where, tasks, todoDone, ages, retry);
 
-export const planUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Readonly<Record<string, ItemAge>>): ReadonlyArray<PruneUnit> =>
-  unitsOf(where, tasks, ages, planDone);
+export const planUnits = (where: TaskSource, tasks: Readonly<Record<string, TaskRecordLike>>, ages?: Ages, retry?: Attempts): ReadonlyArray<PruneUnit> =>
+  unitsOf(where, tasks, planDone, ages, retry);
 
 // What says whether a listed task that the state does not hold is one a prune deleted or would delete
 // now: done, not repeating, and completed before the mark.

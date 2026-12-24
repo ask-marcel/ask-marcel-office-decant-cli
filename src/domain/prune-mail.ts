@@ -29,10 +29,11 @@ const liveReason = (messages: ReadonlyArray<MessageRecord>, keepFolders: Readonl
 };
 
 // A thread written before its messages were kept says nothing of its flags or drafts, and a thread
-// queued for a write is not settled: both stay.
+// queued for a write or owed another try is not settled: a mail of today can wait for that write, and the
+// record knows only the old ones. Each of them stays.
 const factsOf = (state: MailboxState, threadId: string, record: ThreadRecord, keepFolders: ReadonlyArray<string>): UnitFacts => {
   const key = keepKey('mailbox', 'Mailbox', threadId);
-  if (record.messages === undefined || state.pending.includes(threadId)) return { key, unknown: 'state not known' };
+  if (record.messages === undefined || state.pending.includes(threadId) || state.retry[threadId] !== undefined) return { key, unknown: 'state not known' };
   const age = record.lastMessage.length > 0 ? { age: record.lastMessage, activity: record.lastMessage } : {};
   return { key, ...age, live: liveReason(record.messages, keepFolders, knownIds(state.wellKnown)) };
 };

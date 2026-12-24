@@ -57,7 +57,7 @@ const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
     {
       name: source.name,
       root,
-      units: todoUnits({ sourceKind: 'todo', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages),
+      units: todoUnits({ sourceKind: 'todo', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages, loaded.retry),
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.tasks).some((record) => record.file === file),
       commit: async (pruned, owed) => {
@@ -79,7 +79,7 @@ const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
     {
       name: source.name,
       root,
-      units: planUnits({ sourceKind: 'plan', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages),
+      units: planUnits({ sourceKind: 'plan', source: source.name, kbRoot: deps.kbRoot }, loaded.tasks, loaded.ages, loaded.retry),
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.tasks).some((record) => record.file === file),
       commit: async (pruned, owed) => {
