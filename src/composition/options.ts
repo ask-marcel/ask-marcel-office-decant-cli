@@ -10,6 +10,7 @@ import { SOURCE_KINDS_SHAPE, parseSourceKinds } from '../domain/update-scope.ts'
 import type { UpdateScope } from '../domain/update-scope.ts';
 import { PRUNE_DAYS_SHAPE, PRUNE_KINDS_SHAPE, parsePruneDays, parsePruneKinds } from '../domain/prune-settings.ts';
 import type { PruneKind } from '../domain/prune-settings.ts';
+import { givenTwice, holdsOnePlace } from './given-twice.ts';
 
 export type Command = 'sync' | 'update' | 'get' | 'prune';
 
@@ -407,15 +408,19 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
   let options = DEFAULTS;
   // The flags and the command words of the line, in their order. The value of a flag is not in it.
   const named: string[] = [];
+  const single: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] ?? '';
     const parsed = parseToken(options, token, argv[index + 1]);
     if (!parsed.ok) return parsed;
     options = parsed.value;
     if (token.startsWith('-') || COMMANDS.has(token)) named.push(token);
-    if (FLAGS_WITH_VALUE.has(token)) index += 1;
+    if (!FLAGS_WITH_VALUE.has(token)) continue;
+    index += 1;
+    if (holdsOnePlace(token, argv[index] ?? '')) single.push(token);
   }
-  return checked(options, named);
+  const twice = givenTwice(single);
+  return twice === undefined ? checked(options, named) : err({ kind: 'bad-option', message: twice });
 };
 
 export const USAGE = [
@@ -477,7 +482,8 @@ export const USAGE = [
   '  --notebooks all     sync every OneNote notebook',
   '  --plans all         sync every Planner plan',
   '  --chats all         sync every Teams chat: one-to-one, group and meeting chats',
-  '                      source flags combine: ask-marcel-office-sync --teams all --sites all --mailbox syncs all three',
+  '                      source flags combine: ask-marcel-office-sync --teams all --sites all --mailbox syncs all three.',
+  '                      a flag that names one source takes one name: for two teams, run the command one time for each',
   '  --refresh           list the sites afresh instead of showing the ones last seen',
   '  --timezone <zone>   IANA zone the knowledge base counts its days in, and keep it for every later run',
   "                      (default the zone an earlier run kept, else this machine's)",
