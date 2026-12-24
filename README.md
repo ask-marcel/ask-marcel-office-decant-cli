@@ -270,12 +270,14 @@ line. A source that fails before its sync starts, for example a team whose chann
 list, gets no line. The time to list the sources before the first one is in no line.
 
 While a run goes on, it prints a line for each start of a source, for each wait of more than ten seconds, for the
-first wait of a source that is too long to make, and for each source that had to stop. Each line gives the time, in UTC, and the kind of source. It gives no name, no address
-and no content, so a log shows where a long run stands:
+first wait of a source that is too long to make, and for each source that had to stop. A source that works for long
+gives a line each five minutes, with how much of what it counts now is done. Each line gives the time, in UTC, and
+the kind of source. It gives no name, no address and no content, so a log shows where a long run stands:
 
 ```text
 start: 2026-11-17T09:00:04.512Z chats
 wait: 2026-11-17T09:01:10.007Z chats 60 s, Microsoft is busy or does not answer
+still: 2026-11-17T09:05:04.530Z chats 214/6900
 busy: 2026-11-17T09:12:03.418Z chats, Microsoft asks for a wait of 3600 s, too long for this run
 stop: 2026-11-17T09:12:41.930Z chats, Microsoft was busy or silent for too long
 ```
@@ -1054,10 +1056,11 @@ To get the file, ask its owner for access. ask-marcel-office-sync reads the file
 or the day of the chat changes.
 
 In one run, ask-marcel-office-sync tries a call again after a server error or a throttle of Microsoft 365, with a
-wait between the tries. The waits of one source have a limit: five minutes in all, and a quarter of the time that the
-source runs, with no single wait above five minutes. A call that would have to wait longer fails at once. The source
-stops after ten such calls in a row, after the tenth time that Microsoft 365 asks for more than five minutes, or after ten
-minutes with no answer (twenty when you can sign in at the computer). The run names it as failed and
+wait between the tries. A source goes on as long as good answers come between the waits, for hours if it must.
+It stops after ten minutes with no good answer (twenty when you can sign in at the computer), or at the third
+time that Microsoft 365 asks for a wait of more than five minutes. When a source got no answer at all, the
+sources after it stop after two minutes, until Microsoft 365 answers again. With `ASKMARCEL_BINARY_TIMEOUT_MS`
+above nine minutes, a source stops one minute after that time and not after ten. The run names it as failed and
 goes on with the next source. What is saved stays, and the next run goes on from there. The library cannot read the answer that Microsoft 365 gives for some files,
 for example a `.json` file. For such a file, ask-marcel-office-sync does not wait and does not try again in the run.
 The cause starts with `the library cannot read this file`. The next run tries the file again.
