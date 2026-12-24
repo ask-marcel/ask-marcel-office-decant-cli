@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
-import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import type { MarcelCommand } from '../infra/drive-reader-marcel.ts';
+import { STATE_VERSION, THREAD_FORM } from '../domain/mail-state.ts';
+import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -167,4 +168,84 @@ describe('the wired run, when documents of one site fail every day', () => {
 
     expect(await twoSites({ old: { ...older, reason: 'write-failed: disk full' } }, 'timeout', 1)).toEqual(['old', 'good']);
   });
+});
+
+const IDS = ['a', 'b', 'c', 'd'];
+const givenUpAs = (entry: object): object => Object.fromEntries(IDS.map((id) => [id, { attempts: 3, reason: 'transient: timeout', asked: LONG_BEFORE, ...entry }]));
+const stateOf = (source: object, rest: object): object => ({ version: 1, source, lastRun: '', ...rest });
+
+type Wired = { readonly folder: string; readonly state: object; readonly overrides: DepOverrides; readonly calls: () => ReadonlyArray<string> };
+
+// Each source that asks once a day, with four items out of tries, and a Microsoft that is busy for them all.
+const WIRED: Readonly<Record<string, () => Wired>> = {
+  'the mailbox': () => {
+    const mail = createMailReaderFake({ failCalls: { conversation: { kind: 'transient', message: 'timeout' } } });
+    const conversations = Object.fromEntries(IDS.map((id) => [id, { threadId: id, root: id }]));
+    const state = stateOf(
+      { kind: 'mailbox', id: 'mailbox', name: 'Mailbox' },
+      { version: STATE_VERSION, folders: {}, threads: {}, conversations, linked: {}, attachments: {}, pending: [], retry: givenUpAs({}) }
+    );
+    return { folder: 'Mailbox', state, overrides: { mail }, calls: () => mail.calls.filter((call) => call.startsWith('conversation:')) };
+  },
+  'a group inbox': () => {
+    const asked: string[] = [];
+    // The newest thread is on the disk: the others are asked for by their entries, not by their dates.
+    const newest = '2025-12-31T09:00:00Z';
+    const filed = {
+      folder: 't',
+      conversationIds: ['newest'],
+      file: 'threads/t/note.md',
+      messageIds: ['m1'],
+      lastMessage: newest,
+      attachments: [],
+      inlineImages: [],
+      form: THREAD_FORM,
+    };
+    const threads = {
+      g1: [{ id: 'newest', topic: 'Budget', lastDelivered: newest, hasAttachments: false }, ...IDS.map((id) => ({ id, topic: id, lastDelivered: CHANGED, hasAttachments: false }))],
+    };
+    const group: ReturnType<typeof createGroupReaderFake> = {
+      ...createGroupReaderFake({ groups: [{ id: 'g1', name: 'Finance', mail: 'finance@example.com' }], threads }),
+      conversation: async (id) => {
+        asked.push(id);
+        return err({ kind: 'transient', message: 'timeout' });
+      },
+    };
+    const state = stateOf({ kind: 'group', id: 'g1', name: 'Finance' }, { threads: { newest: filed }, linked: {}, attachments: {}, retry: givenUpAs({}) });
+    return { folder: 'Group inboxes/Finance', state, overrides: { group }, calls: () => asked };
+  },
+  'the calendar': () => {
+    const asked: string[] = [];
+    const calendar: ReturnType<typeof createCalendarReaderFake> = {
+      ...createCalendarReaderFake({ deltaLink: 'cursor' }),
+      event: async (id) => {
+        asked.push(id);
+        return err({ kind: 'transient', message: 'timeout' });
+      },
+    };
+    return { folder: 'Calendar', state: CALENDAR, overrides: { calendar }, calls: () => asked };
+  },
+};
+
+describe('the wired run, a second time in the same program', () => {
+  for (const [name, wire] of Object.entries(WIRED)) {
+    it(`counts the busy answers from zero for ${name}`, async () => {
+      const { folder, state, overrides, calls } = wire();
+      const [top = '', inside] = folder.split('/');
+      const directories = { kb: [top], ...(inside === undefined ? {} : { [`kb/${top}`]: [inside] }) };
+      const deps = buildDeps(CONFIG, {
+        ...parts({ [`kb/${folder}/.sync-state.json`]: state }, directories),
+        reader: createDriveReaderFake(),
+        team: createTeamReaderFake(),
+        calendar: createCalendarReaderFake(),
+        ...overrides,
+      });
+
+      await deps.runSync(UPDATE);
+      const first = calls().length;
+      await deps.runSync(UPDATE);
+
+      expect([first, calls().length]).toEqual([3, 4]);
+    });
+  }
 });

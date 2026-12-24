@@ -344,7 +344,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       kbRoot: config.kbRoot,
     }),
   });
-  const syncMailbox = createSyncMailbox({ lastTries, reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown });
+  const syncMailbox = lastTries.fromZero(
+    createSyncMailbox({ lastTries, reader: mail, files, renderThread, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+  );
   // A group inbox reads through its own commands but renders through the same path, so it gets the
   // same converters with the group reader underneath them, and a renderer per group because each
   // one writes into its own folder.
@@ -365,7 +367,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       timezone: config.timezone,
       pathBudget,
     });
-  const syncGroup = createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown });
+  const syncGroup = lastTries.fromZero(
+    createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown })
+  );
   // A task is text with nothing hanging off it, so it needs none of the conversion machinery the
   // other sources are built out of: the reader, somewhere to write, and a clock to stamp it.
   const todo = given(overrides.todo, () => createTodoReaderFromCall(createMarcelCall(api), config.timezone));
@@ -379,7 +383,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const syncPeople = createSyncPeople({ reader: people, teams: team, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   // The calendar counts its days where the mailbox counts them.
   const calendar = given(overrides.calendar, () => createCalendarReaderFromCall(createMarcelCall(api), child.bytes));
-  const syncCalendar = createSyncCalendar({ lastTries, reader: calendar, files, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown });
+  const syncCalendar = lastTries.fromZero(
+    createSyncCalendar({ lastTries, reader: calendar, files, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown })
+  );
   // A chat pulls the files its messages shared the way a mail thread pulls a linked file, so it takes
   // the drive reader and the converter the libraries use.
   const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), child.bytes));
