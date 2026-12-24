@@ -6,10 +6,16 @@ export const mendedRemark = (count: number, source: string): string | undefined 
     : `${count} files of ${source}, copied before, lacked a part of their text or could not be read well. They were read again.`;
 };
 
-// True when the mails that a zip or a saved mail of a source carried were looked through one time. Absent from a
-// state of an older version. Additive, so the version of a state stays.
-export type CarriedMark = { readonly carriedMended?: boolean };
+// `carriedMended` is true when the mails that a zip or a saved mail of a source carried were looked through one time,
+// and `cutAsked` when the files whose card lacks a part were asked for again. Absent from a state of an older version.
+// Additive, so the version of a state stays.
+export type CarriedMark = { readonly carriedMended?: boolean; readonly cutAsked?: boolean };
 
 export const CARRIED_MENDED: CarriedMark = { carriedMended: true };
 
-export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMark => (raw['carriedMended'] === true ? CARRIED_MENDED : {});
+export const CUT_ASKED: CarriedMark = { cutAsked: true };
+
+export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMark => ({
+  ...(raw['carriedMended'] === true ? CARRIED_MENDED : {}),
+  ...(raw['cutAsked'] === true ? CUT_ASKED : {}),
+});
