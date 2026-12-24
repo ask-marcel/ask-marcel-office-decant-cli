@@ -67,7 +67,12 @@ export type PlanState = {
   // The names of its people and its labels, for a run whose read of them is refused. Absent from a state
   // of version 0.3.0.
   readonly names?: PlanNames;
+  // What the board on disk still lacks, for the next run to draw it again: the names of the labels, or all of
+  // it, when the disk refused it.
+  readonly board?: BoardLack;
 } & PruneMark;
+
+export type BoardLack = 'unlabelled' | 'unwritten';
 
 export type PlanStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -127,6 +132,7 @@ export const parsePlanState = (raw: unknown): Result<PlanState, PlanStateError> 
     tasks: tasksOf(raw['tasks']),
     retry: parseAttempts(raw['retry']),
     names: parsePlanNames(raw['names']),
+    board: raw['board'] === 'unlabelled' || raw['board'] === 'unwritten' ? raw['board'] : undefined,
     ...pruneMarkOf(raw),
   });
 };
