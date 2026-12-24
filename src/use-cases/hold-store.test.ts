@@ -42,7 +42,7 @@ describe('one ask-marcel-office-sync process on one knowledge base', () => {
       err({
         kind: 'held',
         message:
-          'C:/kb is in use by ask-marcel-office-sync process 1234 (update, started 2026-12-02T08:59:00.000Z). Wait for it to end. If that process is gone, delete C:/kb/.sync.lock.',
+          'C:/kb is in use by ask-marcel-office-sync process 1234 (update, started 2026-12-02T08:59:00.000Z). Wait for it to end, then run again. When the computer was restarted since then and this message stays, delete C:/kb/.sync.lock.',
       })
     );
     expect(lock.text).toBe(lockOf(OTHER_PID));
