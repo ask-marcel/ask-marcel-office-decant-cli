@@ -66,6 +66,7 @@ import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
 import { createWriteProblemFile } from '../use-cases/problem-file.ts';
+import { createOpenProblemLog } from '../use-cases/problem-log.ts';
 import { createGetFile } from '../use-cases/get-file.ts';
 import { createGetLocal } from '../use-cases/get-local.ts';
 import { PICKED_MAILBOX, createGetMail } from '../use-cases/get-mail.ts';
@@ -466,6 +467,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     view: pickerView,
     kbRoot: config.kbRoot,
     openChangeLog,
+    openProblemLog: createOpenProblemLog({ appendText: appendTextAt, kbRoot: config.kbRoot }),
     writeProblems,
     prune,
     pruneView: PRUNE_VIEW,

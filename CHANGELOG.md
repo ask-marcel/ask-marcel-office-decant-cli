@@ -18,6 +18,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Added
 
+- `"problems": "unwritten"` in `kb/.last-update.json`, only when the last full update could not write all the rows of
+  its `problems.jsonl`.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
@@ -33,6 +35,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   `changes.jsonl` with the next row on the same line, and nobody could read either. In a group inbox, a thread whose
   row could not be written could be passed over for good. Now the part is taken back, the source stops, and the next
   run gives each of its changes.
+- **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
+  was saved as done, and when the run stopped after it (a full disk, a sign-in that ended, a killed run) no
+  `problems.jsonl` named it, in this run or a later one. Now its row is in the file before the item is saved.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in

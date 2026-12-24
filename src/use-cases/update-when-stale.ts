@@ -1,5 +1,6 @@
 import { DEFAULT_KEEP_RUNS_DAYS } from '../domain/change-row.ts';
-import { parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
+import { lacksProblems, parseLastUpdate, serializeLastUpdate } from '../domain/last-update.ts';
+import type { LastUpdate } from '../domain/last-update.ts';
 import { isPartial } from '../domain/update-scope.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
@@ -10,6 +11,7 @@ import type { RunSync, RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { OpenChangeLog } from './change-log.ts';
+import type { OpenProblemLog } from './problem-log.ts';
 import { owesProblemFile } from './problem-file.ts';
 import type { WriteProblemFile, WriteProblemFileInput } from './problem-file.ts';
 import type { Prune } from './prune.ts';
@@ -41,7 +43,10 @@ export type UpdateWhenStaleDeps = {
   readonly kbRoot: string;
   // The file naming each item the run changed, under the start time of the run, written as it goes.
   readonly openChangeLog: OpenChangeLog;
-  // The file naming each item the run could not get, in the same folder, written at the end of the run.
+  // The file naming each item the run could not get, in the same folder: written as the sources go, so
+  // no item is saved as done before its row is on disk, and ended with the run. Without the log it is
+  // written at the end only.
+  readonly openProblemLog?: OpenProblemLog;
   readonly writeProblems: WriteProblemFile;
   // The prune after a sync that got to the end, and its words. Absent, a sync never prunes.
   readonly prune?: Prune;
@@ -52,16 +57,19 @@ const MINUTE = 60_000;
 
 const recordPath = (deps: UpdateWhenStaleDeps): string => `${deps.kbRoot}/${LAST_UPDATE_FILE}`;
 
-// The start of the last full update, or none when there is no record.
-const lastFullUpdate = async (deps: UpdateWhenStaleDeps): Promise<string | undefined> => {
+// What the record holds of the last full update, or nothing when there is no record.
+const heldRecord = async (deps: UpdateWhenStaleDeps): Promise<LastUpdate> => {
   const text = await deps.files.readText(recordPath(deps));
-  return text.ok ? parseLastUpdate(text.value) : undefined;
+  return text.ok ? { at: parseLastUpdate(text.value), unwritten: lacksProblems(text.value) } : {};
 };
+
+// A run that got to the end: `unwritten` says that its problem file is not whole.
+type Ended = { readonly at: string; readonly ran: ReadonlyArray<SourceRun>; readonly unwritten: boolean };
 
 // Whole minutes since the last update started, or no end of them when there is no record or its time
 // is ahead of the clock: a clock set back must not turn every update after it off.
 const minutesSinceLast = async (deps: UpdateWhenStaleDeps, now: string): Promise<number> => {
-  const at = await lastFullUpdate(deps);
+  const { at } = await heldRecord(deps);
   const elapsed = at === undefined ? -1 : Date.parse(now) - Date.parse(at);
   return elapsed < 0 ? Number.POSITIVE_INFINITY : Math.floor(elapsed / MINUTE);
 };
@@ -80,16 +88,31 @@ const isFullUpdate = (input: UpdateInput): boolean => input.command === 'update'
 // The record after a run that finished: a full update is the last full update and the last run. A
 // named run, a sync from the picker or an update of some kinds is the last run only, and keeps the
 // time of the last full update.
-const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, at: string): Promise<string> =>
-  isFullUpdate(input) ? serializeLastUpdate(at, at) : serializeLastUpdate(await lastFullUpdate(deps), at);
+// The mark of a problem file that is not whole belongs to the last full update, as its time does.
+const recordAfter = async (deps: UpdateWhenStaleDeps, input: UpdateInput, { at, unwritten }: Ended): Promise<string> => {
+  if (isFullUpdate(input)) return serializeLastUpdate(at, at, unwritten);
+  const held = await heldRecord(deps);
+  return serializeLastUpdate(held.at, at, held.unwritten);
+};
 
 // Kept for every run that finished, failed items included: a source that fails on every run would
 // otherwise turn the skip off for good. A run that stopped, a dry run and a sync that ran no source
 // keep nothing.
-const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, at: string, ran: ReadonlyArray<SourceRun>): Promise<void> => {
-  if (input.dryRun || (!isFullUpdate(input) && ran.length === 0)) return;
-  const written = await deps.files.writeText(recordPath(deps), await recordAfter(deps, input, at));
+const keep = async (deps: UpdateWhenStaleDeps, input: UpdateInput, ended: Ended): Promise<void> => {
+  if (input.dryRun || (!isFullUpdate(input) && ended.ran.length === 0)) return;
+  const written = await deps.files.writeText(recordPath(deps), await recordAfter(deps, input, ended));
   if (!written.ok) deps.logger.warn('lastUpdate.unkept', { cause: written.error.kind });
+};
+
+type Synced = { readonly synced: Awaited<ReturnType<RunSync>>; readonly left: WriteProblemFileInput };
+
+// The sync with its two files open, and what its problem file has to hold. A run that stopped names the
+// problems of the sources that ran before it stopped, and those the last one recorded as it went.
+const syncedWith = async (deps: UpdateWhenStaleDeps, input: UpdateInput, startedAt: string, recordChanges: RecordChanges): Promise<Synced> => {
+  const { dryRun } = input;
+  const log = deps.openProblemLog?.({ startedAt, dryRun });
+  const synced = await deps.runSync({ ...input, recordChanges, recordProblems: log?.record });
+  return { synced, left: { startedAt, dryRun, ran: synced.ok ? synced.value : (synced.error.ran ?? []), recorded: log?.lines() } };
 };
 
 // An agent can ask for an update before each question it answers: with a max age, an update that
@@ -107,13 +130,11 @@ export const createUpdateWhenStale =
       return { ok: true, value: [] };
     }
     const log = deps.openChangeLog({ startedAt: now, dryRun: input.dryRun });
-    const synced = await deps.runSync({ ...input, recordChanges: log.record });
+    const { synced, left } = await syncedWith(deps, input, now, log.record);
     const outcome = synced.ok ? withPrune(synced.value, await pruned(deps, input, log.record)) : synced;
     const changes = await log.close(input.keepRunsDays ?? DEFAULT_KEEP_RUNS_DAYS);
-    // A run that stopped names the problems of the sources that ran before it stopped.
-    const left = { startedAt: now, dryRun: input.dryRun, ran: synced.ok ? synced.value : (synced.error.ran ?? []) };
     const problems = await deps.writeProblems(left);
-    if (synced.ok) await keep(deps, input, now, synced.value);
+    if (synced.ok) await keep(deps, input, { at: now, ran: synced.value, unwritten: problems === undefined && owesProblemFile(left) });
     if (changes !== undefined) deps.prompt.show(deps.view.changeFile(changes));
     if (problems !== undefined) deps.prompt.show(deps.view.problemFile(problems));
     return withProblems(outcome, left, problems);
