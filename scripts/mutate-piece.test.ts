@@ -128,4 +128,33 @@ describe('listing the changed files for the plan', () => {
     },
     SCRATCH_REPO_MS
   );
+
+  it(
+    'fails when git cannot name the changed files, whichever of its four questions fails',
+    () => {
+      const codes: Array<{ readonly asked: string; readonly code: number; readonly out: string }> = [];
+      inScratchRepo((repo) => {
+        const base = repo.commit('chore: start');
+        repo.write('src/domain/a.ts', 'export const a = 1;\n');
+        repo.commit('feat: file');
+        // A git that fails on the one question whose words it is given, and is the real one for the rest.
+        repo.write('bin/git', '#!/usr/bin/env bash\ncase "$*" in *"$REFUSES") exit 128;; esac\nexec "$REAL_GIT" "$@"\n');
+        chmodSync(join(repo.dir, 'bin', 'git'), 0o755);
+        const env = { BASE: base, REAL_GIT: Bun.which('git') ?? 'git', PATH: `${join(repo.dir, 'bin')}:${process.env['PATH'] ?? ''}` };
+        for (const asked of ['...HEAD', '--diff-filter=ACMR HEAD', '--cached --name-only --diff-filter=ACMR', '--others --exclude-standard', 'nothing']) {
+          const { code, out } = repo.run(['bash', join(import.meta.dir, 'mutate-changed.sh'), '--list'], { ...env, REFUSES: asked });
+          codes.push({ asked, code, out });
+        }
+      });
+
+      expect(codes).toEqual([
+        { asked: '...HEAD', code: 128, out: '' },
+        { asked: '--diff-filter=ACMR HEAD', code: 128, out: '' },
+        { asked: '--cached --name-only --diff-filter=ACMR', code: 128, out: '' },
+        { asked: '--others --exclude-standard', code: 128, out: '' },
+        { asked: 'nothing', code: 0, out: 'src/domain/a.ts\n' },
+      ]);
+    },
+    SCRATCH_REPO_MS
+  );
 });
