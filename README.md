@@ -1821,6 +1821,8 @@ Limits:
   message tells you to run `ask-marcel-office-auth login`. Then run ask-marcel-office-sync again.
 - ask-marcel-office-sync does not see an edit or a deletion of a message in a day before the last filed day of its
   chat.
+- When Teams gives a message late, with a time before the last message of its chat, ask-marcel-office-sync files it
+  only when the chat gets its next new message.
 - ask-marcel-office-sync does not file a message that Teams gives late, with a time more than one day before the last
   filed day of its chat, counted in UTC. An example is old chats that an administrator imports into
   a chat that ask-marcel-office-sync follows already.
