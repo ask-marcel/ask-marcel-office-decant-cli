@@ -3,6 +3,7 @@ import { emptyGroupState, serializeGroupState, withGroupThread } from '../domain
 import { problemLines } from '../domain/problem-row.ts';
 import { err, ok } from '../domain/result.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
+import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { createGroupReaderFake } from '../test-helpers/group-reader-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
@@ -10,9 +11,12 @@ import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { diskWithoutBudget, PROBLEM_SOURCES } from '../test-helpers/problem-sources.ts';
 import type { ProblemSourceCase } from '../test-helpers/problem-sources.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createConvertFile } from './convert-file.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
+import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { StepError } from './ports/step-error.ts';
 import { createSyncGroup } from './sync-group.ts';
+import { createSyncSite } from './sync-site.ts';
 
 const FULL: StepError = { step: 'recordProblems', cause: 'write-failed', message: 'disk full' };
 
@@ -91,5 +95,35 @@ describe('a thread that left the group, whose note will not move for the third t
 
     expect(refused).toEqual(err(FULL));
     expect(saidOnce(rows).map((row) => row.list)).toEqual(['given-up']);
+  });
+});
+
+describe('a site whose second library gives a problem', () => {
+  // The last list is what the report of the run has when the site stops there.
+  it('names the problems of the first library beside it', async () => {
+    const files = diskWithoutBudget();
+    const page = (id: string, path: string): DriveDeltaPage => ({
+      items: [{ id, name: path, kind: 'file', size: 4096, path, lastModified: '2026-09-08T10:00:00Z', cTag: 'c1', webUrl: '' }],
+      skipped: 0,
+      deltaLink: 'cursor',
+    });
+    const reader = createDriveReaderFake({ pages: [page('01A', 'Budget one.docx'), page('01B', 'Budget two.docx')] });
+    const deps = { files, reader, logger: createLoggerFake(), progress: createProgressFake(), clock: createClockFake(), kbRoot: 'kb', timezone: 'UTC' };
+    const lists: ReadonlyArray<string>[] = [];
+
+    await createSyncSite({ ...deps, convertFile: createConvertFile(deps) })({
+      site: { id: 'site-1', name: 'Northwind', webUrl: 'https://tenant.sharepoint.com/sites/X' },
+      drives: [
+        { id: 'b!one', name: 'Documents' },
+        { id: 'b!two', name: 'Contracts' },
+      ],
+      ...{ maxBytes: 8192, dryRun: false, concurrency: 1 },
+      recordProblems: async ({ notes }) => {
+        lists.push(notes.failed.map((entry) => entry.path));
+        return ok(undefined);
+      },
+    });
+
+    expect(lists.at(-1)).toEqual([expect.stringContaining('Budget one'), expect.stringContaining('Budget two')]);
   });
 });

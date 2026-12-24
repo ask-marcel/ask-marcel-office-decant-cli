@@ -194,7 +194,8 @@ export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise
 };
 
 // `own` holds the addresses of the signed-in user, in lower case, that tell my changes from others.
-export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string> };
+// `reported` is what the libraries before this one could not get.
+export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string>; readonly reported?: RunNotes };
 
 const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
   const held = await heldOwnAddresses(files, kbRoot);
@@ -247,7 +248,7 @@ export const createSyncSite =
       // The libraries come in the same order in each run: one whose documents never answer would else keep
       // the later ones from their turn.
       deps.lastTries?.startAgain?.();
-      const tried = await syncDrive(deps, input, drive, state, statePath);
+      const tried = await syncDrive(deps, { ...input, reported: notes }, drive, state, statePath);
       const outcome = unlisted(tried) ? unread(deps, drive, tried.error) : tried;
       if (!outcome.ok) return outcome;
       if (!tried.ok) refusedParts.push({ id: drive.id, status: tried.error.status, message: tried.error.message });
@@ -693,7 +694,9 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
       const held = current.drives[drive.id] ?? EMPTY_DRIVE;
       // The row lands before the state that stops the next run from giving it again.
       const next = { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) };
-      const reported = mergeNotes(mergeNotes(notes, done.notes ?? {}), { gaveUp: gaveUpNotes(state.drives[drive.id], next) });
+      const reported = mergeNotes([input.reported ?? NO_NOTES, notes, done.notes ?? {}].reduce<RunNotes>(mergeNotes, NO_NOTES), {
+        gaveUp: gaveUpNotes(state.drives[drive.id], next),
+      });
       const recorded = await recordAll(input, done.rows ?? [], { kind: 'site', source: input.site.name, notes: reported });
       if (!recorded.ok) {
         unsaved = recorded;
