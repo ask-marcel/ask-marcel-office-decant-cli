@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { inScope, isPartial, parseSourceKinds } from './update-scope.ts';
+import { inScope, isPartial, isTakenByUpdate, parseSourceKinds } from './update-scope.ts';
 
 describe('the kinds of source an update takes', () => {
   it('kinds are read with commas between them, in their order, and one that is not a kind refuses the whole value', () => {
@@ -21,5 +21,11 @@ describe('the kinds of source an update takes', () => {
     expect(['mailbox', 'team'].map((kind) => inScope({ only: ['mailbox', 'team'], skip: ['team'] }, kind as 'mailbox'))).toEqual([true, false]);
     expect(isPartial({ only: ['mailbox'] })).toBe(true);
     expect(isPartial({ skip: ['people'] })).toBe(true);
+  });
+
+  it('the people directory is taken only when it is named, as a kind to take or beside the scope, and never when it is skipped', () => {
+    expect([isTakenByUpdate({}, 'people'), isTakenByUpdate({ skip: ['chats'] }, 'people'), isTakenByUpdate({}, 'mailbox')]).toEqual([false, false, true]);
+    expect([isTakenByUpdate({ only: ['mailbox', 'people'] }, 'people'), isTakenByUpdate({}, 'people', ['people'])]).toEqual([true, true]);
+    expect([isTakenByUpdate({ skip: ['people'] }, 'people', ['people']), isTakenByUpdate({ only: ['mailbox'] }, 'people', ['people'])]).toEqual([false, false]);
   });
 });
