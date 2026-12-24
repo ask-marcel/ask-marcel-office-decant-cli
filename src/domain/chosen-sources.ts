@@ -40,6 +40,8 @@ export type ChosenSource = Named &
     readonly wanted?: ReadonlyArray<string>;
     // The libraries or channels chosen and not there yet. Absent while the source has not listed them.
     readonly parts?: ReadonlyArray<Part>;
+    // Beside `parts`: more was chosen of the source, and its list is still to be read for that.
+    readonly unlisted?: true;
     // The person was to say which libraries or channels to take, and has not answered yet.
     readonly open?: true;
     // Which chats to follow: every one, or the one named.
@@ -84,7 +86,7 @@ export const justLostAccess = (before: Refusal, after: Refusal): boolean => !has
 const askKey = (asked: Pick<Asked, 'ask'>): string => JSON.stringify(asked.ask);
 
 const mergedParts = (held: ChosenSource, added: ChosenSource): Pick<ChosenSource, 'parts'> => {
-  if (added.parts === undefined) return {};
+  if (added.parts === undefined) return held.parts === undefined ? {} : { parts: held.parts };
   const known = new Map((held.parts ?? []).map((part) => [part.id, part]));
   // One chosen again after it had no access is a new choice, with its days before it.
   const fresh = added.parts.map((part) => {
@@ -95,15 +97,57 @@ const mergedParts = (held: ChosenSource, added: ChosenSource): Pick<ChosenSource
   return { parts: [...others, ...fresh] };
 };
 
+// What is chosen of a site or a team whose list is still to be read: all of it, the libraries named, or what
+// the person has still to say. All of it leaves nothing to name or to ask.
+type Wish = { readonly all: boolean; readonly wanted: ReadonlyArray<string>; readonly open: boolean };
+
+const NO_WISH: Wish = { all: false, wanted: [], open: false };
+
+export const owesItsList = (source: ChosenSource): boolean => source.parts === undefined || source.unlisted === true;
+
+const wishOf = (source: ChosenSource): Wish => {
+  if (!owesItsList(source)) return NO_WISH;
+  const [wanted, open] = [source.wanted ?? [], source.open === true];
+  return { all: wanted.length === 0 && !open, wanted, open };
+};
+
+const bothWishes = (one: Wish, other: Wish): Wish =>
+  one.all || other.all ? { ...NO_WISH, all: true } : { all: false, wanted: [...new Set([...one.wanted, ...other.wanted])], open: one.open || other.open };
+
+// The wish that is left once the list has answered another one.
+const wishLeft = (held: Wish, answered: Wish): Wish =>
+  answered.all ? NO_WISH : { all: held.all, wanted: held.wanted.filter((id) => !answered.wanted.includes(id)), open: held.open && !answered.open };
+
+const withWish = (source: ChosenSource, { all, wanted, open }: Wish): ChosenSource => ({
+  ...source,
+  wanted: wanted.length === 0 ? undefined : wanted,
+  open: open ? true : undefined,
+  unlisted: source.parts !== undefined && (all || wanted.length > 0 || open) ? true : undefined,
+});
+
 // A source chosen again keeps the days it was refused on until it has no access, and what was chosen of it before.
 export const withSource = (chosen: Chosen, source: ChosenSource): Chosen => {
   const key = sourceKey(source);
   const held = chosen.sources.find((one) => sourceKey(one) === key);
   if (held === undefined) return { ...chosen, sources: [...chosen.sources, source] };
   const { refused, asked, reason } = hasNoAccess(held) ? { refused: undefined, asked: undefined, reason: undefined } : held;
-  const merged: ChosenSource = { ...source, refused, asked, reason, since: held.since, ...mergedParts(held, source) };
+  const parts = mergedParts(held, source);
+  const merged = withWish({ ...source, refused, asked, reason, since: held.since, ...parts }, bothWishes(wishOf(held), wishOf(source)));
   return { ...chosen, sources: chosen.sources.map((one) => (one === held ? merged : one)) };
 };
+
+// The list of a site or a team has answered `source`, and these are the parts it comes to. What was chosen of
+// it at another time stays, with its own list to read.
+export const withListed = (chosen: Chosen, source: ChosenSource, parts: ReadonlyArray<Part>): Chosen => {
+  const key = sourceKey(source);
+  const held = sourceOfKey(chosen, key) ?? source;
+  const listed = { ...held, refused: undefined, asked: undefined, reason: undefined, ...mergedParts(held, { ...source, parts }) };
+  const after = withWish(listed, wishLeft(wishOf(held), wishOf(source)));
+  return sourceOfKey(chosen, key) === undefined ? { ...chosen, sources: [...chosen.sources, after] } : changedSource(chosen, key, () => after);
+};
+
+// Nothing is left to wait for of a source that has given all that was chosen of it.
+export const isDone = (source: ChosenSource): boolean => source.parts?.length === 0 && !owesItsList(source);
 
 export const withoutSource = (chosen: Chosen, key: string): Chosen => ({ ...chosen, sources: chosen.sources.filter((one) => sourceKey(one) !== key) });
 
@@ -124,6 +168,10 @@ export const withAsked = (chosen: Chosen, asked: Asked): Chosen =>
 
 export const withoutAsked = (chosen: Chosen, asked: Pick<Asked, 'ask'>): Chosen => ({ ...chosen, asked: chosen.asked.filter((one) => askKey(one) !== askKey(asked)) });
 
+// The people directory costs a call for each person each time, so no update asks for it by itself: it is never
+// one that a later run owes.
+export const withoutPeople = (chosen: Chosen): Chosen => ({ ...chosen, sources: chosen.sources.filter(({ kind }) => kind !== 'people') });
+
 // Each entry carries the day it was asked for, given by the run that writes it down first.
 export const datedOn = (chosen: Chosen, today: string): Chosen => ({
   sources: chosen.sources.map((source) => ({ ...source, since: source.since ?? today })),
@@ -138,10 +186,14 @@ const namedWith = (name: string, parts: ReadonlyArray<string>): string => (parts
 
 // What the copy still misses of a source or of a list, in the words of the run. None when all it misses is
 // what the person has no access to.
+// No access to the list of a site or a team costs what is still to be listed, and not the parts known.
+export const missesItsList = (source: ChosenSource): boolean => owesItsList(source) && !hasNoAccess(source);
+
+export const partsMissingOf = (source: ChosenSource): ReadonlyArray<Part> => (hasNoAccess(source) && !owesItsList(source) ? [] : partsMissing(source.parts));
+
 export const missingOfSource = (source: ChosenSource): ReadonlyArray<string> => {
-  const parts = missingParts(source);
-  if (hasNoAccess(source) || (source.parts !== undefined && source.parts.length > 0 && parts.length === 0)) return [];
-  return [namedWith(sourceLabel(source), parts)];
+  const parts = missingParts({ parts: partsMissingOf(source) });
+  return missesItsList(source) || parts.length > 0 ? [namedWith(sourceLabel(source), parts)] : [];
 };
 
 export const missingOfAsked = (asked: Asked): ReadonlyArray<string> => {
@@ -205,6 +257,7 @@ const sourceIn = (raw: unknown): ChosenSource | undefined => {
   const [wanted, parts, follow, site] = [textsIn(raw['wanted']), partsOf(raw['parts']), followOf(raw['follow']), namedOf(raw['site'])];
   return {
     ...{ kind, ...named, ...refusalOf(raw), ...textAt(raw, 'webUrl'), ...textAt(raw, 'groupId'), ...textAt(raw, 'since'), ...openIn(raw) },
+    ...(raw['unlisted'] === true ? { unlisted: true as const } : {}),
     ...(wanted === undefined ? {} : { wanted }),
     ...(parts === undefined ? {} : { parts }),
     ...(follow === undefined ? {} : { follow }),
