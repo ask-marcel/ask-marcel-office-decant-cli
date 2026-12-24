@@ -1915,8 +1915,8 @@ Which thread a conversation belongs to is settled once, before anything is writt
 revisited. A message arriving late, older than anything already held, would otherwise answer with
 a different root and rename a folder already on disk. A conversation whose headers cannot be read
 is not filed under a guess. The run names it as failed, keeps it in its state, and each next run asks for it
-again until it is filed. After three refused conversations in a row, the run asks for no more of them and
-keeps the rest for the next run.
+again until it is filed. When Microsoft 365 is busy for three conversations in a row, the run asks for no
+more of them and keeps the rest for the next run. New conversations come first.
 
 The day is the day in the zone of the knowledge base (see Time zone). Every
 timestamp Graph returns is UTC, so a message received at 16:40Z is the next day in a UTC+8 tenant,

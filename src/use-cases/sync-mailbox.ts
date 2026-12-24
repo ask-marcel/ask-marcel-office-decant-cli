@@ -72,7 +72,7 @@ import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
 import type { FoldersOnDisk } from './thread-folders.ts';
 import type { WriteDown } from './put-aside.ts';
 import { NO_MESSAGE_LEFT, threadAside, writtenAgain } from './thread-aside.ts';
-import { dayOfRun } from '../domain/retry-policy.ts';
+import { dayOfRun, isBusyKind } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -356,29 +356,34 @@ const resolveThreads = async (deps: SyncMailboxDeps, state: MailboxState, conver
   const unresolved = conversations.filter((conversation) => threadOfConversation(state, conversation.id) === undefined);
   deps.progress.start(unresolved.length, RESOLVING);
   let current = state;
-  let refused: Refused = { inARow: 0, reason: '' };
+  let notAsked = state;
+  let busy: Busy = { inARow: 0, reason: '' };
   for (const conversation of unresolved) {
     const shown = readable(bareSubject(conversation.subject));
     deps.progress.begin(shown);
-    const answer: Resolving =
-      refused.inARow < REFUSED_IN_A_ROW
-        ? await resolveThread(deps, current, conversation)
-        : { state: keptUnresolved(current, conversation, refused.reason), refused: refused.reason };
-    current = answer.state;
-    refused = answer.refused === undefined ? { inARow: 0, reason: '' } : { inARow: refused.inARow + 1, reason: answer.refused };
+    if (busy.inARow < BUSY_IN_A_ROW) {
+      const answer = await resolveThread(deps, current, conversation);
+      current = answer.state;
+      busy = answer.busy === undefined ? { inARow: 0, reason: '' } : { inARow: busy.inARow + 1, reason: answer.busy };
+    } else notAsked = keptUnresolved(notAsked, conversation, busy.reason);
     deps.progress.step(shown);
   }
   deps.progress.done();
-  return current;
+  const kept = { ...notAsked.unresolved, ...current.unresolved };
+  return Object.keys(kept).length === 0 ? current : { ...current, unresolved: kept };
 };
 
-// How many conversations in a row Microsoft may refuse before the rest of the run asks for no more: each
-// refused read costs its waits, and the ones not asked for are kept for the next run all the same.
-const REFUSED_IN_A_ROW = 3;
+// How many conversations in a row a busy Microsoft, or a sign-in that ended, may refuse before the rest of
+// the run asks for no more: each such read costs its waits. The ones not asked for are kept, and they come
+// first among the kept ones of the next run. A refusal for the conversation itself, as one of no access,
+// says nothing of the others and does not count.
+const BUSY_IN_A_ROW = 3;
 
-type Refused = { readonly inARow: number; readonly reason: string };
+type Busy = { readonly inARow: number; readonly reason: string };
 
-type Resolving = { readonly state: MailboxState; readonly refused?: string };
+type Resolving = { readonly state: MailboxState; readonly busy?: string };
+
+const refusesAll = (error: MailReaderError): boolean => isBusyKind(error.kind) || error.kind === 'auth';
 
 const keptUnresolved = (state: MailboxState, conversation: Conversation, reason: string): MailboxState =>
   withUnresolved(state, conversation.id, { messageIds: conversation.messageIds, last: conversation.last, subject: conversation.subject, live: conversation.live, reason });
@@ -395,14 +400,18 @@ const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, convers
       return { state: withConversation(state, conversation.id, { threadId: threadIdOf(root), root }) };
     }
     deps.logger.warn('thread.unresolved', { conversationId: conversation.id, cause: headers.error.kind });
-    if (!notFound(headers.error)) return { state: keptUnresolved(state, conversation, headers.error.message), refused: headers.error.message };
+    if (notFound(headers.error)) continue;
+    const kept = keptUnresolved(state, conversation, headers.error.message);
+    return refusesAll(headers.error) ? { state: kept, busy: headers.error.message } : { state: kept };
   }
   return { state };
 };
 
 // The conversations an earlier run could not resolve, to ask for again, without the messages this sweep
-// says were removed. One the sweep brought again is asked for with what it brought and what was kept.
-// One before the kept day, or that a prune would delete now, is let go.
+// says were removed. They come after the new ones: a conversation refused on every day does not keep a new
+// one from its turn. One the sweep brought again is asked for with what it brought and what was kept: the
+// sweep can bring an old message of it alone, which says nothing of a flag or a day of the others. One
+// before the kept day, or that a prune would delete now, is let go.
 const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, found: Found, since: string | undefined): ReadonlyArray<Conversation> => {
   const removed = new Set(found.messages.filter((message) => message.isDeleted).map((message) => message.id));
   const kept = Object.entries(state.unresolved ?? {}).map(([id, entry]) => ({
@@ -415,10 +424,12 @@ const askedAgain = (state: MailboxState, dirty: ReadonlyArray<Conversation>, fou
   const swept = new Map(dirty.map((conversation) => [conversation.id, conversation]));
   const merged = inReach.map((entry) => {
     const now = swept.get(entry.id);
-    return now === undefined ? entry : { ...now, messageIds: [...new Set([...entry.messageIds, ...now.messageIds])], subject: entry.subject };
+    if (now === undefined) return entry;
+    const messageIds = [...new Set([...entry.messageIds, ...now.messageIds])];
+    return { ...now, messageIds, subject: entry.subject, last: now.last < entry.last ? entry.last : now.last, live: now.live || entry.live };
   });
   const taken = new Set(merged.map((entry) => entry.id));
-  return [...merged, ...dirty.filter((conversation) => !taken.has(conversation.id))];
+  return [...dirty.filter((conversation) => !taken.has(conversation.id)), ...merged];
 };
 
 // The cursors are saved once every folder has been swept, never one at a time: a cursor means "you

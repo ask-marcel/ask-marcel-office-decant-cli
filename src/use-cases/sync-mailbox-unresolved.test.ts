@@ -228,7 +228,7 @@ describe('a mailbox that Microsoft refuses for a while', () => {
     const files = createFilesFake();
     await run(files, { messages: five, refuse: { a: BUSY, b: BUSY, c: BUSY } });
 
-    const next = await run(files, { messages: [removed('e')], refuse: { a: BUSY, b: BUSY, c: BUSY } });
+    const next = await run(files, { messages: [removed('e')], refuse: { a: BUSY, b: BUSY, c: BUSY, d: BUSY } });
 
     expect(next.run.summary.failed).toBe(4);
   });
@@ -239,6 +239,65 @@ describe('a mailbox that Microsoft refuses for a while', () => {
     expect(first.asked).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(first.run.summary.failed).toBe(4);
   });
+});
+
+describe('conversations that Microsoft refuses on every day', () => {
+  const DENIED: MailReaderError = { kind: 'permanent', status: 403, message: 'no access' };
+  const ENDED: MailReaderError = { kind: 'auth', message: 'sign in' };
+  const all = ['a', 'b', 'c', 'd'];
+  const four = all.map((id) => message(id));
+  const refusing = (error: MailReaderError): Readonly<Record<string, MailReaderError>> => Object.fromEntries(all.map((id) => [id, error]));
+
+  it('are all asked for when each is refused for itself, and do not keep a new one from its turn', async () => {
+    const files = createFilesFake();
+    const first = await run(files, { messages: four, refuse: refusing(DENIED) });
+
+    const next = await run(files, { messages: [message('new')], refuse: refusing(DENIED) });
+
+    expect(first.asked).toEqual(all);
+    expect(next.asked).toEqual(['new', ...all]);
+    expect(next.rendered).toEqual(['conv-new']);
+    expect(next.run.summary).toMatchObject({ converted: 1, failed: 4 });
+  });
+
+  it('come after a new one when Microsoft is busy for them, and take turns', async () => {
+    const files = createFilesFake();
+    await run(files, { messages: four, refuse: refusing(BUSY) });
+
+    const next = await run(files, { messages: [message('new')], refuse: refusing(BUSY) });
+    const last = await run(files, { refuse: refusing(BUSY) });
+
+    expect(next.asked).toEqual(['new', 'd', 'a', 'b']);
+    expect(next.run.summary.failed).toBe(4);
+    expect(last.asked).toEqual(['c', 'd', 'a']);
+  });
+
+  it('are asked for three times at most when the sign-in ended', async () => {
+    const first = await run(createFilesFake(), { messages: four, refuse: refusing(ENDED) });
+
+    expect(first.asked).toEqual(['a', 'b', 'c']);
+    expect(first.run.summary.failed).toBe(4);
+  });
+});
+
+describe('a kept conversation of which the sweep brings an old message again', () => {
+  const old = message('old', { conversationId: 'conv', received: '2026-08-01T09:00:00Z' });
+
+  for (const [name, newest] of Object.entries({
+    'a flag': message('new', { conversationId: 'conv', received: '2026-08-06T09:00:00Z', flag: 'flagged' }),
+    'the day of its last message': message('new', { conversationId: 'conv', received: '2026-09-08T09:00:00Z' }),
+  })) {
+    it(`keeps ${name}, so a prune does not take it away`, async () => {
+      const files = createFilesFake();
+      await run(files, { messages: [old, newest], refuse: { old: BUSY } });
+      await run(files, { messages: [old], refuse: { old: BUSY } });
+      files.written.set(STATE, JSON.stringify({ ...stateOf(files), prunedBefore: '2026-09-01' }));
+
+      const next = await run(files);
+
+      expect(next.rendered).toEqual(['conv']);
+    });
+  }
 });
 
 describe('a kept conversation out of reach', () => {
