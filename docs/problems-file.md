@@ -10,21 +10,28 @@ retention are in [change-file.md](change-file.md).
 
 ## When ask-marcel-office-sync writes the file
 
-- ask-marcel-office-sync writes the file at the end of a run that left one problem or more. The run can be
-  `update`, a named run (for example `ask-marcel-office-sync --mailbox`), or a sync from the picker.
-- A run that stopped with an error also writes the file. The file then has the problems of the
-  sources that ran before the run stopped.
+- A run that left one problem or more has the file. The run can be `update`, a named run (for example
+  `ask-marcel-office-sync --mailbox`), or a sync from the picker.
+- A source writes the rows of an item before it saves that the item is done. Thus no `given-up` or
+  `no-access` row is lost when a run stops part way or is killed. The rows that no source wrote, for
+  example of a source that could not be read at all, come at the end of the run.
+- A run that stopped with an error has the file with the problems of the sources that ran before, and
+  of the items that the last source saved before it stopped.
+- A killed run also keeps the rows that it wrote, but it prints no `problems:` line. The last line of its
+  file can be cut. Skip each line that is not valid JSON.
+- If a run stops or is killed after it wrote a row and before it saved the state, the next run gives the
+  row again, with a later `run`.
 - When a source that you chose is not in the copy yet, each run gives a `failed` row for it, also when the
   run stopped before that source. Refer to [chosen-sources-file.md](chosen-sources-file.md).
-- A killed run writes no file.
-- ask-marcel-office-sync writes the file in one step. Thus a file that is there is whole, also after a stop or
-  with a full disk.
 - A run with no problem writes no file.
 - A dry run writes no file.
-- If the file cannot be written (for example, the disk is full), there is no file and no `problems:`
-  line. A run that got to the end then ends with exit code 3, also when no item failed, and
-  `problems.unwritten` is in the logs on stderr. `last_run` changes all the same, because the change file
-  is complete. A later run does not give a `given-up` row or the `no-access` row of a file again.
+- If a source cannot write a row (for example, the disk is full), the source stops, and it does not save
+  the item as done. The next run gives the row again.
+- If the rows at the end of the run cannot be written, there is no `problems:` line, and the file can be
+  missing or not complete. A run that got to the end then ends with exit code 3, also when no item
+  failed, and `problems.unwritten` is in the logs on stderr. `last_run` changes all the same, because the
+  change file is complete. When the run is a full `update`, `kb/.last-update.json` then has the field
+  `"problems": "unwritten"` until the next full `update` that got to the end and could write its rows.
 - `ask-marcel-office-sync prune` and `ask-marcel-office-sync get` write no problem file.
 
 At the end of the run, ask-marcel-office-sync prints one line on stdout when it wrote the file. This line comes
@@ -127,6 +134,8 @@ it.
 ## For a developer
 
 `src/domain/problem-row.ts` makes the rows from the lists that each source reports
-(`ReportNotes`). `src/use-cases/problem-file.ts` writes the file, and
-`src/use-cases/update-when-stale.ts` calls it at the end of the run. A source adds `place`, `day`,
-`item`, `messageId`, `url`, `chatId`, `teamId` or `channelId` to a `ReportEntry`. The reports do not show these fields.
+(`ReportNotes`). Each source gives them to `recordProblems` before it saves its state, and
+`src/use-cases/problem-log.ts` puts the new ones in the file. `src/use-cases/problem-file.ts` ends the
+file, and `src/use-cases/update-when-stale.ts` calls it at the end of the run. A source adds `place`, `day`,
+`item`, `messageId`, `url`, `chatId`, `teamId` or `channelId` to a `ReportEntry`. The reports do not show
+these fields.

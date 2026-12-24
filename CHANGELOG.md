@@ -43,6 +43,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   from a shared or recently used file, is named one time with a new list, with what to do. A line also gives the number
   of sites that are locked or archived. Before, all of them were missing without a word. A copy with every site from
   0.3.0 can lack such a place: run the same command as for your first copy one time again.
+- `"problems": "unwritten"` in `kb/.last-update.json`, only when the last full update could not write all the rows of
+  its `problems.jsonl`.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
@@ -280,6 +282,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than
   ten seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the
   kind of source only. A source that works for long gives a line each five minutes (`still: `).
+- **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
+  was saved as done, and when the run stopped after it (a full disk, a sign-in that ended, a killed run) no
+  `problems.jsonl` named it, in this run or a later one. Now its row is in the file before the item is saved.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
