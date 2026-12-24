@@ -53,6 +53,8 @@ export type RenderThreadDeps = {
   readonly progress: Progress;
   // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
+  // The knowledge base, whose `_archive/` takes a linked document that a version nobody can read replaces.
+  readonly kbRoot?: string;
 };
 
 export type RenderThreadInput = {
@@ -306,7 +308,11 @@ const writeThread = async (
     pathBudget: deps.pathBudget,
   };
   const attachments = await attachmentsOf(reading, filePlace, parts, stamp);
-  const following = { ...deps, convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input.label, converting) };
+  const following = {
+    ...deps,
+    archive: deps.kbRoot === undefined ? undefined : { ...deps, kbRoot: deps.kbRoot },
+    convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input.label, converting),
+  };
   const links = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, parts, {
     links: input.links,
     held: input.held,

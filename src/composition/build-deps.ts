@@ -316,6 +316,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     sourceName: MAILBOX_NAME,
     timezone: config.timezone,
     pathBudget,
+    kbRoot: config.kbRoot,
   });
   // One conversation fetched by `get` is written the way the mailbox writes a thread, under a root of
   // its own that holds no state, so no later update reads it as a synced mailbox.
@@ -333,6 +334,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     sourceName: MAILBOX_NAME,
     timezone: config.timezone,
     pathBudget,
+    kbRoot: config.kbRoot,
   });
   const fetchOne = createGetOne({
     getFile: createGetFile({ drive: reader, convertFile, kbRoot: config.kbRoot, pathBudget }),
@@ -366,6 +368,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       sourceName: name,
       timezone: config.timezone,
       pathBudget,
+      kbRoot: config.kbRoot,
     });
   const syncGroup = lastTries.fromZero(
     createSyncGroup({ lastTries, reader: group, files, renderThreadFor: renderGroupThreadFor, clock, logger, progress, kbRoot: config.kbRoot, writeDown })

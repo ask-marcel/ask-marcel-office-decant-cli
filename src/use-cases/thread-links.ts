@@ -5,14 +5,16 @@ import { renderLinkCard } from '../domain/link-card.ts';
 import { namesHeldIn, underName } from '../domain/mail-state.ts';
 import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
-import type { ArchiveCut, ReportEntry } from '../domain/report.ts';
-import { NO_ACCESS_REASON, cutArchiveEntry, skipReason } from '../domain/report.ts';
+import type { ReportEntry } from '../domain/report.ts';
+import { NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason } from '../domain/report.ts';
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
 import { splitQuoted } from '../domain/quoted-part.ts';
 import { freeName } from '../domain/thread-card.ts';
-import type { ConvertFile } from './convert-file.ts';
+import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
+import { heldInPlace, putBack, setAside, withEarlier } from './put-aside.ts';
+import type { PutAsideDeps, SetAside } from './put-aside.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { versionOf } from '../domain/drive-item.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
@@ -30,6 +32,8 @@ export type LinkDeps = {
   readonly reader: Pick<MailReader, 'sharepointLinks'>;
   readonly drive: Pick<DriveReader, 'item' | 'bytes'>;
   readonly files: Pick<Files, 'readText' | 'writeText'>;
+  // Where a copy goes that a version nobody can read takes the place of. Absent, nothing is put aside.
+  readonly archive?: PutAsideDeps;
   readonly convertFile: ConvertFile;
   readonly logger: Logger;
   // The source this thread came from, which is what a pulled document is stamped with. One vault
@@ -265,8 +269,8 @@ const followMessage = async (deps: LinkDeps, following: Following, part: Linking
 };
 
 // A document the thread holds from a write before: the name it was written under, the version it was
-// pulled at, and its files.
-type HeldDocument = { readonly name: string; readonly version?: string; readonly record: LinkedRecord };
+// pulled at, and its files. `landed` is false for one with a card alone, which holds no text to keep.
+type HeldDocument = { readonly name: string; readonly version?: string; readonly landed: boolean; readonly record: LinkedRecord };
 
 // The name a file of the linked folder belongs to: the file of that name, what sits beside it under the
 // name (its card, its pictures, a deck's PDF), and what an archive or a saved mail of that name
@@ -287,7 +291,9 @@ const heldDocuments = (folder: string, before: LinksHeld): Record<string, HeldDo
   return Object.fromEntries(
     named.flatMap(([key, name]) => {
       const paths = (before.held ?? []).filter((path) => ownerOf(folder, names, path) === name);
-      return paths.includes(`${folder}/${name}.md`) ? [[key, { name, version: before.versions?.[key], record: { paths } }] as const] : [];
+      return paths.includes(`${folder}/${name}.md`)
+        ? [[key, { name, version: before.versions?.[key], landed: before.versions === undefined || before.versions[key] !== undefined, record: { paths } }] as const]
+        : [];
     })
   );
 };
@@ -350,16 +356,48 @@ const carriedNote = (file: AttachedCopy): string => {
 // gets the same answer, so it is not a failure to try again.
 export const refusedAccess = (error: DriveReaderError): boolean => error.kind === 'permanent' && error.status === 403;
 
-// A document whose metadata the drive did not give: left in place when the person has no access to
-// it, and failed, to be tried again, for every other cause.
+// A document whose metadata the drive did not give, for another cause than no access: failed, to be
+// tried again.
 const unreadItem = (deps: LinkDeps, link: LinkedFile, error: DriveReaderError): Pulled => {
-  if (refusedAccess(error)) return { skipped: { path: link.name, reason: NO_ACCESS_REASON } };
   deps.logger.warn('linked.failed', { itemId: link.itemId, name: link.name, cause: error.kind });
   return { failed: { path: link.name, reason: `${error.kind}: ${error.message}` } };
 };
 
-// What the library left in an archive it read in part, named for the report by the file's name.
-const leftOutOf = (name: string, leftOut: ArchiveCut | undefined): Pick<Pulled, 'leftOut'> => (leftOut === undefined ? {} : { leftOut: cutArchiveEntry(name, leftOut) });
+// The place made for a version that nobody can read: `make` puts the files of the version before aside and
+// gives the reason when they would not move, `undo` puts them back, and `said` adds where they went.
+type Room = { readonly make: () => Promise<string | undefined>; readonly undo: () => Promise<void>; readonly said: (reason: string) => string; readonly made: () => boolean };
+
+const roomFor = (deps: LinkDeps, held: HeldDocument | undefined): Room => {
+  const { archive } = deps;
+  let aside: SetAside = { moved: [], failed: [] };
+  const undo = async (): Promise<void> => {
+    if (archive === undefined) return;
+    for (const missed of await putBack(archive, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
+    aside = { moved: [], failed: [] };
+  };
+  const make = async (): Promise<string | undefined> => {
+    if (archive === undefined || held?.landed !== true) return undefined;
+    aside = await setAside(archive, held.record.paths);
+    const stuck = await heldInPlace(archive, aside);
+    if (stuck !== undefined) await undo();
+    return stuck;
+  };
+  return { make, undo, said: (reason) => (archive === undefined ? reason : withEarlier(archive.kbRoot, reason, aside)), made: () => aside.moved.length > 0 };
+};
+
+// A document that is left out now: the copy the thread holds goes aside, or stays when it would not move.
+const leftOutNow = async (name: string, reason: string, room: Room): Promise<Pulled> => {
+  const stuck = await room.make();
+  return stuck === undefined ? { skipped: { path: name, reason: room.said(reason) } } : { failed: { path: name, reason: stuck } };
+};
+
+// What the report says of a document that landed and was not read whole: the files an archive kept back, a
+// damaged PDF, or one that a password closes now, whose earlier version could be read.
+const leftOutOf = (name: string, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, room: Room): Pick<Pulled, 'leftOut'> => {
+  if (outcome.leftOut !== undefined) return { leftOut: cutArchiveEntry(name, outcome.leftOut) };
+  if (outcome.unread === undefined || (outcome.unread === 'protected' && !room.made())) return {};
+  return { leftOut: { path: name, reason: room.said(unreadReason(outcome.unread)) } };
+};
 
 // A refusal that a later try can change. Slides that Microsoft 365 does not render stay so, and the text
 // of the document says it.
@@ -378,7 +416,10 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   const { here, maxBytes } = place;
   const { driveId, itemId, name } = link;
   const found = await deps.drive.item({ driveId, itemId });
-  if (!found.ok) return unreadItem(deps, link, found.error);
+  // The copy of an earlier version that the thread holds, put aside before a card that has no text takes
+  // its place. A run that cannot move it keeps it, and tries again.
+  const room = roomFor(deps, held);
+  if (!found.ok) return refusedAccess(found.error) ? leftOutNow(link.name, NO_ACCESS_REASON, room) : unreadItem(deps, link, found.error);
   const { lastModified, modifiedBy } = found.value;
   // What somebody shares is as often a folder as a file, and a folder is not a document that failed:
   // there is nothing to pull and nothing went wrong. It was reaching the converter, which refused it
@@ -400,16 +441,20 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
     maxBytes,
     into: `${here}/${LINKED_FOLDER}`,
     asName,
+    beforeUnread: room.make,
   });
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   if (outcome.kind === 'converted')
-    return { record: { paths: outcome.outputs }, lastModified, modifiedBy, ...landedAs(name, version, outcome.lost), ...leftOutOf(name, outcome.leftOut) };
+    return { record: { paths: outcome.outputs }, lastModified, modifiedBy, ...landedAs(name, version, outcome.lost), ...leftOutOf(name, outcome, room) };
   deps.logger.warn(outcome.kind === 'skipped' ? 'linked.skipped' : 'linked.failed', { itemId, name, cause: causeKind(outcome.reason) });
-  if (outcome.kind === 'failed') return { failed: { path: name, reason: outcome.reason } };
+  if (outcome.kind === 'failed') {
+    await room.undo();
+    return { failed: { path: name, reason: outcome.reason } };
+  }
   // The reason names the file at the SOURCE, not the link. A message can point at a document under
   // any words it likes, and `.docx, which this tool does not read` about a recording is a lie the
   // link's own label would have told.
-  return { skipped: { path: name, reason: skipReason(outcome.reason, maxBytes, found.value.name) } };
+  return leftOutNow(name, skipReason(outcome.reason, maxBytes, found.value.name), room);
 };
 
 // One card per document the thread pointed at, beside the thread rather than in the store the

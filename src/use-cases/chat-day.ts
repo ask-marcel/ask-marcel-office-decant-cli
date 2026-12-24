@@ -107,6 +107,7 @@ const pullFiles = async (
 ): Promise<Pulled> => {
   const following = {
     ...deps,
+    archive: deps,
     sourceName: SOURCE_NAME,
     reader: { sharepointLinks: async (messageId: string) => ok(resolved.flatMap((one) => (one.messageId === messageId && one.link !== undefined ? [one.link] : []))) },
     convertFile: async (converting: Parameters<ConvertFile>[0]) => {
