@@ -3,6 +3,7 @@ import { contentHash } from '../domain/content-hash.ts';
 import { disambiguateSegment } from '../domain/kb-path.ts';
 import { tooLargeReason } from '../domain/report.ts';
 import type { AttachmentRecord, ThreadRecord } from '../domain/mail-state.ts';
+import type { MailReaderError } from './ports/mail-reader.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import { ATTACHMENTS_STORE, CONV, INLINE_STORE, THREAD_FILE, THREAD_FOLDER, THREAD_RELATIVE, bytesOf, message, run, storedName } from '../test-helpers/thread-harness.ts';
@@ -459,6 +460,74 @@ describe('an email attached to an email', () => {
       expect(after.attachments).toEqual([CARD, SECOND]);
       expect(after.card).toContain('The barn.');
     });
+
+    it('leaves the card of a mail under the same arrival whose text did not change', async () => {
+      const [first, copy] = [
+        { ...m1, internetMessageId: '<a@example.com>' },
+        { ...m2, internetMessageId: '<a@example.com>' },
+      ];
+      const before = await run({ reader: mails([first], { att1: 'Venue.' }) });
+
+      const after = await again(before, mails([first, copy], { att1: 'Venue.', att2: 'Dates.' }));
+
+      expect(after).toMatchObject({ attachments: [CARD, SECOND], stored: [CARD, SECOND] });
+      expect(after.card).toContain('Venue.');
+    });
+
+    it('leaves the card it shared with a mail whose text did not change', async () => {
+      const before = await run({ reader: mails([m1, m2], { att1: 'Thanks.', att2: 'Thanks.' }) });
+
+      const after = await again(before, mails([m1, m2], { att1: 'Thanks.', att2: 'Thanks. For the venue.' }));
+
+      expect(after).toMatchObject({ attachments: [CARD, SECOND], names: [EMBEDDED.name, `${EMBEDDED.name}-2`] });
+      expect(after.card).not.toContain('For the venue.');
+    });
+
+    const REFUSED = { kind: 'transient' as const, message: 'too many requests' };
+    // The fake looks an error up for each question, so a list of answers refuses some of them.
+    const refusing = <T extends object>(into: T, kind: string, answers: Array<MailReaderError | undefined>): T => Object.defineProperty(into, kind, { get: () => answers.shift() });
+
+    it('leaves the card of a message whose files could not be listed', async () => {
+      const before = await run({ reader: mails([m1, m2], { att1: 'Thanks.', att2: 'Thanks.' }) });
+      const reader = refusing(mails([m1, m2], { att2: 'Thanks. For the venue.' }), 'failAttachmentList', [REFUSED, REFUSED]);
+
+      const after = await again(before, reader);
+
+      expect(after.names).toEqual([EMBEDDED.name, `${EMBEDDED.name}-2`]);
+      expect(after.card).not.toContain('For the venue.');
+    });
+
+    // Two mails, together or one after the other, each the same as before, with more text, or refused.
+    const TURNS = ['same', 'more', 'refused'] as const;
+    const pairs = [true, false].flatMap((oneArrival) =>
+      ['Venue.', 'Dates.'].flatMap((second) => TURNS.flatMap((first) => TURNS.map((then) => ({ oneArrival, second, first, then }))))
+    );
+
+    // A thread keeps one name for an arrival. When two different mails share one and this write cannot read
+    // both, one card waits in the archive until the next write, whatever became of the texts.
+    const waits = ({ oneArrival, second, first, then }: (typeof pairs)[number]): boolean =>
+      oneArrival && [first, then].includes('refused') && (second === 'Dates.' || first === 'more');
+
+    it.each(pairs.filter((pair) => !waits(pair)))(
+      'no mail is lost: one arrival $oneArrival, "Venue." is $first, "$second" is $then',
+      async ({ oneArrival, second, first, then }) => {
+        const messages = oneArrival ? [m1, m2].map((mail) => ({ ...mail, internetMessageId: '<a@example.com>' })) : [m1, m2];
+        const old = ['Venue.', second];
+        const before = await run({ reader: mails(messages, { att1: 'Venue.', att2: second }) });
+        const turns = [first, then];
+        const texts = old.map((text, at) => (turns[at] === 'more' ? `${text} More of ${at}.` : text));
+        const refusals = turns.map((turn) => (turn === 'refused' ? REFUSED : undefined));
+        const failCalls: Record<string, MailReaderError> = refusing({}, 'attachmentMarkdown', refusals);
+
+        const { record, attachments } = threadOf(before);
+        const files = { texts: Object.fromEntries(before.files.written) };
+        const reader = { ...mails(messages, { att1: texts[0] ?? '', att2: texts[1] ?? '' }), failCalls };
+        const after = await run({ reader, folder: THREAD_FOLDER, names: record.names, attachments, files });
+
+        const cards = threadOf(after).record.attachments.map((path) => (after.files.written.get(path) ?? '').trimEnd().split('\n').at(-1));
+        expect(cards).toEqual(expect.arrayContaining(texts));
+      }
+    );
 
     it('that the disk does not take keeps the card and the record it had', async () => {
       const before = await run({ reader: mails([m1, m2], { att1: RENDERED, att2: RENDERED }) });
