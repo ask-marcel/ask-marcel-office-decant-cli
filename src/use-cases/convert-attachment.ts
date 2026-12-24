@@ -8,6 +8,7 @@ import { byteString } from '../domain/mime-text.ts';
 import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
+import { readOrSaid } from '../domain/nothing-read.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
 import {
   NO_TEXT_NOTE,
@@ -165,7 +166,7 @@ const writeMarkdown = async (context: Context, stamp: DocumentStamp, body: strin
 const asMarkdown = async (context: Context): Promise<AttachmentOutcome> => {
   const converted = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
   if (!converted.ok) return failure(converted.error);
-  const body = converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value;
+  const body = readOrSaid(converted.value, { name: context.name, size: context.input.attachment.size });
   context.tooLarge.push(...largeSheets(body));
   return context.tooLarge.length === 0 ? writeAlone(context, body) : writeWithFile(context, body);
 };
@@ -327,7 +328,10 @@ const writeArchiveEntries = async (context: Context, folder: string, archivePath
     context.tooLarge.push(...largeSheets(entry.text ?? '').map((sheet) => `${entry.path}: ${sheet}`));
     // A page someone saved out of Outlook and zipped keeps each link Outlook wrapped, and the wrapper
     // comes off as it does in the mail itself. A link to another member leads to the file written for it.
-    const written = await context.deps.files.writeText(file, kbDocument(stamp, linkMembers(unwrapSafelinks(entry.text ?? entry.note ?? NO_TEXT_NOTE), entry.path, files)));
+    const written = await context.deps.files.writeText(
+      file,
+      kbDocument(stamp, linkMembers(unwrapSafelinks(readOrSaid(entry.text ?? entry.note ?? '', { name: entry.path })), entry.path, files))
+    );
     if (!written.ok) return failure(written.error);
     outputs.push(file);
   }
