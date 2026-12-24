@@ -73,30 +73,25 @@ export const knownWorld = async (): Promise<Known> => {
   return { brings, refusable: [...asked] };
 };
 
-// A disk of a run that is killed at one of its writes: that write never ends, and none after it happens.
-type Disk = { readonly world: World; readonly killAt: (write: number | undefined) => Promise<undefined>; readonly keptChoice: () => boolean };
+// The world as one run sees it. A run that is killed at one of its writes ends there: that write and all after
+// it do not happen, also not the ones that were under way beside it while the next run is at work.
+type Life = { readonly world: World; readonly death: Promise<undefined>; readonly keptChoice: () => boolean };
 
-const diskOf = (): Disk => {
-  const files = liveFiles();
-  let left: number | undefined;
+const lifeOf = (world: World, writes: number | undefined): Life => {
+  const { files } = world;
+  const death = Promise.withResolvers<undefined>();
+  let left = writes;
   let kept = false;
-  let killed = Promise.withResolvers<undefined>();
   const writeText: typeof files.writeText = async (path, text) => {
-    if (left !== undefined && left <= 0) {
-      killed.resolve(undefined);
+    if (left === 0) {
+      death.resolve(undefined);
       return Promise.withResolvers<never>().promise;
     }
     if (left !== undefined) left -= 1;
     kept ||= path === CHOSEN;
     return files.writeText(path, text);
   };
-  const killAt = async (write: number | undefined): Promise<undefined> => {
-    left = write;
-    kept = false;
-    killed = Promise.withResolvers<undefined>();
-    return killed.promise;
-  };
-  return { world: worldOf({ ...files, writeText }), killAt, keptChoice: () => kept };
+  return { world: { ...world, files: { ...files, writeText } }, death: death.promise, keptChoice: () => kept };
 };
 
 const refuseAtRandom = (world: World, dice: Dice, refusable: ReadonlyArray<string>): void => {
@@ -144,19 +139,19 @@ const settle = async (world: World): Promise<Ran> => {
   return update(world);
 };
 
-type Tried = Disk & { readonly wished: Set<string>; readonly log: string[] };
+type Tried = { readonly world: World; readonly wished: Set<string>; readonly log: string[] };
 
 // One run of a round. Answers with what the run broke.
-const tryOne = async ({ world, killAt, keptChoice, wished, log }: Tried, dice: Dice): Promise<string | undefined> => {
+const tryOne = async ({ world, wished, log }: Tried, dice: Dice): Promise<string | undefined> => {
   const { name, dry, work } = stepOf(dice);
   const before = world.files.written.get(CHOSEN);
-  const death = killAt(dice.chance(15) ? dice.below(25) : undefined);
-  const ran = await Promise.race([work(world), death]);
+  const life = lifeOf(world, dice.chance(15) ? dice.below(25) : undefined);
+  const ran = await Promise.race([work(life.world), life.death]);
   const came = ran === undefined ? 'killed' : `exit ${ran.exit} ${ran.message ?? ''}`;
   log.push(`${world.day} ${name}${dry ? ' (dry run)' : ''}: ${came}`);
   if (dry) return world.files.written.get(CHOSEN) === before ? undefined : 'a dry run changed the file';
   // A choice is one from the moment it is on the disk; a name that is on no list is refused at once.
-  const kept = ran === undefined ? keptChoice() : ran.message?.startsWith('no ') !== true;
+  const kept = ran === undefined ? life.keptChoice() : ran.message?.startsWith('no ') !== true;
   if (kept) wished.add(name);
   return undefined;
 };
@@ -171,7 +166,7 @@ const brokenAtEnd = async (world: World, known: Known, wished: ReadonlySet<strin
 // One round, by its number. Answers with what went wrong, and what was done before.
 export const brokenIn = async (round: number, known: Known): Promise<string | undefined> => {
   const dice = diceOf(round * 7919 + 17);
-  const tried: Tried = { ...diskOf(), wished: new Set(), log: [] };
+  const tried: Tried = { world: worldOf(liveFiles()), wished: new Set(), log: [] };
   const { world, wished, log } = tried;
   const broken = (what: string | undefined): string | undefined => (what === undefined ? undefined : `round ${round}: ${what}\n  ${log.join('\n  ')}`);
   let day = FIRST_DAY;
@@ -185,6 +180,5 @@ export const brokenIn = async (round: number, known: Known): Promise<string | un
     if (lack.length > 0 && left(world) === 0) return broken(`lost without a word: ${lack.join(', ')}`);
     day += dice.below(2);
   }
-  void tried.killAt(undefined);
   return broken(await brokenAtEnd(world, known, wished));
 };
