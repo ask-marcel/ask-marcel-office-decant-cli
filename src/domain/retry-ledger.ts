@@ -6,6 +6,7 @@ import { MAX_CONVERSION_ATTEMPTS, askedOn, dueAgain } from './retry-policy.ts';
 // is a different thing to fail on, so its count starts over. The libraries and the inboxes keep
 // ledgers of their own, shaped by what they hold; this one serves the sources whose items are whole
 // documents written from one read.
+// `runs` counts the runs in a row that failed, whatever the version, when they are more than `attempts`.
 // `asked` is the day of the last try of an item out of tries. `refused` counts the runs in a row that the source refused, from the second one on.
 export type Attempt = {
   readonly attempts: number;
@@ -14,6 +15,7 @@ export type Attempt = {
   readonly reason: string;
   readonly refused?: number;
   readonly asked?: string;
+  readonly runs?: number;
 };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
@@ -21,10 +23,22 @@ export type Attempts = Readonly<Record<string, Attempt>>;
 
 export const nextAttempt = (known: Attempt | undefined, version: string, name: string, reason: string, today?: string): Attempt => {
   const attempts = known === undefined || known.version !== version ? 1 : known.attempts + 1;
-  return { attempts, version, name, reason, ...askedOn(attempts, today) };
+  const runs = runsOf(known) + 1;
+  return { attempts, version, name, reason, ...askedOn(attempts, today), ...(runs > attempts ? { runs } : {}) };
 };
 
+const runsOf = (attempt: Attempt | undefined): number => attempt?.runs ?? attempt?.attempts ?? 0;
+
 const outOfTries = (attempt: Attempt): boolean => attempt.attempts >= MAX_CONVERSION_ATTEMPTS;
+
+// The cursor of a source waits three runs for an item, whatever happens to its version in them. After that the
+// item is asked for by its entry here, so one item that never comes does not have all others read again
+// on every run.
+export const cursorWaited = (attempt: Attempt | undefined): boolean => runsOf(attempt) >= MAX_CONVERSION_ATTEMPTS;
+
+// Whether an item that failed in this run still holds the cursor back.
+export const holdsCursor = (before: Attempts | undefined, after: Attempts | undefined): boolean =>
+  Object.entries(after ?? {}).some(([id, attempt]) => attempt !== before?.[id] && !cursorWaited(before?.[id]));
 
 // Out of tries at this version: left alone until the source changes the item.
 export const isGivenUp = (attempt: Attempt | undefined, version: string): boolean => attempt !== undefined && attempt.version === version && outOfTries(attempt);
@@ -84,7 +98,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 const attemptOf = (raw: unknown): Attempt | undefined => {
   if (!isRecord(raw)) return undefined;
-  const { attempts, version, name, reason, refused, asked } = raw;
+  const { attempts, version, name, reason, refused, asked, runs } = raw;
   if (typeof attempts !== 'number' || typeof version !== 'string' || typeof name !== 'string' || typeof reason !== 'string') return undefined;
   return {
     attempts,
@@ -93,6 +107,7 @@ const attemptOf = (raw: unknown): Attempt | undefined => {
     reason,
     ...(typeof refused === 'number' ? { refused } : {}),
     ...(typeof asked === 'string' ? { asked } : {}),
+    ...(typeof runs === 'number' ? { runs } : {}),
   };
 };
 

@@ -46,6 +46,7 @@ import {
   forgetAttempts,
   gaveUpNotes,
   givenUpNotes,
+  holdsCursor,
   isGivenUp,
   isLeftAlone,
   lastAsked,
@@ -56,7 +57,7 @@ import {
 import { withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Attempts } from '../domain/retry-ledger.ts';
-import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import { dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
@@ -211,7 +212,9 @@ const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachmen
     : text;
   if (written.ok) return { kept: true };
   const note = { path: `${event.subject}/${attachment.name}`, reason: written.error.message };
-  return written.error.kind === 'unrenderable' ? { kept: false, skipped: note } : { kept: earlier.includes(path), failed: note, busy: isBusyKind(written.error.kind) };
+  return written.error.kind === 'unrenderable'
+    ? { kept: false, skipped: note }
+    : { kept: earlier.includes(path), failed: note, busy: isBusy(`${written.error.kind}: ${written.error.message}`) };
 };
 
 // The attachment files the event held before, past its own note: all kept when the list will not
@@ -619,11 +622,11 @@ const relinked = async (deps: SyncCalendarDeps, input: SyncCalendarInput, before
   return writeChanged(deps, input, carried, relink, { ...ASKED_NONE, relink: new Set(relink) });
 };
 
-// The cursor moves only once everything the delta reported has landed: an event that could not be
-// fetched or written is not in the ledger, and a cursor past it would never ask for it again. The day
-// it was taken reaching back to moves with it, and stays behind with it.
-const cursorAfter = (done: Progressing, deltaLink: string | undefined, since: string | undefined): CalendarState =>
-  done.summary.failed > 0 ? done.state : withCursor({ ...done.state, since }, deltaLink);
+// The cursor waits for an event that could not be fetched or written, three runs. Then it goes on: the event
+// is asked for by its id, and does not have the whole calendar read again on every run. The day it was taken
+// reaching back to moves with it, and stays behind with it.
+const cursorAfter = (before: CalendarState, done: Progressing, deltaLink: string | undefined, since: string | undefined): CalendarState =>
+  holdsCursor(before.retry, done.state.retry) ? done.state : withCursor({ ...done.state, since }, deltaLink);
 
 // The agenda is not the state: an agenda that cannot be read or written is a failure in the report,
 // and the events of the run stay saved. The rows of the agenda go to the change file before the new
@@ -654,7 +657,7 @@ const finish = async (
   done: Progressing,
   deltaLink: string | undefined
 ): Promise<Result<SourceRun, StepError>> => {
-  const saved = await save(deps, input, { ...done, state: cursorAfter(done, deltaLink, input.since) });
+  const saved = await save(deps, input, { ...done, state: cursorAfter(before, done, deltaLink, input.since) });
   if (!saved.ok) return saved;
   const agenda = await writeAgenda(deps, input, done);
   if (!agenda.ok) return agenda;

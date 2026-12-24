@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
+import { NOT_CONVERTED } from '../domain/retry-policy.ts';
 import { EVENT, depsOf } from '../test-helpers/ask-again-sources.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import type { CalendarReaderSeed } from '../test-helpers/calendar-reader-fake.ts';
@@ -22,6 +23,7 @@ type Turn = {
   readonly since?: string;
   readonly refused?: CalendarReaderError;
   readonly noNote?: boolean;
+  readonly attachment?: CalendarReaderError;
   // The events that `refused` is for. Absent, it is for each one.
   readonly only?: ReadonlyArray<string>;
   readonly concurrency?: number;
@@ -44,6 +46,7 @@ const calendarRun = async (files: FilesFake, turn: Turn): Promise<Ran> => {
       calls.push(id);
       return turn.refused === undefined || turn.only?.includes(id) === false ? fake.event(id) : err(turn.refused);
     },
+    attachmentMarkdown: async (event, id) => (turn.attachment === undefined ? fake.attachmentMarkdown(event, id) : err(turn.attachment)),
   };
   const writeText: FilesFake['writeText'] = async (path, text) =>
     turn.noNote === true && path.endsWith('Offsite.md') ? err({ kind: 'write-failed', path, message: 'disk full' }) : files.writeText(path, text);
@@ -215,6 +218,19 @@ describe('many events given up while Microsoft is busy', () => {
     expect(Object.keys(ledger(files))).toEqual(['a', 'b', 'c']);
   });
 
+  it('are all asked for when an attachment came and is damaged: that is no busy answer', async () => {
+    const files = await failing({ seed: { ...seed, attachments: {}, failListing: ids } });
+    const attachments = Object.fromEntries(ids.map((id) => [id, FILE.a]));
+
+    const { calls } = await calendarRun(files, {
+      now: '2026-09-11T10:00:00Z',
+      seed: { events, attachments },
+      attachment: { kind: 'transient', message: `${NOT_CONVERTED}xlsx parse failed: no zip` },
+    });
+
+    expect(calls).toEqual(ids);
+  });
+
   it('leave one that was read when the tries stop before its write, and the next run writes it', async () => {
     const files = await failing({ seed, refused: { kind: 'permanent', message: 'no' } });
 
@@ -225,5 +241,38 @@ describe('many events given up while Microsoft is busy', () => {
     expect(before).toEqual([false, expect.objectContaining({ d: expect.objectContaining({ attempts: 3, asked: '2026-09-10' }) })]);
     expect(second.calls).toEqual(['d', 'e']);
     expect(held(files, 'Event d.md')).toBe(true);
+  });
+});
+
+describe('the cursor of the calendar, while one event is refused on every day', () => {
+  const calm = { ...EVENT, id: 'calm', subject: 'Standup' };
+  const all = { ...FILE, calm: [] };
+  const deltaLink = (files: FilesFake): unknown => (JSON.parse(files.written.get(STATE) ?? '{}') as { readonly deltaLink?: string }).deltaLink;
+
+  // One run a day. The delta names each event while there is no cursor, as it does at Microsoft.
+  const days = async (refusal: (day: number) => Partial<Turn>): Promise<{ readonly asked: ReadonlyArray<ReadonlyArray<string>>; readonly files: FilesFake }> => {
+    const files = createFilesFake();
+    const asked: Array<ReadonlyArray<string>> = [];
+    for (let day = 10; day < 16; day += 1) {
+      const { seed, ...turn } = refusal(day);
+      const changes = deltaLink(files) === undefined ? ['a', 'calm'].map((id) => ({ id, removed: false })) : [];
+      const ran = await calendarRun(files, { now: `2026-09-${String(day)}T10:00:00Z`, seed: { changes, events: { a: EVENT, calm }, attachments: all, ...seed }, ...turn });
+      asked.push(ran.calls);
+    }
+    return { asked, files };
+  };
+
+  it('moves on after three runs, and only that event is asked for from then on', async () => {
+    const { asked, files } = await days(() => ({ refused: { kind: 'permanent', message: 'no access', status: 403 }, only: ['a'] }));
+
+    expect(asked).toEqual([['a', 'calm'], ['a', 'calm'], ['a', 'calm'], ['a', 'calm'], ['a'], ['a']]);
+    expect(deltaLink(files)).toBe('cursor');
+  });
+
+  it('moves on as well when the event has another version in each run', async () => {
+    const { asked, files } = await days((day) => ({ seed: { events: { a: { ...EVENT, lastModified: `2026-09-${String(day)}T09:00:00Z` }, calm }, failListing: ['a'] } }));
+
+    expect(asked).toEqual([['a', 'calm'], ['a', 'calm'], ['a', 'calm'], ['a', 'calm'], ['a'], ['a']]);
+    expect(Object.keys(ledger(files))).toEqual(['a']);
   });
 });
