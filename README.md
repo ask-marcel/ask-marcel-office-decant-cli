@@ -159,7 +159,9 @@ holds the process id, the start time and the command. The run deletes the file a
 after an error. A second run on the same knowledge base stops at once with exit code 4. Its message
 gives the process id, the command and the start time of the first run. A dry run makes no lock
 file and is not stopped by one. If the process in the file does not run any more (for example, the
-computer stopped), the next run takes the lock. To remove a lock by hand, make sure that no ask-marcel-office-sync
+computer stopped), the next run takes the lock. It does this also when another program has that process
+id now: the file holds the start of the process too, and the run compares it. When the computer does not
+tell when a process started, the lock stays. To remove a lock by hand, make sure that no ask-marcel-office-sync
 process runs, then delete `kb/.sync.lock`.
 
 An agent can start an update before each question, and use `--max-age` to prevent too many updates:
