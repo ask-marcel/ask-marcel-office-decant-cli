@@ -137,6 +137,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - A picture in a post of a Teams channel, which is not copied, now says `[image: a picture is in this post, open it in Teams]`.
   Before, the note named an option that this tool does not have. A post that is already written gets this when it is
   written again.
+- **What a note leaves out of a file is said in plain words.** This is for a sheet of more than 50,000 cells, and for a
+  picture, an old PowerPoint file or a scanned PDF inside a zip or a saved mail. Before, the note named options and commands
+  that this tool does not have. A note that is already written gets this when it is written again.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that

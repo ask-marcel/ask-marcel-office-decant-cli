@@ -9,7 +9,7 @@ import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { LOCKED_DOC, LOCKED_OFFICE_FILE } from '../test-helpers/locked-office-files.ts';
 import { createBunSpawn, createChildConversion } from './convert-in-child.ts';
-import { createDriveReaderFromApi, createMarcelCall } from './drive-reader-marcel.ts';
+import { createDriveReaderFromApi, createMarcelCall, textFrom } from './drive-reader-marcel.ts';
 import type { GraphErrorShape, MarcelApi, MarcelCommand } from './drive-reader-marcel.ts';
 import { createMailReaderFromCall } from './mail-reader-marcel.ts';
 import { createNotebookReaderFromCall } from './notebook-reader-marcel.ts';
@@ -84,6 +84,31 @@ describe('a file as the child process converts it', () => {
     },
     60_000
   );
+});
+
+describe('what the library leaves out of the text of a file', () => {
+  const ROWS = Array.from({ length: 10_001 }, (_, row) => `${row},a,b,c,d,e`).join('\n');
+  const PAGE = '<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>';
+  const SCAN = `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj${PAGE}endobj\ntrailer<</Size 4/Root 1 0 R>>\n%%EOF`;
+  const part = (name: string, base64: string): string =>
+    `--B\r\nContent-Type: application/octet-stream; name="${name}"\r\nContent-Disposition: attachment; filename="${name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64}\r\n`;
+  const base64Of = (text: string): string => Buffer.from(text).toString('base64');
+  const parts = [part('Logo.png', 'iVBORw0KGgo='), part('Deck.ppt', '0M8R4KGxGuE='), part('Scan.pdf', base64Of(SCAN)), part('Seats.csv', base64Of(ROWS))].join('');
+  const MAIL = `From: jane@example.com\r\nSubject: Files\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nSee files.\r\n${parts}--B--\r\n`;
+  const WHERE = 'Open it in the mail or the archive that it came in.';
+
+  it('is said in plain words, with no option and no command of the library', async () => {
+    const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: 60_000, scratch });
+    const text = textFrom(await child.bytes(new TextEncoder().encode(MAIL), 'Files.eml', {}));
+
+    expect(text.ok && text.value.split('\n').filter((line) => line.startsWith('_'))).toEqual([
+      `_This png file is a picture, so it has no text here. ${WHERE}_`,
+      `_The text of an old PowerPoint file (ppt) cannot be read here. ${WHERE}_`,
+      `_This PDF has no text layer: its pages are pictures. ${WHERE}_`,
+      '_This sheet is too large for this note: about 60,006 cells (10,001 rows, 6 columns). Open the file itself to read it._',
+    ]);
+    expect(text.ok && text.value).not.toMatch(/--|`/);
+  }, 60_000);
 });
 
 describe('a PDF that is damaged', () => {

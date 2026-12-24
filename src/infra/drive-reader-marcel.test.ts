@@ -496,6 +496,25 @@ describe('reading SharePoint through the ask-marcel library', () => {
   });
 
   // The library converts the first 100 members of an archive and says how many it held.
+  it('a member of an archive that gives no text, or not all of it, says so in plain words', async () => {
+    const picture =
+      'png is an image — extract it from the archive/message first (for a mail or a forwarded mail, `extract-mail-attachment-images` returns it), then read it with a vision-capable model';
+    const files = [
+      { path: 'Logo.png', note: picture },
+      { path: 'Mail.eml', text: `_${picture}_` },
+    ];
+    const { reader } = readerFor({ 'convert-local-file-to-markdown': [ok({ count: 2, files })] });
+    const said = 'This png file is a picture, so it has no text here. Open it in the mail or the archive that it came in.';
+
+    expect(await reader.localArchive('kb/Files.zip')).toMatchObject({
+      ok: true,
+      value: [
+        { path: 'Logo.png', note: said },
+        { path: 'Mail.eml', text: `_${said}_` },
+      ],
+    });
+  });
+
   it('an archive the library read in part says how many files it holds', async () => {
     const { reader } = readerFor({
       'convert-local-file-to-markdown': [ok({ count: 1, totalEntries: 150, truncated: true, files: [{ path: 'notes.docx', text: '# Notes' }] })],
