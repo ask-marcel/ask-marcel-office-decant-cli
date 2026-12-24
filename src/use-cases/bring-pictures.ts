@@ -133,7 +133,7 @@ const bringAll = async (deps: BringPicturesDeps, work: ReadonlyArray<Pictureless
     deps.progress.step(name);
     if (done.refused !== undefined) refused.push({ card: one.card, reason: done.refused });
     if (done.tooLarge === true) tooLarge.push(one.file);
-    if (done.written.length > 0) brought.set(one.card, done.written);
+    brought.set(one.card, done.written);
   }
   return { brought, refused, tooLarge };
 };
