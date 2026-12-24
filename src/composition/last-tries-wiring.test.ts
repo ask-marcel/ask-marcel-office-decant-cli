@@ -272,6 +272,17 @@ const WIRED: Readonly<Record<string, () => Wired>> = {
     const retry = Object.fromEntries(IDS.map((id) => [id, versioned(id)]));
     return { folder: 'OneNote/Notes', state: stateOf(source, { pages: {}, retry }), overrides: { notebook }, calls: () => asked };
   },
+  'a plan': () => {
+    const card = { bucketId: '', orderHint: '', percentComplete: 0, priority: 5, start: '', due: '', completed: '', created: CHANGED, assigneeIds: [], labels: [], createdBy: '' };
+    const plan = createPlanReaderFake({
+      plans: [{ id: 'p1', title: 'Offsite', groupId: 'g1' }],
+      tasks: { p1: IDS.map((id) => ({ ...card, id, title: id, etag: id })) },
+      failDetailsOf: IDS,
+    });
+    const retry = Object.fromEntries(IDS.map((id) => [id, { ...versioned(id), version: 'unread' }]));
+    const state = stateOf({ kind: 'plan', id: 'p1', name: 'Offsite' }, { plan: { id: 'p1', title: 'Offsite', groupId: 'g1' }, tasks: {}, retry });
+    return { folder: 'Planner/Offsite', state, overrides: { plan }, calls: () => plan.calls.filter((call) => call.startsWith('details:')) };
+  },
   'the chats': () => {
     const asked: string[] = [];
     const messageOf = (id: string): ChatMessage => ({ id, author: 'Jane Doe', sent: CHANGED, text: pictureMarker(0), files: [], pictures: 1, webUrl: '' });

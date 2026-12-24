@@ -38,6 +38,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   a mail, `ask-marcel-office-sync get` with its address gets the mail with its files. A document waits until somebody
   changes it, if ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source
   in a row, the run stops these tries for that source, and the next run goes on.
+- **A Planner task that Microsoft 365 refuses for some time costs one question a day.** Before, each run asked for it
+  again with all the waits, and after three runs it said nothing. Now a task that failed in three runs is asked for one
+  time a day, with no wait, and named on each day that refuses it. Its note comes when Microsoft 365 answers.
 - **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
   deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
   does not have it.

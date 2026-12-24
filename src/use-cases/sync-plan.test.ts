@@ -55,7 +55,7 @@ const NAMES = { 'u-jane': 'Jane Doe', 'u-sam': 'Sam Lee' };
 const fingerprintOf = (taskId: string, taskEtag = `W/"${taskId}-1"`, detailsEtag = 'W/"d-1"'): string => `${taskEtag} ${detailsEtag}`;
 
 const run = async (
-  seeds: { reader?: PlanReaderSeed; files?: FilesFakeSeed; dryRun?: boolean; concurrency?: number } = {}
+  seeds: { reader?: PlanReaderSeed; files?: FilesFakeSeed; dryRun?: boolean; concurrency?: number; now?: string } = {}
 ): Promise<{
   id: string;
   kind?: string;
@@ -73,7 +73,7 @@ const run = async (
   const logger = createLoggerFake();
   const reader = createPlanReaderFake({ plans: [PLAN], buckets: BUCKETS, tasks: TASKS, details: DETAILS, names: NAMES, ...seeds.reader });
   const progress = createProgressFake();
-  const syncPlan = createSyncPlan({ reader, files, clock: createClockFake('2026-09-12T14:00:00Z'), logger, progress, kbRoot: 'kb' });
+  const syncPlan = createSyncPlan({ reader, files, clock: createClockFake(seeds.now ?? '2026-09-12T14:00:00Z'), logger, progress, kbRoot: 'kb' });
   const outcome = await syncPlan({ plan: PLAN, dryRun: seeds.dryRun ?? false, concurrency: seeds.concurrency ?? 4 });
   const empty = {
     id: '',
@@ -294,7 +294,7 @@ describe('syncing a Planner plan', () => {
     expect(fourth.notes.givenUp).toEqual(venue);
     expect(fourth.files.written.get(STATE_PATH)).toBe(third.files.written.get(STATE_PATH));
 
-    const read = await run({ files: { texts: { [STATE_PATH]: fourth.files.written.get(STATE_PATH) ?? '' } } });
+    const read = await run({ now: '2026-09-13T14:00:00Z', files: { texts: { [STATE_PATH]: fourth.files.written.get(STATE_PATH) ?? '' } } });
 
     expect(JSON.parse(read.files.written.get(STATE_PATH) ?? '{}').retry).toBeUndefined();
   });
