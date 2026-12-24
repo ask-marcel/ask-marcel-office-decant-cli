@@ -223,8 +223,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - When the first run after the change of the name was killed between the move of `.decant.json` and its notice,
   the next run writes the notice, so a forgotten `decant update` stops. A knowledge base that never had a
   `.decant.json` gets this small file too.
-- **A list of chats that Teams cuts short is named as failed**, with exit code 3. Before, the run said nothing and the
-  chats that were not in the list were missing.
+- **A list of chats that Teams cuts short is named as failed**, with exit code 3, when a chat that you follow can be
+  missing. Before, the run said nothing. While the list stays cut, it is named one time, and after that only in the log.
 
 ## 0.3.0 (2026-12-23)
 

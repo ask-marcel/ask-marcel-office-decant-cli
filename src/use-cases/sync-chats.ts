@@ -20,12 +20,14 @@ import {
   following,
   lateFrom,
   withinKept,
+  missesFollowed,
   parseChatsState,
   refusedRead,
   serializeChatsState,
   unknownChatZones,
   withChat,
   withDay,
+  withListCut,
   withOwed,
   withoutDay,
 } from '../domain/chat-state.ts';
@@ -114,23 +116,26 @@ const holds = (text: string, asked: string): boolean => text.toLowerCase().inclu
 // How many names a refusal lists before it stops.
 const NAMED_IN_REFUSAL = 10;
 
+const LIST_CUT = 'Teams said that there are more chats, and gave no way to ask for them';
+
 // A chat is named by its id, by its whole name, or by a part of its name or of somebody in it. A name
 // that fits more than one chat is refused with the chats it fits, so the run never files a chat
-// nobody meant.
-const chatNamed = (chats: ReadonlyArray<Chat>, asked: string): Result<Chat, StepError> => {
+// nobody meant. In a list that was cut short, a part of a name can fit a chat that is not there too.
+const chatNamed = (chats: ReadonlyArray<Chat>, asked: string, cut: boolean): Result<Chat, StepError> => {
   const exact = chats.filter((chat) => chat.id === asked || sameIgnoringCase(chatName(chat), asked));
   const found = exact.length > 0 ? exact : chats.filter((chat) => holds(chatName(chat), asked) || chat.members.some((member) => holds(member, asked)));
   const [only, ...others] = found;
-  if (only === undefined) return failed('findChat', 'bad-choice', `no chat of yours is named ${asked}`);
-  if (others.length === 0) return ok(only);
+  const refused = (message: string): Result<never, StepError> => failed('findChat', 'bad-choice', cut ? `${message}. ${LIST_CUT}, so another chat can have this name` : message);
+  if (only === undefined) return refused(cut ? `no chat in the list that Teams gave is named ${asked}` : `no chat of yours is named ${asked}`);
+  if (others.length === 0) return cut && exact.length === 0 ? refused(`${asked} is a part of one name, give the whole name or the id: ${chatName(only)}`) : ok(only);
   const names = found.slice(0, NAMED_IN_REFUSAL).map(chatName).join('; ');
-  return failed('findChat', 'bad-choice', `${asked} names ${found.length} chats, give more of the name or the id: ${names}`);
+  return refused(`${asked} names ${found.length} chats, give more of the name or the id: ${names}`);
 };
 
-const askedOf = (input: SyncChatsInput, chats: ReadonlyArray<Chat>): Result<Follow | undefined, StepError> => {
+const askedOf = (input: SyncChatsInput, chats: ReadonlyArray<Chat>, cut: boolean): Result<Follow | undefined, StepError> => {
   if (input.all === true) return ok('all');
   if (input.chat === undefined) return ok(undefined);
-  const named = chatNamed(chats, input.chat);
+  const named = chatNamed(chats, input.chat, cut);
   return named.ok ? ok([named.value.id]) : named;
 };
 
@@ -400,7 +405,22 @@ const unknownZone = (zones: ReadonlyArray<string>): Result<never, StepError> =>
 // Teams says that there are more chats and gives no way to ask for them. The chats it did list are filed.
 const LIST_CUT_SHORT: ReportEntry = {
   path: CHATS_SOURCE.name,
-  reason: 'Teams said that there are more chats, and gave no way to ask for them. A chat that is not in its list was not read, and the next run asks again',
+  reason: `${LIST_CUT}. A chat that is not in its list was not read. Each run asks again, and this is not named again while it stays so`,
+};
+
+type Listed = { readonly chats: ReadonlyArray<Chat>; readonly cut: boolean };
+
+const listChats = async (deps: SyncChatsDeps): Promise<Result<Listed, StepError>> => {
+  const told: true[] = [];
+  const chats = await deps.reader.listChats(() => told.push(true));
+  return chats.ok ? ok({ chats: chats.value, cut: told.length > 0 }) : refusedStep('listChats', chats.error);
+};
+
+// A cut that can hide a followed chat is logged by each run, and named by the first one that sees it.
+const cutNotes = (deps: SyncChatsDeps, loaded: ChatsState, missed: boolean): ReadonlyArray<ReportEntry> => {
+  if (!missed) return [];
+  deps.logger.warn('chats.list-cut', {});
+  return loaded.listCut === true ? [] : [LIST_CUT_SHORT];
 };
 
 export const createSyncChats =
@@ -410,22 +430,24 @@ export const createSyncChats =
     const deps: SyncChatsDeps = { ...run, lastRun: loaded.lastRun };
     const unknown = unknownChatZones(loaded);
     if (unknown.length > 0) return unknownZone(unknown);
-    const unlisted: ReportEntry[] = [];
-    const chats = await deps.reader.listChats(() => unlisted.push(LIST_CUT_SHORT));
-    if (!chats.ok) return refusedStep('listChats', chats.error);
-    const asked = askedOf(input, chats.value);
+    const listed = await listChats(deps);
+    if (!listed.ok) return listed;
+    const { chats, cut } = listed.value;
+    const asked = askedOf(input, chats, cut);
     if (!asked.ok) return asked;
     const filed = { zone: deps.timezone, ...withinReach(following(loaded, asked.value), input.since) };
     const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, chatsRoot(deps.kbRoot), linkingDays(filed));
     const state = withOpened(filed, refusedLinks.opened);
-    const work = chatWork(state, chats.value, input.since, dayOfRun(deps.clock.nowIso()));
+    const work = chatWork(state, chats, input.since, dayOfRun(deps.clock.nowIso()));
     const reads = lastTriesLast(work, ({ chat }) => lastAsked(state.retry?.[chat.id], chat.lastMessageAt));
+    const missed = cut && missesFollowed(state, chats);
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
-    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks, unlisted);
+    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks, cutNotes(deps, loaded, missed));
     if (!saved.ok) return saved;
     // Saved once at the end as well as per chat, so a run that found nothing to read still stamps its
-    // own file and keeps what it was asked to follow.
-    const stamped = await save(deps, progressing.state);
+    // own file and keeps what it was asked to follow. Only here does it keep that the cut was named, since
+    // a run that is killed before names nothing.
+    const stamped = await save(deps, withListCut(progressing.state, missed));
     if (!stamped.ok) return stamped;
     await writePage(deps, `${chatsRoot(deps.kbRoot)}/${INDEX_FILE}`, chatsIndexPage(progressing.state, deps.timezone));
     const after = progressing.state.retry;
