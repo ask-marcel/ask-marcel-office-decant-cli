@@ -94,9 +94,9 @@ const run = async (): Promise<number> => {
   const lockPath = `${kbRoot}/${LOCK_FILE}`;
   const signs = { alive: processAlive, start: createProcessStart(), beat: createLockBeat(lockPath) };
   const lock = createLockFileAt(lockPath);
-  const guard = createLockGuard({ lock, now: () => Date.now(), stop: stopAsHeld, kbRoot });
+  const guard = createLockGuard({ lock, stop: stopAsHeld, kbRoot });
   const hold = createHoldStore({ ...signs, lock, guard, show: createStderrStatus(), pid: process.pid, clock: createSystemClock(), kbRoot });
-  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input, guard.beforeWrite));
+  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input, guard.look));
   if (held.ok) return held.value;
   printLine(held.error.message);
   return held.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;

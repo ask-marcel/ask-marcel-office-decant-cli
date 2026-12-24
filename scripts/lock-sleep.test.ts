@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,16 +12,15 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const SCRIPT = `import { createHoldStore } from ${JSON.stringify(join(SRC, 'use-cases', 'hold-store.ts'))};
 import { createLockGuard } from ${JSON.stringify(join(SRC, 'use-cases', 'lock-guard.ts'))};
 import { createLockBeat } from ${JSON.stringify(join(SRC, 'infra', 'lock-beat.ts'))};
-import { createBunFiles, renamingAfter } from ${JSON.stringify(join(SRC, 'infra', 'files-bun.ts'))};
+import { createDisk } from ${JSON.stringify(join(SRC, 'infra', 'disk.ts'))};
 import { createLockFileAt } from ${JSON.stringify(join(SRC, 'infra', 'lock-file.ts'))};
 const [kbRoot, place, moveMs] = process.argv.slice(2);
 const mark = { process: 'boot a ' + process.pid, where: place };
 const lock = createLockFileAt(kbRoot + '/.sync.lock');
-// 1000 times as fast, so the 5 minutes of the real run are short here.
-const guard = createLockGuard({ lock, now: () => Date.now() * 1000, stop: (message) => { console.log(message); process.exit(4); }, kbRoot });
+const guard = createLockGuard({ lock, stop: (message) => { console.log(message); process.exit(4); }, kbRoot });
 const beat = createLockBeat(kbRoot + '/.sync.lock', { moveMs: Number(moveMs), lookMs: 10 });
 const hold = createHoldStore({ lock, guard, beat, alive: () => false, start: { own: async () => mark, of: async () => undefined }, pid: process.pid, clock: { nowIso: () => 'now' }, kbRoot });
-const files = createBunFiles(process.platform, renamingAfter(guard.beforeWrite));
+const { files } = createDisk(guard.look, kbRoot);
 const done = await hold('update', async () => {
   await files.writeText(kbRoot + '/note.md', place);
   if (place === 'two') return;
@@ -60,7 +59,8 @@ describe.skipIf(process.platform === 'win32')('a computer that slept in the midd
       expect(await first.exited).toBe(4);
       expect(await new Response(first.stdout).text()).toStartWith(`This run stopped, because another run took over ${kbRoot}`);
       expect(readFileSync(note, 'utf8')).toBe('two');
-      expect(existsSync(join(kbRoot, '.sync.lock'))).toBe(false);
+      // No lock and no rest of a write.
+      expect(readdirSync(kbRoot).toSorted()).toEqual(isWriting ? ['go', 'note.md'] : ['note.md']);
     },
     60_000
   );

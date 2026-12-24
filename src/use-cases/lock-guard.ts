@@ -7,40 +7,32 @@ export type LockGuard = {
   // From here on, the lock has this text. `free`: this run lets it go.
   readonly keep: (text: string) => void;
   readonly free: () => void;
+  // Goes in front of each move of the time and of each change on the disk. No clock can spare a look: the one of a paused virtual
+  // machine says for some seconds that no time went by. A look is one small read, much less than a write.
   readonly look: () => Promise<void>;
-  // Goes in front of each write. It reads the lock only when the last look is some time ago, by any clock that moved.
-  readonly beforeWrite: () => Promise<void>;
 };
 
-// `now`: the time of the day, since it goes on while the computer sleeps. `stop` ends the program.
-export type LockGuardDeps = { readonly lock: Pick<LockFile, 'read'>; readonly now: () => number; readonly stop: (message: string) => void; readonly kbRoot: string };
+// `stop` ends the program.
+export type LockGuardDeps = { readonly lock: Pick<LockFile, 'read'>; readonly stop: (message: string) => void; readonly kbRoot: string };
 
-// More than the 15 seconds between two moves of the time, and far less than the 5 minutes of a run that looks at it.
-const FRESH_MS = 30_000;
-
-export const createLockGuard = ({ lock, now, stop, kbRoot }: LockGuardDeps): LockGuard => {
+export const createLockGuard = ({ lock, stop, kbRoot }: LockGuardDeps): LockGuard => {
   let own: string | undefined;
-  let seen = 0;
   const look = async (): Promise<void> => {
-    const [text, at] = [own, now()];
+    const text = own;
     if (text === undefined) return;
     const read = await lock.read();
-    // A short refusal of the disk says nothing about the lock, and the next write looks again.
+    // A short refusal of the disk says nothing about the lock, and the next change looks again.
     if (!read.ok && read.error.kind !== 'not-found') return;
-    if (read.ok && read.value === text) seen = at;
-    else if (own === text) stop(lostMessage(kbRoot));
+    if (read.ok && read.value === text) return;
+    if (own === text) stop(lostMessage(kbRoot));
   };
   return {
     keep: (text) => {
       own = text;
-      seen = now();
     },
     free: () => {
       own = undefined;
     },
     look,
-    beforeWrite: async () => {
-      if (Math.abs(now() - seen) > FRESH_MS) await look();
-    },
   };
 };
