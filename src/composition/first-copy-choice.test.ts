@@ -97,6 +97,27 @@ describe('a list of sites that came without a part', () => {
     expect(world.asked.filter((one) => one === 'sites')).toHaveLength(1);
   });
 
+  it('says one time how many sites were not found, also when a missing part of it is asked for again', async () => {
+    const world = worldOf();
+    world.unfound = 2;
+    world.short = BUSY;
+    const named = (ran: { readonly shown: ReadonlyArray<string> }): ReadonlyArray<string> => ran.shown.filter((line) => line.includes('2 sites'));
+
+    expect(named(await run(world, { every: ['site', 'loop', 'lists', 'notebook'] }))).toHaveLength(1);
+    expect(named(await update(world))).toStrictEqual([]);
+
+    world.short = undefined;
+    await update(world);
+    nothingLeft(world);
+  });
+
+  it('says in the picker how many sites were not found', async () => {
+    const world = worldOf();
+    world.unfound = 1;
+
+    expect((await run(world, {}, ['q'])).shown.some((line) => line.includes('1 site that it then did not find'))).toBe(true);
+  });
+
   it(
     'a part the person can never read keeps nothing open after the third day',
     async () => {

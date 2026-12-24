@@ -41,8 +41,12 @@ export type MarkdownOptions = { readonly pictures?: boolean };
 
 export type DriveReader = {
   // The list is put together from several answers. One that is refused costs its own sites and not the
-  // list, and `refused` is told which part is missing.
-  readonly listSites: (refused?: (part: SiteListPart, error: DriveReaderError) => void) => Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>>;
+  // list, and `refused` is told which part is missing. `notFound` is told how many sites the search named
+  // that Microsoft then did not find: their names do not come with the answer.
+  readonly listSites: (
+    refused?: (part: SiteListPart, error: DriveReaderError) => void,
+    notFound?: (count: number) => void
+  ) => Promise<Result<ReadonlyArray<SiteSummary>, DriveReaderError>>;
   readonly siteByUrl: (url: string) => Promise<Result<SiteSummary, DriveReaderError>>;
   // Named sites are looked up before syncing: the site's own name is the folder the knowledge base
   // uses, so taking the id for a name would file the same site twice.

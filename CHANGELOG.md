@@ -33,6 +33,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - `kb/.chosen-sources.json` names what you chose and is not in the copy yet. Its form is in
   `docs/chosen-sources-file.md`. Version 0.3.0 does not read it and does not delete it.
 - The line `the first copy is not complete: ` with the names, until everything is there.
+- A line on the screen with the number of sites that the search of Microsoft 365 named and then did not find. Their
+  names do not come with the answer. Before, they were missing without a word.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
