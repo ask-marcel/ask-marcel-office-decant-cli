@@ -104,6 +104,12 @@ id with `--site-id` when that happens. ask-marcel-office-sync reads a maximum of
 more, ask-marcel-office-sync shows the workspaces that it found and writes the warn line `workspaces.truncated` to
 the log (set `KB_LOG_LEVEL=warn` to see it on standard error).
 
+When Microsoft 365 refuses a place while the sites are listed, the screen says it. The library of a team, a
+group or a private channel of yours is asked for again by the next `update`. After three days with a
+refusal that lasts, ask-marcel-office-sync asks one time a day. A place that is locked, or that you know only from a shared
+or recently used file, is named one time and not asked for again: give its address with `--site-url` if you can open
+it. It is possible that such a place is in the list by another way.
+
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
 also takes your mailbox, your calendar and your Teams chats, after the
 numbered sources. It does not take the people directory, because that costs one call for each person:

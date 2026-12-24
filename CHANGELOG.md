@@ -38,6 +38,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - The line `the first copy is not complete: ` with the names, until everything is there.
 - A line on the screen with the number of sites that the search of Microsoft 365 named and then did not find. Their
   names do not come with the answer. Before, they were missing without a word.
+- The library of a team, a group or a private channel of yours that Microsoft 365 refuses while the sites are listed is
+  named as failed and asked for again, as the other parts of the list. A place that is locked, or that you know only
+  from a shared or recently used file, is named one time with a new list, with what to do. A line also gives the number
+  of sites that are locked or archived. Before, all of them were missing without a word. A copy with every site from
+  0.3.0 can lack such a place: run the same command as for your first copy one time again.
 - `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
   the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
   directly in it, the tool cannot know which folder it is, and no line has the field.
