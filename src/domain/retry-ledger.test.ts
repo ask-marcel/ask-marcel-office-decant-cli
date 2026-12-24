@@ -159,3 +159,11 @@ describe('the cursor of a source, while an item fails', () => {
     expect(parseAttempts({ a: known, b: { ...known, runs: 'x' } })).toStrictEqual({ a: known, b: { attempts: 1, version: 'v3', name: 'A', reason: 'r' } });
   });
 });
+
+describe('the channels searched for a post, read back', () => {
+  it('are kept, and what is no id is left out', () => {
+    const known = { attempts: 3, version: 'v1', name: 'General/A', reason: 'r' };
+
+    expect(parseAttempts({ a: { ...known, searched: ['c1', 5] }, b: { ...known, searched: 'c1' } })).toStrictEqual({ a: { ...known, searched: ['c1'] }, b: known });
+  });
+});

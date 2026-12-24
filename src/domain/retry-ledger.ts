@@ -8,7 +8,8 @@ import { MAX_CONVERSION_ATTEMPTS, askedOn, dueAgain } from './retry-policy.ts';
 // documents written from one read.
 // `runs` counts the runs in a row that failed, whatever the version, when they are more than `attempts`.
 // `asked` is the day of the last try of an item out of tries. `place` is the id of the channel of a post,
-// since the name of a channel can change; an entry of version 0.3.0 has none. `refused` counts the runs in a row that the source refused, from the second one on.
+// since the name of a channel can change; an entry of version 0.3.0 has none, and `searched` are
+// the ids of the channels that were read from their start for it and do not hold it. `refused` counts the runs in a row that the source refused, from the second one on.
 export type Attempt = {
   readonly attempts: number;
   readonly version: string;
@@ -18,6 +19,7 @@ export type Attempt = {
   readonly asked?: string;
   readonly runs?: number;
   readonly place?: string;
+  readonly searched?: ReadonlyArray<string>;
 };
 
 // Absent when nothing failed, so a state that never failed reads as it did before the ledger.
@@ -98,20 +100,20 @@ export const gaveUpNotes = (before: Attempts | undefined, after: Attempts | unde
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+// What an entry has only in some cases, each kept when it is what it should be.
+const partsOf = ({ refused, asked, runs, place, searched }: Readonly<Record<string, unknown>>): Partial<Attempt> => ({
+  ...(typeof refused === 'number' ? { refused } : {}),
+  ...(typeof asked === 'string' ? { asked } : {}),
+  ...(typeof runs === 'number' ? { runs } : {}),
+  ...(typeof place === 'string' ? { place } : {}),
+  ...(Array.isArray(searched) ? { searched: searched.filter((id) => typeof id === 'string') } : {}),
+});
+
 const attemptOf = (raw: unknown): Attempt | undefined => {
   if (!isRecord(raw)) return undefined;
-  const { attempts, version, name, reason, refused, asked, runs, place } = raw;
+  const { attempts, version, name, reason } = raw;
   if (typeof attempts !== 'number' || typeof version !== 'string' || typeof name !== 'string' || typeof reason !== 'string') return undefined;
-  return {
-    attempts,
-    version,
-    name,
-    reason,
-    ...(typeof refused === 'number' ? { refused } : {}),
-    ...(typeof asked === 'string' ? { asked } : {}),
-    ...(typeof runs === 'number' ? { runs } : {}),
-    ...(typeof place === 'string' ? { place } : {}),
-  };
+  return { attempts, version, name, reason, ...partsOf(raw) };
 };
 
 // Read back trusting only what is whole: an entry missing a field is dropped, and the item is tried
