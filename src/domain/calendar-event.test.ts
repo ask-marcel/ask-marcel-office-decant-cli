@@ -125,13 +125,16 @@ describe('reading a calendar event as Graph answers for it', () => {
     expect(parseCalendarEvent({ id: 'x', start: { dateTime: '2026-09-12T07:00', timeZone: 'UTC' } })?.start).toBe('2026-09-12T07:00');
   });
 
-  it('an attendee with no address is nobody, and one with no name is named by their address', () => {
+  it('an attendee with no address is named by their name, and one with no name is named by their address', () => {
     const parsed = parseCalendarEvent({
       ...graphEvent,
       attendees: [{ type: 'required', emailAddress: { name: 'Ghost' } }, { type: 'required', emailAddress: { address: 'x@example.com' } }, 'nope'],
     });
 
-    expect(parsed?.attendees).toEqual([{ name: 'x@example.com', address: 'x@example.com', response: '', required: true }]);
+    expect(parsed?.attendees).toEqual([
+      { name: 'Ghost', address: '', response: '', required: true },
+      { name: 'x@example.com', address: 'x@example.com', response: '', required: true },
+    ]);
   });
 });
 

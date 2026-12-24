@@ -1,4 +1,5 @@
 import { canonicalCursor } from './utilities/graph-cursor.ts';
+import { firstText } from './utilities/first-text.ts';
 
 // One event in the signed-in user's calendar, as `get-calendar-event` answers for it. A single
 // meeting, a recurring series (one event carrying its rule) or an exception to one, each of which
@@ -90,12 +91,13 @@ const instantOf = (pair: unknown): string => {
   return inUtc ? stated.slice(0, SECONDS).concat('Z') : stated;
 };
 
-// The organizer and each attendee carry their person under `emailAddress`; one with no address
-// is nobody, since nothing could be written to them or filed under them.
+// The organizer and each attendee carry their person under `emailAddress`. One with a name and no address
+// is still named; one with neither is nobody.
 const personOf = (raw: unknown): { readonly name: string; readonly address: string } | undefined => {
   const holder = isRecord(raw) ? raw['emailAddress'] : undefined;
-  const address = readString(holder, 'address');
-  return address === undefined ? undefined : { name: readString(holder, 'name') ?? address, address };
+  const address = readString(holder, 'address') ?? '';
+  const name = firstText(readString(holder, 'name'), address);
+  return name === '' ? undefined : { name, address };
 };
 
 const attendeeOf = (raw: unknown): Attendee | undefined => {
