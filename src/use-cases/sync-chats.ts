@@ -423,11 +423,13 @@ const listChats = async (deps: SyncChatsDeps): Promise<Result<Listed, StepError>
   return chats.ok ? ok({ chats: chats.value, cut: told.length > 0 }) : refusedStep('listChats', chats.error);
 };
 
-// A cut that can hide a followed chat is logged by each run, and named by the first one that sees it.
-const cutNotes = (deps: SyncChatsDeps, loaded: ChatsState, missed: boolean): ReadonlyArray<ReportEntry> => {
+// A cut that can hide a followed chat is logged by each run, and named by the first one that sees it. It is
+// named again by the run that begins to follow every chat, since more can be missing then.
+const cutNotes = (deps: SyncChatsDeps, loaded: ChatsState, state: ChatsState, missed: boolean): ReadonlyArray<ReportEntry> => {
   if (!missed) return [];
   deps.logger.warn('chats.list-cut', {});
-  return loaded.listCut === true ? [] : [LIST_CUT_SHORT];
+  const followsAllNow = state.follow === 'all' && loaded.follow !== 'all';
+  return loaded.listCut === true && !followsAllNow ? [] : [LIST_CUT_SHORT];
 };
 
 export const createSyncChats =
@@ -449,7 +451,7 @@ export const createSyncChats =
     const reads = lastTriesLast(work, ({ chat }) => lastAsked(state.retry?.[chat.id], chat.lastMessageAt));
     const missed = cut && missesFollowed(state, chats);
     if (input.dryRun) return ok({ ...CHATS_SOURCE, source: CHATS_SOURCE.name, summary: { ...EMPTY, queued: reads.length }, notes: NO_NOTES });
-    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks, cutNotes(deps, loaded, missed));
+    const { progressing, saved } = await readChats(deps, input, state, reads, refusedLinks, cutNotes(deps, loaded, state, missed));
     if (!saved.ok) return saved;
     // Saved once at the end as well as per chat, so a run that found nothing to read still stamps its
     // own file and keeps what it was asked to follow. Only here does it keep that the cut was named, since
