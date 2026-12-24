@@ -634,9 +634,12 @@ const relinked = async (deps: SyncCalendarDeps, input: SyncCalendarInput, before
 
 // The cursor waits for an event that could not be fetched or written, three runs. Then it goes on: the event
 // is asked for by its id, and does not have the whole calendar read again on every run. The day it was taken
-// reaching back to moves with it, and stays behind with it.
-const cursorAfter = (before: CalendarState, done: Progressing, deltaLink: string | undefined, since: string | undefined): CalendarState =>
-  deltaLink === undefined || holdsCursor(before.retry, done.state.retry) ? done.state : withCursor({ ...done.state, since }, deltaLink);
+// reaching back to moves with it, and stays behind with it. A calendar with no cursor yet keeps the day of its
+// last read, which says what a prune mark was made under.
+const cursorAfter = (before: CalendarState, done: Progressing, deltaLink: string | undefined, since: string | undefined): CalendarState => {
+  if (deltaLink !== undefined && !holdsCursor(before.retry, done.state.retry)) return withCursor({ ...done.state, since }, deltaLink);
+  return before.deltaLink === undefined ? { ...done.state, since } : done.state;
+};
 
 // The agenda is not the state: an agenda that cannot be read or written is a failure in the report,
 // and the events of the run stay saved. The rows of the agenda go to the change file before the new
