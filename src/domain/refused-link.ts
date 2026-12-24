@@ -10,7 +10,7 @@ export type LinkAddress = { readonly driveId: string; readonly itemId: string } 
 // the last of them.
 export type RefusedLink = { readonly where: string; readonly link: LinkAddress; readonly days: number; readonly asked: string };
 
-const keyOf = (link: LinkAddress): string => ('url' in link ? link.url : `${link.driveId}:${link.itemId}`);
+export const keyOf = (link: LinkAddress): string => ('url' in link ? link.url : `${link.driveId}:${link.itemId}`);
 
 const sameLink = (left: LinkAddress, right: LinkAddress): boolean => keyOf(left) === keyOf(right);
 

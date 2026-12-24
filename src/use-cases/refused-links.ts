@@ -1,5 +1,5 @@
 import { NO_ACCESS_REASON } from '../domain/report.ts';
-import { isDue, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from '../domain/refused-link.ts';
+import { isDue, keyOf, parseRefusedLinks, refusedNow, refusedOn, serializeRefusedLinks } from '../domain/refused-link.ts';
 import type { LinkAddress, RefusedLink } from '../domain/refused-link.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
 import type { Result } from '../domain/result.ts';
@@ -11,12 +11,16 @@ import type { Clock } from './ports/clock.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
-import { refusedForGood } from './thread-links.ts';
 
 // Beside the state of its source.
 const REFUSED_LINKS_FILE = '.refused-links.json';
 
 export type LinkProbe = Pick<DriveReader, 'item' | 'fromLink'>;
+
+type LinkAnswer = Result<unknown, DriveReaderError>;
+
+// What the source said in this run of each refused file. Many threads can hold one link.
+export type LinkAnswers = Map<string, LinkAnswer>;
 
 export type RefusedLinksDeps = {
   readonly probe: LinkProbe;
@@ -25,6 +29,8 @@ export type RefusedLinksDeps = {
   readonly logger: Logger;
   // How the one try a day is made. Absent, it is made like any other call.
   readonly lastTries?: LastTries;
+  // The answers of this run, shared by its sources. Absent, each source keeps its own.
+  readonly answers?: LinkAnswers;
 };
 
 // One note of a source as its state holds it: every file it keeps, the name of each file linked from it
@@ -71,15 +77,27 @@ const loaded = async (deps: RefusedLinksDeps, path: string, notes: ReadonlyArray
 
 type Asked = { readonly entry: RefusedLink; readonly opens: boolean };
 
-// One call, once a day. An answer that says nothing of the file, from a source that is busy, counts as
-// no refusal, and the file is asked for on the next day. A file that was not asked for stays as it was.
-const askOnce = async (deps: RefusedLinksDeps, entry: RefusedLink, today: string): Promise<Asked> => {
-  const { link } = entry;
-  const ask = async (): Promise<Result<unknown, DriveReaderError>> => ('url' in link ? deps.probe.fromLink(link.url) : deps.probe.item(link));
+// One call for one file, whatever number of notes link to it.
+const answerOf = async (deps: RefusedLinksDeps, answers: LinkAnswers, link: LinkAddress): Promise<LinkAnswer | undefined> => {
+  const known = answers.get(keyOf(link));
+  if (known !== undefined) return known;
+  const ask = async (): Promise<LinkAnswer> => ('url' in link ? deps.probe.fromLink(link.url) : deps.probe.item(link));
   const answer = await tried(deps.lastTries, true, ask, (given) => !given.ok && isBusyKind(given.error.kind));
+  if (answer !== undefined) answers.set(keyOf(link), answer);
+  return answer;
+};
+
+// A source that is busy, or a sign-in that lapsed, says nothing of the file.
+const saysNothing = (error: DriveReaderError): boolean => isBusyKind(error.kind) || error.kind === 'auth';
+
+// Asked once a day. Each refusal counts as a day, whatever its words. An answer that says nothing of the
+// file counts for nothing, and the file is asked for on the next day. A file that was not asked for stays
+// as it was.
+const askOnce = async (deps: RefusedLinksDeps, answers: LinkAnswers, entry: RefusedLink, today: string): Promise<Asked> => {
+  const answer = await answerOf(deps, answers, entry.link);
   if (answer === undefined) return { entry, opens: false };
   if (answer.ok) return { entry: { ...entry, asked: today }, opens: true };
-  return { entry: refusedForGood(answer.error) === undefined ? { ...entry, asked: today } : refusedOn(entry, today), opens: false };
+  return { entry: saysNothing(answer.error) ? { ...entry, asked: today } : refusedOn(entry, today), opens: false };
 };
 
 // Asks again for the files that a source refused on fewer than three days, and keeps the list for the
@@ -94,8 +112,9 @@ export const askRefusedLinks = async (deps: RefusedLinksDeps | undefined, root: 
   };
   const held = new Set(notes.map((note) => note.where));
   const known = await loaded(deps, path, notes);
+  const answers = deps.answers ?? new Map<string, LinkAnswer>();
   const asked: Asked[] = [];
-  for (const entry of known.filter(({ where }) => held.has(where))) asked.push(isDue(entry, today) ? await askOnce(deps, entry, today) : { entry, opens: false });
+  for (const entry of known.filter(({ where }) => held.has(where))) asked.push(isDue(entry, today) ? await askOnce(deps, answers, entry, today) : { entry, opens: false });
   let current: ReadonlyArray<RefusedLink> = asked.map(({ entry }) => entry);
   let onDisk = serializeRefusedLinks(known);
   const keep = async (links: ReadonlyArray<RefusedLink>): Promise<void> => {
