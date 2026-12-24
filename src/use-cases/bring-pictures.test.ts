@@ -6,30 +6,38 @@ import { SCANNED_PDF_NOTE } from '../domain/kb-document.ts';
 import { emptyMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
 import { err, ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { createProgressFake } from '../test-helpers/progress-fake.ts';
+import type { ProgressFake } from '../test-helpers/progress-fake.ts';
 import { CONV, THREAD_FOLDER } from '../test-helpers/thread-harness.ts';
 import { createBringPictures, syncAfter } from './bring-pictures.ts';
-import type { BringPictures, BringPicturesDeps } from './bring-pictures.ts';
+import type { BringPictures, BringPicturesDeps, BroughtNotes } from './bring-pictures.ts';
 import type { EmbeddedImage } from './ports/drive-reader.ts';
+import type { SourceRun } from './sync-site.ts';
 
 const STATE = 'kb/Mailbox/.sync-state.json';
 const HERE = `kb/Mailbox/threads/${THREAD_FOLDER}`;
 const PICTURE: EmbeddedImage = { path: 'xl/media/image1.png', bytes: new Uint8Array([1, 2]) };
 const SECTION = (name: string): string => `\n\n## Images\n\n![image-01.png](./${name}.media/image-01.png)\n`;
 
-type Local = Pick<BringPicturesDeps, 'localImages' | 'localMarkdown'>;
+type Local = Pick<BringPicturesDeps, 'localImages' | 'localMarkdown' | 'sizeOf'>;
 
-const GIVES: Local = { localImages: async () => ok([PICTURE]), localMarkdown: async () => err({ kind: 'unrenderable', message: 'no text layer' }) };
+const GIVES: Local = { sizeOf: async () => 1000, localImages: async () => ok([PICTURE]), localMarkdown: async () => err({ kind: 'unrenderable', message: 'no text layer' }) };
 
 // Each file of the disk that was read, beside the pass itself.
-const passOver = (files: FilesFake, local: Partial<Local> = {}): { readonly pass: BringPictures; readonly read: string[] } => {
+const passOver = (files: FilesFake, local: Partial<Local> = {}): { readonly pass: BringPictures; readonly read: string[]; readonly progress: ProgressFake } => {
   const read: string[] = [];
-  const { localImages, localMarkdown } = { ...GIVES, ...local };
+  const progress = createProgressFake();
+  const { localImages, localMarkdown, sizeOf } = { ...GIVES, ...local };
   const pass = createBringPictures({
     files,
     logger: createLoggerFake(),
+    progress,
+    kbRoot: 'kb',
+    sizeOf,
     localImages: async (path) => {
       read.push(`images:${path}`);
       return localImages(path);
@@ -39,7 +47,7 @@ const passOver = (files: FilesFake, local: Partial<Local> = {}): { readonly pass
       return localMarkdown(path);
     },
   });
-  return { pass, read };
+  return { pass, read, progress };
 };
 
 const recordOf = (files: ReadonlyArray<string>): ThreadRecord => ({
@@ -103,26 +111,78 @@ describe('a file beside its card that version 0.3.0 left without its pictures', 
   });
 
   it.each([
-    ['the picture', { failByteWritesMatching: '.media/' }],
+    ['the picture', { failByteWritesMatching: 'Costs.xlsx.media/' }],
     ['the card', { failWritesMatching: 'Costs.xlsx.md' }],
-  ])('is tried again by the next run when the disk refused %s', async (_, seed) => {
-    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD }, seed);
-    await passOver(files).pass.mailbox(STATE);
+  ])('is tried in three runs alone, named each time, and left then, when the disk refuses %s', async (_, seed) => {
+    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD }, seed);
+    const runs = [];
+    for (let at = 0; at < 4; at += 1) {
+      const { pass, read } = passOver(files);
+      const notes = await pass.mailbox(STATE);
+      runs.push({ read: read.filter((one) => one.startsWith('images:')), failed: notes.failed.map((one) => one.path), givenUp: notes.givenUp.map((one) => one.path) });
+    }
+
+    const named = `${BOOK}.md`.slice('kb/'.length);
+    expect(runs).toEqual([
+      { read: [`images:${BOOK}`, `images:${SCAN}`], failed: [named], givenUp: [] },
+      { read: [`images:${BOOK}`], failed: [named], givenUp: [] },
+      { read: [`images:${BOOK}`], failed: [], givenUp: [named] },
+      { read: [], failed: [], givenUp: [] },
+    ]);
+    expect(stateOf(files)).toMatchObject({ picturesBrought: true });
+    expect(stateOf(files)).not.toHaveProperty('picturesOwed');
+  });
+
+  it('does not make the files that hold no picture be read again', async () => {
+    const plain = `${HERE}/_attachments/Plain.xlsx`;
+    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [plain]: 'raw', [`${plain}.md`]: CARD }, { failWritesMatching: 'Costs.xlsx.md' });
+    const images = { localImages: async (path: string) => ok(path === BOOK ? [PICTURE] : []) };
+    await passOver(files, images).pass.mailbox(STATE);
+    const next = passOver(files, images);
+    await next.pass.mailbox(STATE);
+
+    expect(next.progress.begins).toEqual(['Costs.xlsx']);
+  });
+
+  it('gets its pictures in the next run when the disk takes them then', async () => {
+    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD }, { failWritesMatching: 'Costs.xlsx.md' });
+    const { failed } = await passOver(files).pass.mailbox(STATE);
     const later = createFilesFake({ texts: Object.fromEntries(files.written) });
     await passOver(later).pass.mailbox(STATE);
 
-    expect(stateOf(files)).not.toHaveProperty('picturesBrought');
+    expect(failed[0]?.reason).toStartWith('its pictures could not be saved: write-failed: ');
     expect(later.written.get(`${BOOK}.md`)).toContain('## Images');
     expect(stateOf(later)).toMatchObject({ picturesBrought: true });
   });
 
-  it('gets no second section when a killed run wrote the card and not the state', async () => {
-    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: `${CARD.trimEnd()}${SECTION('Costs.xlsx')}` });
+  it('is not looked at again when a run was stopped after two hundred files', async () => {
+    const books = Array.from({ length: 201 }, (_, at) => `${HERE}/_attachments/B${at}.xlsx`);
+    const files = holding(Object.fromEntries(books.flatMap((book) => [[book, 'raw'] as const, [`${book}.md`, CARD] as const])));
+    const stopped = passOver(files, {
+      localImages: async (path) => {
+        if (path === books.at(-1)) throw new Error('stopped');
+        return ok([PICTURE]);
+      },
+    });
+    await expect(stopped.pass.mailbox(STATE)).rejects.toThrow('stopped');
+    const next = passOver(files);
+    await next.pass.mailbox(STATE);
 
+    expect(next.read).toEqual([`images:${books.at(-1)}`]);
+    expect(stateOf(files)).toMatchObject({ picturesBrought: true });
+    expect(files.written.get(`${books[0]}.md`)?.split('## Images')).toHaveLength(2);
+  });
+
+  it.each(['Costs.xlsx', 'Q1 costs.xlsx', 'Costs (1).xlsx', 'Costs [v2].xlsx'])('%s gets no second section when a killed run wrote the card and not the state', async (name) => {
+    const book = `${HERE}/_attachments/${name}`;
+    const files = holding({ [book]: 'raw', [`${book}.md`]: CARD });
+    const before = files.written.get(STATE) ?? '';
+    await passOver(files).pass.mailbox(STATE);
+    await files.writeText(STATE, before);
     await passOver(files).pass.mailbox(STATE);
 
-    expect(files.written.get(`${BOOK}.md`)?.split('## Images')).toHaveLength(2);
-    expect(stateOf(files)).toMatchObject({ threads: { t1: { files: [BOOK, `${BOOK}.md`, `${BOOK}.media/image-01.png`] } } });
+    expect(files.written.get(`${book}.md`)?.split('## Images')).toHaveLength(2);
+    expect(stateOf(files)).toMatchObject({ threads: { t1: { files: [book, `${book}.md`, `${book}.media/image-01.png`] } } });
   });
 });
 
@@ -182,6 +242,22 @@ describe('a file that is not read again', () => {
   });
 });
 
+describe('the counter of the pass', () => {
+  it('shows each file, and nothing when there is no file to look at', async () => {
+    const some = passOver(holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD }));
+    await some.pass.mailbox(STATE);
+    const none = passOver(holding({}));
+    await none.pass.mailbox(STATE);
+
+    expect(some.progress.started).toEqual([{ total: 2, what: 'Pictures from the files on the disk' }]);
+    expect(some.progress.begins).toEqual(['Costs.xlsx', 'Scan.pdf']);
+    expect(some.progress.steps).toEqual(['Costs.xlsx', 'Scan.pdf']);
+    expect(some.progress.dones).toHaveLength(1);
+    expect(none.progress.started).toStrictEqual([]);
+    expect(none.progress.dones).toStrictEqual([]);
+  });
+});
+
 describe('the other sources that hold such files', () => {
   it('a group inbox', async () => {
     const path = 'kb/Group inboxes/Leads/.sync-state.json';
@@ -226,17 +302,43 @@ describe('the other sources that hold such files', () => {
 });
 
 describe('a sync with its pictures brought first', () => {
-  const order = async (dryRun: boolean): Promise<ReadonlyArray<string>> => {
+  const RUN: SourceRun = {
+    id: 'me',
+    kind: 'mailbox',
+    source: 'Mailbox',
+    summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
+    notes: { skipped: [], failed: [{ path: 'a', reason: 'x' }], givenUp: [], archived: [] },
+  };
+  const ONE = { path: 'b', reason: 'y' };
+  const order = async (
+    dryRun: boolean,
+    notes: BroughtNotes,
+    result: Result<SourceRun, string> = ok(RUN)
+  ): Promise<{ readonly done: ReadonlyArray<string>; readonly result: unknown }> => {
     const done: string[] = [];
-    const brought = async (): Promise<void> => {
+    const brought = async (): Promise<BroughtNotes> => {
       done.push('pictures');
+      return notes;
     };
-    await syncAfter({ dryRun }, brought, async () => done.push('sync'));
-    return done;
+    const sync = async (): Promise<Result<SourceRun, string>> => {
+      done.push('sync');
+      return result;
+    };
+    return { result: await syncAfter({ dryRun }, brought, sync), done };
   };
 
   it('brings them before it, and not in a dry run', async () => {
-    expect(await order(false)).toEqual(['pictures', 'sync']);
-    expect(await order(true)).toEqual(['sync']);
+    expect(await order(false, { skipped: [], failed: [], givenUp: [] })).toEqual({ done: ['pictures', 'sync'], result: ok(RUN) });
+    expect(await order(true, { skipped: [], failed: [ONE], givenUp: [] })).toEqual({ done: ['sync'], result: ok(RUN) });
+  });
+
+  it('names the files that were left with what the sync names, also a large one alone, and leaves a sync that failed as it is', async () => {
+    const { result } = await order(false, { skipped: [ONE], failed: [ONE], givenUp: [ONE] });
+
+    expect(result).toMatchObject({
+      value: { summary: { converted: 1, skipped: 1, failed: 3 }, notes: { skipped: [ONE], failed: [{ path: 'a', reason: 'x' }, ONE], givenUp: [ONE] } },
+    });
+    expect((await order(false, { skipped: [ONE], failed: [], givenUp: [] })).result).toMatchObject({ value: { summary: { skipped: 1, failed: 1 }, notes: { skipped: [ONE] } } });
+    expect((await order(false, { skipped: [], failed: [ONE], givenUp: [] }, err('stopped'))).result).toEqual(err('stopped'));
   });
 });

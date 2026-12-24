@@ -427,11 +427,15 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       writeDown,
     })
   );
+  const pruneDisk = createPruneDisk(removeFile);
   // What version 0.3.0 left out of the files beside the cards, taken from the disk with no Graph call.
   const bringPictures = createBringPictures({
     files,
     logger,
+    progress,
+    kbRoot: config.kbRoot,
     localMarkdown: reader.localMarkdown,
+    sizeOf: pruneDisk.sizeOf,
     localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
   });
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
@@ -502,7 +506,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const openChangeLog = createOpenChangeLog({ appendText: appendTextAt, files, removeFolder: removeFolderAt, logger, kbRoot: config.kbRoot });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
   const today = (): string => dayIn(clock.nowIso(), config.timezone);
-  const pruneDisk = createPruneDisk(removeFile);
   const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
   const writeProblems = createWriteProblemFile({ files, logger, kbRoot: config.kbRoot });
   const runSync = createUpdateWhenStale({

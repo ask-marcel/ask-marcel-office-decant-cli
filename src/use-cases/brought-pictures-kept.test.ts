@@ -27,6 +27,9 @@ const passOver = (files: FilesFake): ReturnType<typeof createBringPictures> =>
   createBringPictures({
     files,
     logger: createLoggerFake(),
+    progress: createProgressFake(),
+    kbRoot: 'kb',
+    sizeOf: async () => undefined,
     localImages: async () => ok([PICTURE]),
     localMarkdown: async () => err({ kind: 'unrenderable', message: 'no text layer' }),
   });

@@ -6,28 +6,45 @@ import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
 import { SCANNED_PDF_NOTE, saidWhyUnread, saysNoTextLayer } from '../domain/kb-document.ts';
 import { parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
-import { err } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import { tooLargeReason } from '../domain/report.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { placeImages } from './place-images.ts';
 import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive-reader.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
+import type { SourceRun } from './sync-site.ts';
 import type { Logger } from './ports/logger.ts';
+import type { Progress } from './ports/progress.ts';
 
 // What brings the pictures that version 0.3.0 left out: the disk, and no call to Microsoft 365.
 export type BringPicturesDeps = {
   readonly files: Files;
   readonly logger: Logger;
+  readonly kbRoot: string;
+  // A mailbox with thousands of workbooks takes minutes, so the counter shows each one.
+  readonly progress: Pick<Progress, 'start' | 'begin' | 'step' | 'done'>;
   readonly localMarkdown: DriveReader['localMarkdown'];
+  // Nothing when the disk does not say it.
+  readonly sizeOf: (path: string) => Promise<number | undefined>;
   readonly localImages: (path: string) => Promise<Result<ReadonlyArray<EmbeddedImage>, DriveReaderError>>;
 };
 
-// `written` is the files below the card, and `failed` a disk that refused a write, which the next run
+// `written` is the files below the card, and `refused` why the disk did not take one, which a later run
 // tries again. A file that cannot be read is left as it is: another read of it gives the same.
-type Done = { readonly written: ReadonlyArray<string>; readonly failed: boolean };
+type Done = { readonly written: ReadonlyArray<string>; readonly refused?: string; readonly tooLarge?: true };
 
-const NOTHING: Done = { written: [], failed: false };
+// The pictures of a larger file take more than half a gigabyte of memory at one time. It is named, and left.
+const MOST_BYTES = 20 * 1024 * 1024;
+
+type Refused = { readonly card: string; readonly reason: string };
+
+const NOTHING: Done = { written: [] };
+
+const refusedBy = (error: FilesError): Done => ({ written: [], refused: `${error.kind}: ${error.message}` });
 
 const splitPath = (path: string): { readonly folder: string; readonly name: string } => {
   const at = path.lastIndexOf('/');
@@ -36,18 +53,19 @@ const splitPath = (path: string): { readonly folder: string; readonly name: stri
 
 const saved = async (deps: BringPicturesDeps, card: string, text: string, written: ReadonlyArray<string>): Promise<Done> => {
   const wrote = await deps.files.writeText(card, `${text.trimEnd()}\n`);
-  return wrote.ok ? { written, failed: false } : { written: [], failed: true };
+  return wrote.ok ? { written } : refusedBy(wrote.error);
 };
 
 const withPictures = async (deps: BringPicturesDeps, one: Pictureless, card: string): Promise<Done> => {
+  if (((await deps.sizeOf(one.file)) ?? 0) > MOST_BYTES) return { written: [], tooLarge: true };
   const found = await deps.localImages(one.file);
   if (!found.ok) deps.logger.warn('pictures.unread', { path: one.file, cause: found.error.kind });
   if (!found.ok || found.value.length === 0) return NOTHING;
   const { folder, name } = splitPath(one.file);
   const placed = await placeImages(deps, folder, name, found.value);
-  if (!placed.ok) return { written: [], failed: true };
+  if (!placed.ok) return refusedBy(placed.error);
   // A run that was killed after the card and before the state wrote the links already.
-  if (card.includes(`](./${name}.media/`)) return { written: placed.value.paths, failed: false };
+  if (card.includes(placed.value.section.trim())) return { written: placed.value.paths };
   return saved(deps, one.card, `${card.trimEnd()}${placed.value.section}`, placed.value.paths);
 };
 
@@ -87,21 +105,82 @@ const loaded = async <S>(deps: BringPicturesDeps, kept: Kept<S>): Promise<S | un
   return state?.ok === true ? state.value : undefined;
 };
 
-// One time for a source, before its sync. A source with no state, or with one that cannot be read, is
-// left to its sync.
-const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>): Promise<void> => {
-  const state = await loaded(deps, kept);
-  if (state === undefined || state.picturesBrought === true) return;
+const save = async <S>(deps: BringPicturesDeps, kept: Kept<S>, state: S): Promise<void> => {
+  const wrote = await deps.files.writeText(kept.path, kept.serialize(state));
+  if (!wrote.ok) deps.logger.warn('pictures.unsaved', { path: kept.path, cause: wrote.error.kind });
+};
+
+const COUNTED = 'Pictures from the files on the disk';
+
+// What is done is saved after so many files, so a run that is stopped goes on from there.
+const SAVED_EVERY = 200;
+
+// Enough for a disk that was full for a while. A file that the disk refuses each time is left after it.
+const MOST_TRIES = 3;
+
+type Outcome = { readonly brought: Brought; readonly refused: ReadonlyArray<Refused>; readonly tooLarge: ReadonlyArray<string> };
+
+const bringAll = async (deps: BringPicturesDeps, work: ReadonlyArray<Pictureless>): Promise<Outcome> => {
   const brought = new Map<string, ReadonlyArray<string>>();
-  let failed = false;
-  for (const one of kept.filesOf(state).flatMap(picturelessIn)) {
+  const refused: Refused[] = [];
+  const tooLarge: string[] = [];
+  for (const one of work) {
+    const { name } = splitPath(one.file);
+    deps.progress.begin(name);
     const done = await bringOne(deps, one);
-    failed = failed || done.failed;
+    deps.progress.step(name);
+    if (done.refused !== undefined) refused.push({ card: one.card, reason: done.refused });
+    if (done.tooLarge === true) tooLarge.push(one.file);
     if (done.written.length > 0) brought.set(one.card, done.written);
   }
-  const next = kept.fold(state, brought);
-  const wrote = await deps.files.writeText(kept.path, kept.serialize(failed ? next : { ...next, picturesBrought: true }));
-  if (!wrote.ok) deps.logger.warn('pictures.unsaved', { path: kept.path, cause: wrote.error.kind });
+  return { brought, refused, tooLarge };
+};
+
+// The files still to look at, or refused so far, and how many runs before this one tried them.
+const markOf = (tries: number, cards: ReadonlyArray<string>): PicturesMark =>
+  cards.length === 0 ? { picturesBrought: true, picturesOwed: undefined } : { picturesOwed: { tries, cards } };
+
+const workOf = <S extends PicturesMark>(kept: Kept<S>, state: S): ReadonlyArray<Pictureless> => {
+  const all = kept.filesOf(state).flatMap(picturelessIn);
+  const owed = state.picturesOwed;
+  return owed === undefined ? all : all.filter((one) => owed.cards.includes(one.card));
+};
+
+// What the report says of the files that are too large, and of the ones that the disk refused: tried
+// again, or left after the last try.
+export type BroughtNotes = { readonly skipped: ReadonlyArray<ReportEntry>; readonly failed: ReadonlyArray<ReportEntry>; readonly givenUp: ReadonlyArray<ReportEntry> };
+
+const NO_NOTES: BroughtNotes = { skipped: [], failed: [], givenUp: [] };
+
+const notesOf = (deps: BringPicturesDeps, refused: ReadonlyArray<Refused>, tooLarge: ReadonlyArray<string>, over: boolean): BroughtNotes => {
+  const skipped = tooLarge.map((path) => ({ path: relativeTo(deps.kbRoot, path), reason: `its pictures were left in the file: ${tooLargeReason(MOST_BYTES)}` }));
+  const entries = refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
+  return over ? { skipped, failed: [], givenUp: entries } : { skipped, failed: entries, givenUp: [] };
+};
+
+// One time for a source, before its sync, and again only for the files that the disk refused. A source
+// with no state, or with one that cannot be read, is left to its sync.
+const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>): Promise<BroughtNotes> => {
+  let state = await loaded(deps, kept);
+  if (state === undefined || state.picturesBrought === true) return NO_NOTES;
+  const tries = state.picturesOwed?.tries ?? 0;
+  const work = workOf(kept, state);
+  const refused: Refused[] = [];
+  const tooLarge: string[] = [];
+  if (work.length > 0) deps.progress.start(work.length, COUNTED);
+  for (let at = 0; at < work.length; at += SAVED_EVERY) {
+    const done = await bringAll(deps, work.slice(at, at + SAVED_EVERY));
+    refused.push(...done.refused);
+    tooLarge.push(...done.tooLarge);
+    const left = [...refused, ...work.slice(at + SAVED_EVERY)].map((one) => one.card);
+    state = { ...kept.fold(state, done.brought), ...markOf(tries, left) };
+    if (at + SAVED_EVERY < work.length) await save(deps, kept, state);
+  }
+  if (work.length > 0) deps.progress.done();
+  const over = tries + 1 >= MOST_TRIES;
+  const owed = over ? [] : refused.map((one) => one.card);
+  await save(deps, kept, { ...state, ...markOf(tries + 1, owed) });
+  return notesOf(deps, refused, tooLarge, over);
 };
 
 const filesOfThreads = (state: { readonly threads: Readonly<Record<string, ThreadRecord>> }): ReadonlyArray<ReadonlyArray<string>> =>
@@ -117,9 +196,9 @@ const readableChats = (raw: unknown): Result<ChatsState, unknown> => {
 };
 
 export type BringPictures = {
-  readonly mailbox: (statePath: string) => Promise<void>;
-  readonly group: (statePath: string) => Promise<void>;
-  readonly chats: (statePath: string) => Promise<void>;
+  readonly mailbox: (statePath: string) => Promise<BroughtNotes>;
+  readonly group: (statePath: string) => Promise<BroughtNotes>;
+  readonly chats: (statePath: string) => Promise<BroughtNotes>;
 };
 
 export const createBringPictures = (deps: BringPicturesDeps): BringPictures => ({
@@ -128,8 +207,21 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => (
   chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }),
 });
 
-// A sync with its pictures brought first. A dry run writes nothing.
-export const syncAfter = async <I extends { readonly dryRun: boolean }, R>(input: I, bringFirst: () => Promise<void>, sync: (input: I) => Promise<R>): Promise<R> => {
-  if (!input.dryRun) await bringFirst();
-  return sync(input);
+// A sync with its pictures brought first, and the files that the disk refused named with what it says
+// itself. A dry run writes nothing.
+export const syncAfter = async <I extends { readonly dryRun: boolean }, E>(
+  input: I,
+  bringFirst: () => Promise<BroughtNotes>,
+  sync: (input: I) => Promise<Result<SourceRun, E>>
+): Promise<Result<SourceRun, E>> => {
+  if (input.dryRun) return sync(input);
+  const { skipped, failed, givenUp } = await bringFirst();
+  const done = await sync(input);
+  if (!done.ok || skipped.length + failed.length + givenUp.length === 0) return done;
+  const { summary, notes } = done.value;
+  return ok({
+    ...done.value,
+    summary: { ...summary, skipped: summary.skipped + skipped.length, failed: summary.failed + failed.length + givenUp.length },
+    notes: { ...notes, skipped: [...notes.skipped, ...skipped], failed: [...notes.failed, ...failed], givenUp: [...notes.givenUp, ...givenUp] },
+  });
 };
