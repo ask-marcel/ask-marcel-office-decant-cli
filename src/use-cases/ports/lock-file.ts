@@ -6,7 +6,9 @@ import type { FilesError } from './files.ts';
 export type LockFile = {
   readonly create: (text: string) => Promise<Result<'created' | 'exists', FilesError>>;
   readonly read: () => Promise<Result<string, FilesError>>;
-  readonly remove: () => Promise<Result<void, FilesError>>;
+  // With `only`: when the file still holds this text, and for one of the processes that ask at the same
+  // moment. The others get an error, and a lock that was made again in the meantime stays.
+  readonly remove: (only?: string) => Promise<Result<void, FilesError>>;
 };
 
 // Whether a process with this id runs now. When the system cannot tell, the answer is yes.

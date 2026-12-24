@@ -52,10 +52,10 @@ const take = async (deps: HoldStoreDeps, record: LockRecord, takeover = true): P
   const made = await create(deps, record);
   if (!made.ok) return made;
   if (made.value) return ok(undefined);
-  const { holder } = await readHolder(deps);
+  const { text, holder } = await readHolder(deps);
   if (holder !== undefined) return refusedBy(deps, holder);
   if (!takeover) return err({ kind: 'held', message: `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
-  await deps.lock.remove();
+  await deps.lock.remove(text);
   return take(deps, record, false);
 };
 

@@ -22,6 +22,54 @@ const exclusive = async (path: string, text: string): Promise<Result<'created' |
   }
 };
 
+// How long a process may need to write a lock file that it just made.
+const WRITTEN_MS = 300;
+
+const textAt = async (path: string): Promise<string | undefined> => {
+  try {
+    return await Bun.file(path).text();
+  } catch {
+    return undefined;
+  }
+};
+
+// A lock ends with a line end. A text with none was cut, or its process is writing it now.
+const stillHolds = async (path: string, text: string): Promise<boolean> => {
+  if (!text.endsWith('\n')) await Bun.sleep(WRITTEN_MS);
+  return (await textAt(path)) === text;
+};
+
+const remove = async (path: string): Promise<Result<void, FilesError>> => {
+  try {
+    await rm(path, { force: true });
+    return ok(undefined);
+  } catch (error) {
+    return failed(path, error);
+  }
+};
+
+// The right to delete one lock text is a file too, made with an exclusive create: its name comes from
+// the text, so nobody can have it for the lock that comes after. A process that was cut off with it
+// leaves it. Nobody deletes the one of another process, since two could do so at the same moment: the
+// next one makes the file of the next step.
+const rightTo = async (path: string, text: string, step = 0): Promise<Result<string, FilesError>> => {
+  const right = `${path}.${new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 16)}.${step}`;
+  const taken = await exclusive(right, String(process.pid));
+  if (!taken.ok) return taken;
+  if (taken.value === 'created') return ok(right);
+  const owner = Number(await textAt(right));
+  const isLeft = Number.isInteger(owner) && !processAlive(owner);
+  return isLeft ? rightTo(path, text, step + 1) : failed(path, 'another process takes this lock');
+};
+
+const removeOnly = async (path: string, text: string): Promise<Result<void, FilesError>> => {
+  const right = await rightTo(path, text);
+  if (!right.ok) return right;
+  const removed = (await stillHolds(path, text)) ? await remove(path) : failed(path, 'another process has this lock now');
+  await remove(right.value);
+  return removed;
+};
+
 export const createLockFileAt = (path: string): LockFile => ({
   create: async (text) => {
     try {
@@ -32,17 +80,10 @@ export const createLockFileAt = (path: string): LockFile => ({
     return exclusive(path, text);
   },
   read: async () => {
-    const file = Bun.file(path);
-    return (await file.exists()) ? ok(await file.text()) : err({ kind: 'not-found', path, message: `no such file: ${path}` });
+    const text = await textAt(path);
+    return text === undefined ? err({ kind: 'not-found', path, message: `no such file: ${path}` }) : ok(text);
   },
-  remove: async () => {
-    try {
-      await rm(path, { force: true });
-      return ok(undefined);
-    } catch (error) {
-      return failed(path, error);
-    }
-  },
+  remove: async (only) => (only === undefined ? remove(path) : removeOnly(path, only)),
 });
 
 // Signal 0 asks the system whether the process is there and sends nothing. On Windows, Linux and
