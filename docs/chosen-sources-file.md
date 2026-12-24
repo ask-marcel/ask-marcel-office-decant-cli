@@ -14,6 +14,8 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
   killed loses nothing: each `update` goes on with what is in the file. `--only` and `--skip` leave out
   entries too, and the entries that they leave out stay. Such an update still names them and ends with 3: for
   example `update --only mailbox` while a team is missing, although the mailbox itself is complete.
+- A run in which you choose what the copy has already writes the file too: the choice goes in before the first question
+  to Microsoft 365 and out at the end, so the file ends with the same words. An `update` with nothing missing does not write it.
 - What you choose of a site or a team at different times is added together. A wrong answer to the question
   which libraries or channels to take changes nothing in the file.
 - With two empty lists, or with no file, nothing is missing.
