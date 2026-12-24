@@ -33,6 +33,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   'a library beside a team': { input: { siteUrl: SITE.webUrl, driveIds: [PLANS.id], teamId: SALES.name } },
   'a library by its number': { input: { siteUrl: SITE.webUrl }, answers: ['1'] },
   'a number that is no library': { input: { siteUrl: SITE.webUrl }, answers: ['zz'], chooses: false },
+  'a chat that nobody has beside a library': { input: { siteUrl: SITE.webUrl, driveIds: [DOCS.id], chat: 'Nobody' } },
   'a name with a typing error': { input: { teamId: 'Salse' }, chooses: false },
   everything: { input: {}, answers: ['all'] },
 };
