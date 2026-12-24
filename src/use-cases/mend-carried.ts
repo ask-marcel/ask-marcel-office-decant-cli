@@ -1,0 +1,118 @@
+import { linkMembers } from '../domain/archive-members.ts';
+import { carriedMailsIn, unpackedArchivesIn } from '../domain/carried-mails.ts';
+import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
+import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import { oldLosses } from '../domain/library-hints.ts';
+import type { ReportEntry } from '../domain/report.ts';
+import { unwrapSafelinks } from '../domain/safelink.ts';
+import { renderZipManifest } from '../domain/zip-manifest.ts';
+import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
+import type { Files, FilesError } from './ports/files.ts';
+import type { Logger } from './ports/logger.ts';
+
+export type MendCarriedDeps = {
+  readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly logger: Logger;
+  readonly reader: Pick<DriveReader, 'localMarkdown' | 'localArchive'>;
+};
+
+// A note that the disk did not give or did not take: the next run tries it again.
+export type RefusedNote = { readonly note: string; readonly reason: string };
+
+export const unmended = (kbRoot: string, refused: ReadonlyArray<RefusedNote>): ReadonlyArray<ReportEntry> =>
+  refused.map(({ note, reason }) => ({ path: relativeTo(kbRoot, note), reason: `the quoted mails could not be put in its note: ${reason}` }));
+
+export type Mended = { readonly mended: number; readonly refused: ReadonlyArray<RefusedNote> };
+
+const NOTHING: Mended = { mended: 0, refused: [] };
+
+const refusedBy = (note: string, error: FilesError): Mended => ({ mended: 0, refused: [{ note, reason: `${error.kind}: ${error.message}` }] });
+
+const together = (all: ReadonlyArray<Mended>): Mended => ({
+  mended: all.reduce((total, one) => total + one.mended, 0),
+  refused: all.flatMap((one) => one.refused),
+});
+
+const lacksQuoted = (note: string): boolean => oldLosses(note).includes('quoted');
+
+// The note with its new text, when that is no worse than the one it has: a text that came back empty, or as
+// short and with the same part cut, is not written.
+const better = (old: string, text: string): string | undefined => {
+  if (text.trim().length === 0 || (lacksQuoted(text) && text.trim().length <= withoutFrontMatter(old).length)) return undefined;
+  return withBody(old, text);
+};
+
+const written = async (deps: MendCarriedDeps, note: string, text: string | undefined): Promise<Mended> => {
+  if (text === undefined) return NOTHING;
+  const wrote = await deps.files.writeText(note, text);
+  return wrote.ok ? { mended: 1, refused: [] } : refusedBy(note, wrote.error);
+};
+
+const unread = (deps: MendCarriedDeps, path: string, cause: string): Mended => {
+  deps.logger.warn('mend.unread', { path, cause });
+  return NOTHING;
+};
+
+type Read = { readonly note: string; readonly text: string };
+
+// The notes that are there, and what the disk said of those that it did not give. One that is gone is not made again.
+const readNotes = async (deps: MendCarriedDeps, notes: ReadonlyArray<string>): Promise<{ readonly read: ReadonlyArray<Read>; readonly refused: Mended }> => {
+  const read: Read[] = [];
+  const refused: Mended[] = [];
+  for (const note of notes) {
+    const text = await deps.files.readText(note);
+    if (text.ok) read.push({ note, text: text.value });
+    else if (text.error.kind !== 'not-found') refused.push(refusedBy(note, text.error));
+  }
+  return { read, refused: together(refused) };
+};
+
+const mendMail = async (deps: MendCarriedDeps, mail: CarriedMail): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, [mail.note]);
+  const old = read[0]?.text ?? '';
+  if (!lacksQuoted(old)) return refused;
+  const text = await deps.reader.localMarkdown(mail.file);
+  return text.ok ? written(deps, mail.note, better(old, text.value)) : unread(deps, mail.file, text.error.kind);
+};
+
+// The list of the files of the archive holds the first words of each. It is written before their notes, so a run
+// stopped between the two still finds the notes to do.
+const withList = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: ArchiveEntries, notes: ReadonlyArray<Read>): Promise<Mended> => {
+  if (notes.length === 0) return NOTHING;
+  if (one.list !== undefined) {
+    const wrote = await deps.files.writeText(one.list, renderZipManifest(one.archive.slice(one.archive.lastIndexOf('/') + 1), entries, entries.totalEntries));
+    if (!wrote.ok) return refusedBy(one.list, wrote.error);
+  }
+  const done: Mended[] = [];
+  for (const { note, text } of notes) done.push(await written(deps, note, text));
+  return together(done);
+};
+
+const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, one.notes);
+  if (!read.some(({ text }) => lacksQuoted(text))) return refused;
+  const entries = await deps.reader.localArchive(one.archive);
+  if (!entries.ok) return together([refused, unread(deps, one.archive, entries.error.kind)]);
+  // The note of each file, told by the path that its stamp names.
+  const held = entries.value.flatMap((entry) => {
+    const found = read.find(({ text }) => isStampedWith(text, ['zip_entry', entry.path]));
+    return found === undefined ? [] : [{ entry, ...found }];
+  });
+  const files = new Map(held.map(({ entry, note }) => [entry.path, note]));
+  const notes = held.flatMap(({ entry, note, text }) => {
+    const next = lacksQuoted(text) ? better(text, linkMembers(unwrapSafelinks(entry.text ?? ''), entry.path, files)) : undefined;
+    return next === undefined ? [] : [{ note, text: next }];
+  });
+  return together([refused, await withList(deps, one, entries.value, notes)]);
+};
+
+// Version 0.3.0 cut the quoted earlier mails out of each mail that a zip or a saved mail carried. The mail itself
+// is on the disk, so its note is made again from there, with no call to Microsoft 365. A note that has its whole
+// text is left as it is, so a run that was stopped goes on where it was.
+export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<string>): Promise<Mended> => {
+  const done: Mended[] = [];
+  for (const mail of carriedMailsIn(files)) done.push(await mendMail(deps, mail));
+  for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive));
+  return together(done);
+};
