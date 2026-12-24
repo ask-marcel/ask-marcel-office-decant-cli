@@ -113,10 +113,11 @@ const parseDrive = (raw: unknown): DriveState => {
     items: parseManifest(raw['items']),
     retry: parseRetry(raw['retry']),
     folders: parseFolders(raw['folders']),
-    ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
     unplaced: parseAttempts(raw['unplaced']),
     ...(Array.isArray(raw['lacking']) ? { lacking: raw['lacking'].filter((id): id is string => typeof id === 'string') } : {}),
     ...carriedMarkOf(raw),
+    // Last, as a run adds it: a run that finds nothing new then writes the same bytes.
+    ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
   };
 };
 

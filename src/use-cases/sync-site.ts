@@ -30,7 +30,7 @@ import {
   serializeSiteState,
   withDrive,
 } from '../domain/site-state.ts';
-import { CARRIED_MENDED, mendedRemark, rewrittenBetween } from '../domain/mended-notes.ts';
+import { CARRIED_MENDED, mendedRemark } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
 import { tried } from './last-tries.ts';
@@ -60,7 +60,7 @@ import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
-import { askAgain, countWhole, lackingNotes } from './lacking-notes.ts';
+import { askAgain, countRepaired, lackingNotes, shownLacking } from './lacking-notes.ts';
 import type { AskedAgain } from './lacking-notes.ts';
 import { mendCarried, unmended } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
@@ -364,6 +364,7 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const queued = await queueWork(deps, input, drive, state, statePath);
   if (!queued.ok) return queued;
   if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
+  const shown = await shownLacking(deps.files, queued.value.state.drives[drive.id]);
   const done = await processQueue(deps, input, drive, queued.value.state, statePath);
   if (!done.ok) return done;
   const carried = await mendDrive(deps, drive.id, done.value);
@@ -372,7 +373,7 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const { unplaced } = queued.value;
   return ok({
     state: stamped.state,
-    mended: carried.mended + (await countWhole(deps.files, rewrittenBetween(queued.value.state.drives[drive.id], after))),
+    mended: carried.mended + (await countRepaired(deps.files, shown, queued.value.state.drives[drive.id], after)),
     summary: add(stamped.summary, { failed: unplaced.tried }),
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,

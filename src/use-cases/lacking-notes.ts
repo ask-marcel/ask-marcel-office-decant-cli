@@ -17,6 +17,10 @@ import type { Logger } from './ports/logger.ts';
 // The kinds whose original no older version kept beside the note, so only the library has the part left out.
 const KINDS: ReadonlySet<string | undefined> = new Set(['csv', 'eml', 'msg']);
 
+// Version 0.3.0 also lost each text file that a saved mail carried, and its note does not show that, so every saved mail
+// is converted once more.
+const LOST_FILES = 'eml';
+
 const isToMend = (note: string): boolean => oldLosses(note).length > 0 || holdsRawHtml(withoutFrontMatter(note));
 
 // The documents whose note lacks a part that version 0.3.0 left out, a big table or the quoted earlier mails, or
@@ -28,7 +32,7 @@ const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promi
     const note = noteOf(entry.outputs);
     if (note === undefined || !KINDS.has(extensionOf(entry.path))) continue;
     const text = await files.readText(note);
-    if (text.ok ? isToMend(text.value) : text.error.kind !== 'not-found') found.push(id);
+    if (text.ok ? extensionOf(entry.path) === LOST_FILES || isToMend(text.value) : text.error.kind !== 'not-found') found.push(id);
   }
   return found;
 };
@@ -36,16 +40,33 @@ const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promi
 export const lackingNotes = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> =>
   known.lacking?.filter((id) => known.items[id] !== undefined) ?? lookFor(files, known);
 
-// How many documents have a whole note now, of those that were converted once more. One whose new note still lacks a part
-// was not repaired, so it is not told as one. It is not asked for again: the converter would give the same.
-export const countWhole = async (files: Pick<Files, 'readText'>, rewritten: ReadonlyArray<ReadonlyArray<string>>): Promise<number> => {
-  let whole = 0;
-  for (const outputs of rewritten) {
-    const note = noteOf(outputs);
-    const text = note === undefined ? undefined : await files.readText(note);
-    if (text?.ok === true && !isToMend(text.value)) whole += 1;
+const outputsOf = (known: DriveState | undefined, id: string): ReadonlyArray<string> => known?.items[id]?.outputs ?? [];
+
+const noteIn = async (files: Pick<Files, 'readText'>, known: DriveState | undefined, id: string): Promise<string | undefined> => {
+  const note = noteOf(outputsOf(known, id));
+  const text = note === undefined ? undefined : await files.readText(note);
+  return text?.ok === true ? text.value : undefined;
+};
+
+// The documents to convert once more whose note shows that it lacks a part. Of a saved mail it does not always show.
+export const shownLacking = async (files: Pick<Files, 'readText'>, known: DriveState | undefined): Promise<ReadonlySet<string>> => {
+  const shown = new Set<string>();
+  for (const id of known?.lacking ?? []) if (isToMend((await noteIn(files, known, id)) ?? '')) shown.add(id);
+  return shown;
+};
+
+// How many documents have now what they lacked: a whole note in place of one that showed the lack, or more files than
+// before. One whose new note still lacks a part was not repaired, so it is not told as one. It is not asked for
+// again: the converter would give the same.
+export const countRepaired = async (files: Pick<Files, 'readText'>, shown: ReadonlySet<string>, before: DriveState | undefined, after: DriveState | undefined): Promise<number> => {
+  const left = new Set(after?.lacking);
+  const done = (before?.lacking ?? []).filter((id) => !left.has(id) && (shown.has(id) || outputsOf(after, id).length > outputsOf(before, id).length));
+  let repaired = 0;
+  for (const id of done) {
+    const note = await noteIn(files, after, id);
+    if (note !== undefined && !isToMend(note)) repaired += 1;
   }
-  return whole;
+  return repaired;
 };
 
 export type AskAgain = {
