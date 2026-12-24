@@ -51,6 +51,7 @@ import { writeDay } from './chat-day.ts';
 import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
 import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
+import type { SaveState } from './paced-states.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import { recordRows } from './record-rows.ts';
@@ -66,6 +67,8 @@ import type { LinkingNote, RefusedLinks, RefusedLinksDeps } from './refused-link
 export const CHATS_STATE_FILE = '.sync-state.json';
 
 export type SyncChatsDeps = Omit<ChatDayDeps, 'reader' | 'progress'> & {
+  // How the state is saved after each chat. Absent, it is written each time.
+  readonly saveState?: SaveState;
   readonly reader: ChatReader;
   readonly progress: Progress;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
@@ -341,7 +344,9 @@ const withOpened = (state: ChatsState, opened: ReadonlyArray<string>): ChatsStat
 });
 
 const save = async (deps: SyncChatsDeps, state: ChatsState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(`${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`, serializeChatsState({ ...state, lastRun: deps.clock.nowIso() }));
+  const path = `${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`;
+  const text = (): string => serializeChatsState({ ...state, lastRun: deps.clock.nowIso() });
+  const written = await (deps.saveState === undefined ? deps.files.writeText(path, text()) : deps.saveState(path, text));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 

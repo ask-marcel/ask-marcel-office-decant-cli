@@ -11,7 +11,10 @@ export const withSteadyWrites = (files: Files): Files => ({
   writeText: async (path, content) => {
     const text = path.endsWith('.md') ? withLineFeeds(content) : content;
     const held = await files.readText(path);
-    return held.ok && sameWrite(held.value, text) ? ok(undefined) : files.writeText(path, text);
+    // Only a note carries the time of its sync. Any other text, a state of many megabytes too, is compared
+    // as it is.
+    const same = held.ok && (path.endsWith('.md') ? sameWrite(held.value, text) : held.value === text);
+    return same ? ok(undefined) : files.writeText(path, text);
   },
   writeBytes: async (path, bytes) => {
     const held = await files.readBytes(path);
