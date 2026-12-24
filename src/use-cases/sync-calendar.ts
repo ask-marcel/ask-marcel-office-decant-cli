@@ -451,11 +451,17 @@ const planWindow = (
   return planned;
 };
 
+// An event that could not be read is named by the subject the state keeps for it, or by its id.
+const nameHeld = (state: CalendarState, id: string): string => {
+  const subject = state.events[id]?.subject ?? '';
+  return subject.length > 0 ? subject : id;
+};
+
 // The cursor holds while an event fails, so the delta names it again on every run, and it is fetched
 // again, nothing else saying whether it changed. It is named as a failure for three runs, then
 // given up on, and then it no longer holds the cursor: it is fetched by its id once a day (`dueAttempts`).
 const unread = (deps: SyncCalendarDeps, state: CalendarState, fetched: ReadonlyArray<Fetched>): Done => {
-  const failures = fetched.flatMap((entry) => (entry.failed === undefined ? [] : [{ id: entry.id, name: entry.id, reason: entry.failed }]));
+  const failures = fetched.flatMap((entry) => (entry.failed === undefined ? [] : [{ id: entry.id, name: nameHeld(state, entry.id), reason: entry.failed }]));
   const tried = triedReads(
     state.retry,
     fetched.filter((entry) => entry.failed === undefined).map((entry) => entry.id),
