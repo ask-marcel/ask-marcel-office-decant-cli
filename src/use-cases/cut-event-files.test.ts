@@ -202,6 +202,15 @@ describe('the list of files of an event that version 0.3.0 read only the first p
     expect(stateOf(files)).toMatchObject({ wholeLists: true });
   });
 
+  it('is named by the subject of the event when Microsoft gives neither the list nor the event', async () => {
+    const files = await leftBy030({ a: [PLAN] });
+
+    const ran = await sync(files, '2026-09-11T10:00:00Z', { refuseLists: true, failEvents: ['a'] });
+
+    expect([...ran.run.notes.failed, ...ran.run.notes.givenUp].map((entry) => entry.path)).toContain('Offsite');
+    expect([...ran.run.notes.failed, ...ran.run.notes.givenUp].map((entry) => entry.path)).not.toContain('a');
+  });
+
   it('has only the event that lacks a file written again', async () => {
     const events = { a: event('a', 'Offsite'), b: event('b', 'Standup') };
     const files = await leftBy030({ a: [PLAN], b: [PLAN] }, events);
