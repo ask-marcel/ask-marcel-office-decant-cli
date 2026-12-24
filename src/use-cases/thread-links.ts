@@ -7,7 +7,7 @@ import type { LinkedRecord } from '../domain/mail-state.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { GONE_REASON, NO_ACCESS_REASON, cutArchiveEntry, skipReason, unreadReason, withLastRead, withPerhapsLastRead } from '../domain/report.ts';
+import { GONE_REASON, NO_ACCESS_REASON, partEntries, skipReason, unreadReason, withLastRead, withPerhapsLastRead } from '../domain/report.ts';
 import { contentHash } from '../domain/content-hash.ts';
 import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import { linkDestination } from '../domain/markdown-link.ts';
@@ -74,8 +74,9 @@ type Pulled = {
   readonly refused?: true;
   // The thread holds good text of it, which stays: it is all there is left.
   readonly keepsText?: true;
-  // The files a zip the library read in part kept back, which only the report names: the zip was read.
-  readonly leftOut?: ReportEntry;
+  // The files a zip the library read in part kept back, or the sheets too large for a note, which only
+  // the report names: the document was read.
+  readonly leftOut?: ReadonlyArray<ReportEntry>;
   // The version of the document whose files this write holds, pulled now or kept from the write before.
   readonly version?: string;
   // Kept as the write before left it: the source has the version the thread pulled then.
@@ -242,7 +243,7 @@ const followLink = async (deps: LinkDeps, following: Following, message: Linking
   // Named with the message that linked it and its link, so that a program can ask its owner for it.
   const linkedBy = { messageId: message.id, url: link.url };
   if (pulled.skipped !== undefined) following.skipped.push({ ...pulled.skipped, ...linkedBy });
-  if (pulled.leftOut !== undefined) following.skipped.push(pulled.leftOut);
+  following.skipped.push(...(pulled.leftOut ?? []));
   const missed = pulled.failed ?? pulled.partly;
   if (missed !== undefined) following.failed.push({ ...missed, ...linkedBy });
   if (pulled.refused === true) following.refused.push({ driveId: link.driveId, itemId: link.itemId });
@@ -473,10 +474,9 @@ const leftOutNow = async (name: string, reason: string, room: Room): Promise<Pul
 
 // What the report says of a document that landed and was not read whole: the files an archive kept back, a
 // damaged PDF, or one that a password closes now, whose earlier version could be read.
-const leftOutOf = (name: string, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, room: Room): Pick<Pulled, 'leftOut'> => {
-  if (outcome.leftOut !== undefined) return { leftOut: cutArchiveEntry(name, outcome.leftOut) };
-  if (outcome.unread === undefined || (outcome.unread === 'protected' && !room.made())) return {};
-  return { leftOut: { path: name, reason: room.said(unreadReason(outcome.unread)) } };
+const leftOutOf = (name: string, outcome: Extract<ConvertOutcome, { readonly kind: 'converted' }>, room: Room): ReadonlyArray<ReportEntry> => {
+  if (outcome.unread === undefined || (outcome.unread === 'protected' && !room.made())) return partEntries(name, outcome);
+  return [{ path: name, reason: room.said(unreadReason(outcome.unread)) }];
 };
 
 // A document that landed without its pictures or its pages is named as failed. Its version is not
@@ -521,7 +521,7 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   });
   // An archive the library read in part lands, and what it left in the archive goes to the report.
   if (outcome.kind === 'converted')
-    return { record: { paths: outcome.outputs }, lastModified, modifiedBy, ...landedAs(name, version, outcome.lost), ...leftOutOf(name, outcome, room) };
+    return { record: { paths: outcome.outputs }, lastModified, modifiedBy, ...landedAs(name, version, outcome.lost), leftOut: leftOutOf(name, outcome, room) };
   deps.logger.warn(outcome.kind === 'skipped' ? 'linked.skipped' : 'linked.failed', { itemId, name, cause: causeKind(outcome.reason) });
   if (outcome.kind === 'failed') {
     await room.undo();

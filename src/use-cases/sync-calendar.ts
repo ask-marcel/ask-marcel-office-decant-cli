@@ -56,7 +56,8 @@ import {
   recordAttempt,
   triedReads,
 } from '../domain/retry-ledger.ts';
-import { withGaveUp } from '../domain/report.ts';
+import { largeSheets } from '../domain/library-hints.ts';
+import { partEntries, withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Attempts } from '../domain/retry-ledger.ts';
 import { dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
@@ -213,8 +214,10 @@ const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachmen
         renderEventAttachment({ event, name: attachment.name, contentType: attachment.contentType, size: attachment.size, text: text.value, syncedAt: deps.clock.nowIso() })
       )
     : text;
-  if (written.ok) return { kept: true };
-  const note = { path: `${event.subject}/${attachment.name}`, reason: written.error.message };
+  const named = `${event.subject}/${attachment.name}`;
+  const sheets = text.ok ? largeSheets(text.value) : [];
+  if (written.ok) return { kept: true, skipped: sheets.length === 0 ? undefined : partEntries(named, { tooLarge: sheets })[0] };
+  const note = { path: named, reason: written.error.message };
   return written.error.kind === 'unrenderable'
     ? { kept: false, skipped: note }
     : { kept: earlier.includes(path), failed: note, busy: isBusy(`${written.error.kind}: ${written.error.message}`) };
