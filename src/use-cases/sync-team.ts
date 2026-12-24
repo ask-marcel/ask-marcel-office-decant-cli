@@ -4,6 +4,7 @@ import { INDEX_FILE } from '../domain/index-page.ts';
 import { postTitle } from '../domain/channel-post.ts';
 import { safeSegment, sameIgnoringCase } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Change } from '../domain/change-row.ts';
 import { postRemoved, postWritten } from '../domain/channel-changes.ts';
@@ -34,7 +35,19 @@ import type { StepError } from './ports/step-error.ts';
 import type { ChannelSummary, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
-import { clearAttempt, dueAttempts, forgetAttempts, gaveUpNotes, givenUpNotes, isGivenUp, lastAsked, nextAttempt, recordAttempt } from '../domain/retry-ledger.ts';
+import {
+  clearAttempt,
+  cursorWaited,
+  dueAttempts,
+  forgetAttempts,
+  gaveUpNotes,
+  givenUpNotes,
+  holdsCursor,
+  isGivenUp,
+  lastAsked,
+  nextAttempt,
+  recordAttempt,
+} from '../domain/retry-ledger.ts';
 import type { Attempt } from '../domain/retry-ledger.ts';
 import { dayOfRun, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
@@ -151,8 +164,8 @@ const notPosted = async (context: ChannelContext, state: TeamState, post: Channe
   const { deps, channel } = context;
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
   const failure = nextAttempt(state.retry?.[post.id], post.lastModified, reportName(channel, title), reason, dayOfRun(deps.clock.nowIso()));
-  // Out of tries, the post is looked for in its channel, whatever the channel is called by then.
-  const attempt = isGivenUp(failure, post.lastModified) ? { ...failure, place: channel.id } : failure;
+  // The cursor waits for it no longer: the post is looked for in its channel, whatever that is called by then.
+  const attempt = cursorWaited(failure) ? { ...failure, place: channel.id } : failure;
   // Out of tries now: named under its own heading, not as a failure the next run will try again.
   const notes = isGivenUp(attempt, post.lastModified) ? {} : { failed: [{ path: reportName(channel, title), reason }] };
   return { apply: (carried) => ({ ...carried, retry: recordAttempt(carried.retry, post.id, attempt) }), counted: { failed: 1 }, notes };
@@ -257,8 +270,7 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
   archived: [...notes.archived, ...results.flatMap((done) => done.notes.archived ?? [])],
 });
 
-// `whole` names the channels that this run read from their start.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: TeamState; readonly whole: ReadonlyArray<string> };
+type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: TeamState };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   ...carried,
@@ -313,39 +325,66 @@ const writePosts = async (context: ChannelContext, carried: Progressing, planned
   return ok(progressing);
 };
 
-// The cursor moves only once every post the delta reported has landed. A post that failed to
-// render is not in the ledger, so a cursor that moved past it would never ask for it again; kept
-// where it was, the next run re-reads the delta, skips by `lastModified` what already landed, and
-// tries the one that did not once more. A post that never renders keeps its channel re-reading
-// the delta every run, and the report names it every run, which is the honest price.
+// The cursor waits for a post that failed to render, three runs: the next run re-reads the delta, skips by
+// `lastModified` what already landed, and tries the one that did not once more. Then it goes on, and the
+// post is looked for by its id: one post that never renders does not have its channel read again on every run.
 const cursorAfter = (before: Progressing, after: Progressing, deltaLink: string | undefined): string | undefined =>
-  after.summary.failed > before.summary.failed ? undefined : deltaLink;
+  holdsCursor(before.state.retry, after.state.retry) ? undefined : deltaLink;
 
-// Whether a post given up on is one of this channel. An entry of version 0.3.0 holds no id of its channel,
-// only the name the channel had then.
-const isOf = (attempt: Attempt, state: TeamState, channel: ChannelSummary): boolean => {
-  if (attempt.place !== undefined) return attempt.place === channel.id;
-  return [channel.name, state.channels[channel.id]?.name ?? channel.name].some((name) => attempt.name.startsWith(`${name}/`));
-};
-
-// `own` are the posts of this channel given up on and not asked for today. `lost` are those of a channel
-// that has another name now, and no id: each channel is searched for them. The cursor went past them all,
-// so only a read of the channel from the start names them again: once a day, while there is one.
+// `own` are the posts of this channel that the cursor went past, and that are still to be asked for. `lost`
+// are those of version 0.3.0, which kept no id of their channel but the name it had, and a name can go to
+// another channel: each channel is searched one time for them. Only a read of the channel from its start
+// names them again: once a day for a post given up, while there is one.
 type DuePosts = { readonly own: ReadonlyArray<string>; readonly lost: ReadonlyArray<string> };
 
-const duePosts = (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState, channel: ChannelSummary): DuePosts => {
+const duePosts = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSummary): DuePosts => {
   const due = dueAttempts(state.retry, dayOfRun(deps.clock.nowIso())).flatMap((id) => {
     const attempt = state.retry?.[id];
-    return attempt?.asked === undefined ? [] : [{ id, attempt }];
+    return attempt === undefined ? [] : [{ id, attempt }];
   });
   return {
-    own: due.filter(({ attempt }) => isOf(attempt, state, channel)).map(({ id }) => id),
-    lost: due.filter(({ attempt }) => attempt.place === undefined && !input.channels.some((one) => isOf(attempt, state, one))).map(({ id }) => id),
+    own: due.filter(({ attempt }) => attempt.place === channel.id).map(({ id }) => id),
+    lost: due.filter(({ attempt }) => isLost(attempt) && attempt.searched?.includes(channel.id) !== true).map(({ id }) => id),
   };
 };
 
-// What the read of a channel brought, and whether it was read from its start.
-type PostsRead = { readonly delta: PostsDelta; readonly whole: boolean };
+const isLost = (attempt: Attempt): boolean => attempt.asked !== undefined && attempt.place === undefined;
+
+// What a read of the channel from its start says of the posts with no known channel: one it names is of this
+// channel, whether this run could write it or not, and any other is not.
+const searchedFor = (state: TeamState, channel: ChannelSummary, lost: ReadonlyArray<string>, posts: ReadonlyArray<ChannelPost>): TeamState => {
+  const retry = lost.reduce<TeamState['retry']>((ledger, id) => {
+    const attempt = ledger?.[id];
+    if (attempt === undefined || !isLost(attempt)) return ledger;
+    const held = posts.some((post) => post.id === id);
+    return recordAttempt(ledger, id, held ? { ...attempt, place: channel.id } : { ...attempt, searched: [...(attempt.searched ?? []), channel.id] });
+  }, state.retry);
+  return { ...state, retry };
+};
+
+// The channels in the order of the run: those with posts to ask for again at the end, the one that waits
+// longest first, so three channels that never answer do not keep the others from their turn.
+const inTurn = (deps: SyncTeamDeps, state: TeamState, channels: ReadonlyArray<ChannelSummary>): ReadonlyArray<ChannelSummary> =>
+  lastTriesLast(
+    channels,
+    (channel) =>
+      duePosts(deps, state, channel)
+        .own.map((id) => state.retry?.[id]?.asked ?? '')
+        .toSorted(compareText)[0]
+  );
+
+// The posts of a channel that did not answer were asked for on this day, in vain.
+const askedInVain = (deps: SyncTeamDeps, state: TeamState, own: ReadonlyArray<string>): TeamState => {
+  const asked = dayOfRun(deps.clock.nowIso());
+  const retry = own.reduce<TeamState['retry']>((ledger, id) => {
+    const attempt = ledger?.[id];
+    return attempt === undefined ? ledger : recordAttempt(ledger, id, { ...attempt, asked });
+  }, state.retry);
+  return { ...state, retry };
+};
+
+// What the read of a channel brought, whether it was read from its start, and whether that read was refused.
+type PostsRead = { readonly delta: PostsDelta; readonly whole: boolean; readonly refused?: true };
 
 const joined = (drained: PostsDelta, whole: PostsDelta): PostsRead => ({ delta: { ...whole, posts: latestById([...drained.posts, ...whole.posts]) }, whole: true });
 
@@ -354,7 +393,7 @@ const joined = (drained: PostsDelta, whole: PostsDelta): PostsRead => ({ delta: 
 const withoutWhole = (deps: SyncTeamDeps, channel: ChannelSummary, onCursor: PostsRead, error: TeamReaderError, owed: boolean): Result<PostsRead, TeamReaderError> => {
   if (owed || error.kind === 'auth') return err(error);
   deps.logger.warn('team.posts-not-asked', { channel: channel.id, cause: error.kind });
-  return ok(onCursor);
+  return ok({ ...onCursor, refused: true });
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back
@@ -400,12 +439,10 @@ const writeIndex = async (context: ChannelContext, state: TeamState): Promise<vo
   if (!written.ok) deps.logger.warn('index.failed', { path, cause: written.error.kind });
 };
 
-// A channel with no access counts as read whole: a post in it cannot come.
 const noAccess = (carried: Progressing, channel: ChannelSummary): Progressing => {
   const note = { path: channel.name, reason: NO_ACCESS_REASON, place: channel.name };
   return {
     ...carried,
-    whole: [...carried.whole, channel.id],
     summary: { ...carried.summary, skipped: carried.summary.skipped + 1 },
     notes: { ...carried.notes, skipped: [...carried.notes.skipped, note] },
   };
@@ -426,14 +463,15 @@ const unread = (deps: SyncTeamDeps, carried: Progressing, channel: ChannelSummar
 
 const syncChannel = async (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, channel: ChannelSummary): Promise<Result<Progressing, StepError>> => {
   const context: ChannelContext = { deps, input, channel, roots: channelRoots(deps, input.team, channel) };
-  const { own, lost } = duePosts(deps, input, carried.state, channel);
+  const { own, lost } = duePosts(deps, carried.state, channel);
   const read = await postsFor(deps, input, channel, carried.state.channels[channel.id], own.length + lost.length > 0);
   if (!read.ok) return read.error.kind === 'auth' ? failed('postsDelta', read.error.kind, read.error.message) : unread(deps, carried, channel, read.error);
-  return filePosts(context, carried, read.value, own);
+  const known = read.value.refused === true ? { ...carried, state: askedInVain(deps, carried.state, own) } : carried;
+  return filePosts(context, known, read.value, { own, lost });
 };
 
-// What the read of the channel brought, on disk and in the state. `own` are the posts asked for again.
-const filePosts = async (context: ChannelContext, carried: Progressing, read: PostsRead, own: ReadonlyArray<string>): Promise<Result<Progressing, StepError>> => {
+// What the read of the channel brought, on disk and in the state. `due` are the posts asked for again.
+const filePosts = async (context: ChannelContext, carried: Progressing, read: PostsRead, due: DuePosts): Promise<Result<Progressing, StepError>> => {
   const { deps, input, channel } = context;
   const { delta, whole } = read;
   const work = channelWork(carried.state, channel.id, delta.posts, input.since, dayOfRun(deps.clock.nowIso()));
@@ -450,28 +488,39 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   );
   if (!goneRows.ok) return err(goneRows.error);
   // One the read from the start no longer brings, gone or out of reach, has nothing left to ask for.
-  const missing = whole ? own.filter((id) => !work.write.some((post) => post.id === id)) : [];
+  const missing = whole ? due.own.filter((id) => !work.write.some((post) => post.id === id)) : [];
   const folded = forgetting(fold(written.value, gone), delta.posts, missing);
-  const done = { ...folded, state: withMarks(folded.state, channel.id, delta.posts), whole: whole ? [...carried.whole, channel.id] : carried.whole };
+  const searched = whole ? searchedFor(folded.state, channel, due.lost, delta.posts) : folded.state;
+  const done = { ...folded, state: withMarks(searched, channel.id, delta.posts) };
   await writeIndex(context, done.state);
   return ok({ ...done, state: withChannelCursor(done.state, channel.id, channel.name, cursorAfter(carried, done, delta.deltaLink), input.since) });
 };
 
-// A post of no known channel that no channel holds, all of them read from their start, is gone.
-const withoutLost = (deps: SyncTeamDeps, input: SyncTeamInput, done: Progressing): Progressing => {
-  const [first] = input.channels;
-  if (first === undefined || !input.channels.every((channel) => done.whole.includes(channel.id))) return done;
-  return { ...done, state: { ...done.state, retry: forgetAttempts(done.state.retry, duePosts(deps, input, done.state, first).lost) } };
+// A post of no known channel is gone when each channel of the team in this copy was searched, in this run or
+// in one before. A run can take a part of them, and one that gives no access now can give it back.
+const withoutLost = (done: Progressing): Progressing => {
+  const channels = Object.keys(done.state.channels);
+  const gone = Object.entries(done.state.retry ?? {}).filter(([, attempt]) => isLost(attempt) && channels.every((id) => attempt.searched?.includes(id) === true));
+  return {
+    ...done,
+    state: {
+      ...done.state,
+      retry: forgetAttempts(
+        done.state.retry,
+        gone.map(([id]) => id)
+      ),
+    },
+  };
 };
 
 const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState): Promise<Result<Progressing, StepError>> => {
-  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state, whole: [] };
-  for (const channel of input.channels) {
+  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state };
+  for (const channel of inTurn(deps, state, input.channels)) {
     const synced = await syncChannel(deps, input, progressing, channel);
     if (!synced.ok) return synced;
     progressing = synced.value;
   }
-  return ok(withoutLost(deps, input, progressing));
+  return ok(withoutLost(progressing));
 };
 
 // A day given by hand before the one a chosen channel was read under gets the old posts again: the mark
