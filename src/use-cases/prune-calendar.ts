@@ -4,13 +4,20 @@ import { CALENDAR_NAME, parseCalendarState, serializeCalendarState, withoutEvent
 import { calendarUnits } from '../domain/prune-calendar.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
 import { withPruneMark, withoutAge } from '../domain/prune-mark.ts';
+import { clearAttempt } from '../domain/retry-ledger.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import { readState, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import { CALENDAR_STATE_FILE, calendarRoot } from './sync-calendar.ts';
 
-const withoutEvents = (state: CalendarState, pruned: ReadonlyArray<PruneUnit>): CalendarState =>
-  pruned.reduce((carried, unit) => withoutAge(withoutEvent(carried, unit.row.key), unit.row.key), state);
+// A pruned event leaves its attempts too: a sync would go on to ask for the file it could not read, and
+// name it, for a note that is gone.
+const withoutOne = (state: CalendarState, id: string): CalendarState => {
+  const left = withoutAge(withoutEvent(state, id), id);
+  return left.retry?.[id] === undefined ? left : { ...left, retry: clearAttempt(left.retry, id) };
+};
+
+const withoutEvents = (state: CalendarState, pruned: ReadonlyArray<PruneUnit>): CalendarState => pruned.reduce((carried, unit) => withoutOne(carried, unit.row.key), state);
 
 // The agenda lists occurrences of the calendar, not notes of the store: the line of a pruned event
 // stays, with no note, as a sync writes an occurrence whose note the store does not hold.

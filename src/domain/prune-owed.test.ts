@@ -50,6 +50,22 @@ describe('an old item that is owed another try stays, and one beside it that is 
     expect(verdicts(calendarUnits(state, 'kb'))).toEqual([STAYS, { kind: 'prune', age: end.end }]);
   });
 
+  it('an event out of tries for a file of it is aged by its own end, and one out of tries at a newer version stays', () => {
+    const event = { file: 'kb/Calendar/budget.md', outputs: [], lastModified: '2026-09-01T09:00:00Z', subject: 'Budget' };
+    const end = { end: '2026-09-01T10:00:00Z' };
+    const out = { ...OWED, attempts: 3 };
+    const retry = {
+      file: { ...out, version: event.lastModified },
+      waits: { ...OWED, version: event.lastModified },
+      newer: { ...out, version: '2026-09-05T09:00:00Z' },
+      unread: { ...out, version: 'unread' },
+    };
+    const each = <T>(value: T): Readonly<Record<string, T>> => Object.fromEntries(Object.keys(retry).map((id) => [id, value]));
+    const state = { ...emptyCalendarState(), events: each(event), ages: each(end), retry };
+
+    expect(verdicts(calendarUnits(state, 'kb'))).toEqual([{ kind: 'prune', age: end.end }, STAYS, STAYS, STAYS]);
+  });
+
   it('a task of To Do and a task of Planner', () => {
     const ages = { owed: { completed: '2026-10-01' }, settled: { completed: '2026-10-01' } };
     const done = (status: string): { readonly file: string; readonly marks: { readonly status: string } } => ({ file: 'kb/tasks/send.md', marks: { status } });
