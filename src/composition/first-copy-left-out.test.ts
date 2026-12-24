@@ -86,18 +86,19 @@ describe('what a new list of the sites does not have and no later run asks for',
     expect(named).toEqual([1, 0, 1, 0, 0]);
   });
 
-  it('is not kept as told when the run is stopped before it said it', async () => {
-    const old = JSON.stringify({ version: 1, listedAt: '2026-10-01T08:00:00Z', sites: [SITE] });
+  it.each(['1', 'all', 'u'])('is not kept as told when a picker run with "%s" is stopped before it said it', async (choice) => {
     const files = liveFiles();
-    files.written.set('kb/.sites.json', old);
-    const stopping = { ...files, writeText: async (path: string, text: string) => (path.endsWith('.sync-state.json') ? stop() : files.writeText(path, text)) };
-    const world = worldOf(stopping);
-    world.leftOut = LEFT_OUT;
+    const world = worldOf(files);
+    world.short = BUSY;
+    await run(world, EVERY);
 
-    await expect(run(world, {}, ['1', '1'])).rejects.toThrow('the computer stopped');
+    [world.short, world.leftOut] = [undefined, LEFT_OUT];
+    const stopping = { ...files, writeText: async (path: string, text: string) => (path.endsWith('.sites.json') ? files.writeText(path, text) : stop()) };
+    const shown: string[] = [];
+    await expect(run({ ...world, files: stopping }, {}, [choice, '1'], shown)).rejects.toThrow('the computer stopped');
 
-    expect(files.written.get('kb/.sites.json')).toBe(old);
-    expect(naming(await run({ ...world, files }, EVERY))).toHaveLength(1);
+    const after = await run(world, EVERY);
+    expect([...shown, ...after.shown].filter((text) => text.includes(PLACE))).toHaveLength(1);
   });
 
   it('a list that came in part and is shorter changes only what was told in the stored one', async () => {
