@@ -34,14 +34,16 @@ const kindOf = (id: string): ChatKind => {
 
 const PERSON = '8:orgid:';
 
-const idOf = (member: unknown): string => firstText(readString(member, 'objectId'), readString(member, 'mri')?.replace(PERSON, ''));
+// One entry can carry two ids, and either can be the one of the person.
+const idsOf = (member: unknown): ReadonlyArray<string | undefined> => [readString(member, 'objectId'), readString(member, 'mri')?.replace(PERSON, '')];
 
 // The signed-in person is a member of every chat, and a chat named after them names nothing. A member
 // from another organisation can come with an id and nothing else. An id is no name for a chat, so it is kept apart.
 const othersOf = (raw: unknown, ownId: string | undefined): Pick<Chat, 'members' | 'nameless'> => {
   const others = (Array.isArray(raw) ? raw : [])
-    .map((member: unknown) => ({ id: idOf(member), name: firstText(readString(member, 'displayName'), readString(member, 'email')) }))
-    .filter(({ id }) => id !== ownId);
+    .map((member: unknown) => ({ ids: idsOf(member), name: firstText(readString(member, 'displayName'), readString(member, 'email')) }))
+    .filter(({ ids }) => ownId === undefined || !ids.some((id) => id?.toLowerCase() === ownId.toLowerCase()))
+    .map(({ ids, name }) => ({ id: firstText(...ids), name }));
   const nameless = others.flatMap(({ id, name }) => (name === '' && id !== '' ? [id] : []));
   return { members: others.flatMap(({ name }) => (name === '' ? [] : [name])), ...(nameless.length === 0 ? {} : { nameless }) };
 };
