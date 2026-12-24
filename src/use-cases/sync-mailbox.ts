@@ -52,7 +52,7 @@ import {
   withTitles,
 } from '../domain/mail-state.ts';
 import { searchRemark } from '../domain/lost-mail.ts';
-import { joinedUnresolved, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
+import { joinedUnresolved, notFoundIn, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
@@ -317,6 +317,8 @@ type Conversation = {
   readonly marks: ReadonlyArray<SweptMarks>;
   // An open follow-up flag or an unsent draft among its messages: a cause to bring a pruned thread back.
   readonly live: boolean;
+  // Those of its messages that Microsoft did not find when the run before asked.
+  readonly notFound?: ReadonlyArray<string>;
 };
 
 // Ordered rather than compared in place. `inReceivedOrder` already settles a tie by message id, so
@@ -389,13 +391,23 @@ type Resolving = { readonly state: MailboxState; readonly busy?: string };
 const refusesAll = (error: MailReaderError): boolean => isBusyKind(error.kind) || error.kind === 'auth';
 
 const keptUnresolved = (state: MailboxState, conversation: Conversation, reason: string): MailboxState =>
-  withUnresolved(state, conversation.id, { messageIds: conversation.messageIds, last: conversation.last, subject: conversation.subject, live: conversation.live, reason });
+  withUnresolved(state, conversation.id, {
+    messageIds: conversation.messageIds,
+    last: conversation.last,
+    subject: conversation.subject,
+    live: conversation.live,
+    reason,
+    ...notFoundIn(conversation.notFound ?? []),
+  });
 
 // A conversation whose headers are refused is kept: without its root it cannot be filed, since the root
 // names a folder that is never renamed, and a conversation Exchange split off could never join it. A
-// message that is gone is passed over for the next one, and a conversation with none left is let go: a
-// message that only moved comes back from its new folder under a new id.
+// message that is not found is passed over for the next one, and is gone when the next run does not find it
+// either: Microsoft can say so one time of a message that is there. A conversation with none left is let
+// go: a message that only moved comes back from its new folder under a new id.
 const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, conversation: Conversation): Promise<Resolving> => {
+  const before = new Set(conversation.notFound);
+  let left = conversation;
   for (const messageId of conversation.messageIds) {
     const headers = await deps.reader.messageHeaders(messageId);
     if (headers.ok) {
@@ -403,12 +415,20 @@ const resolveThread = async (deps: SyncMailboxDeps, state: MailboxState, convers
       return { state: withConversation(state, conversation.id, { threadId: threadIdOf(root), root }) };
     }
     deps.logger.warn('thread.unresolved', { conversationId: conversation.id, cause: headers.error.kind });
-    if (notFound(headers.error)) continue;
-    const kept = keptUnresolved(state, conversation, headers.error.message);
-    return refusesAll(headers.error) ? { state: kept, busy: headers.error.message } : { state: kept };
+    if (!notFound(headers.error)) {
+      const kept = keptUnresolved(state, left, headers.error.message);
+      return refusesAll(headers.error) ? { state: kept, busy: headers.error.message } : { state: kept };
+    }
+    left = before.has(messageId) ? withoutMessage(left, messageId) : { ...left, notFound: [...(left.notFound ?? []), messageId] };
   }
-  return { state };
+  return { state: left.messageIds.length === 0 ? state : keptUnresolved(state, left, 'Microsoft 365 did not find the message') };
 };
+
+const withoutMessage = (conversation: Conversation, messageId: string): Conversation => ({
+  ...conversation,
+  messageIds: conversation.messageIds.filter((id) => id !== messageId),
+  notFound: conversation.notFound?.filter((id) => id !== messageId),
+});
 
 // The conversations an earlier run could not resolve, to ask for again, without the messages this sweep
 // says were removed. They come after the new ones: a conversation refused on every day does not keep a new

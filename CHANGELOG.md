@@ -65,7 +65,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   does not have it.
 - **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
   with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
-  conversation as failed, with exit code 3, and each next run asks for it again until it is filed.
+  conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A message that
+  Microsoft 365 does not find is asked for one more time in the next run, before it counts as deleted.
 - **The first update after 0.3.0 looks one time for mail that 0.3.0 did not copy.** It reads the list of the whole
   mailbox, with one question to Microsoft 365 for 100 messages, and files each conversation that is missing. It does
   not write again the mail that is there. A line on the screen says how many conversations were missing. A run that is

@@ -1968,7 +1968,8 @@ revisited. A message arriving late, older than anything already held, would othe
 a different root and rename a folder already on disk. A conversation whose headers cannot be read
 is not filed under a guess. The run names it as failed, keeps it in its state, and each next run asks for it
 again until it is filed. When Microsoft 365 is busy for three conversations in a row, the run asks for no
-more of them and keeps the rest for the next run. New conversations come first.
+more of them and keeps the rest for the next run. New conversations come first. When Microsoft 365 answers that
+it does not have the message, the next run asks one more time before the message counts as deleted.
 
 Version 0.3.0 could miss such a conversation and did not write down which one. So the first run of a later
 version looks one time for mail that is missing. It reads the list of each folder from the start, or from the
