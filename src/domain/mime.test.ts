@@ -297,6 +297,7 @@ describe('a text file that a saved email carried', () => {
     ['text/html', 'inline; filename="Agenda.html"', 'Agenda.html', 'text/html'],
     ['text/plain; name="notes.txt"', 'inline', 'notes.txt', 'text/plain'],
     ['text/calendar; method=REQUEST', 'inline', 'part-2.ics', 'text/calendar'],
+    ['text/css', 'inline', 'part-2.css', 'text/css'],
   ])('is one of its files, sent as %s and %s', (type, disposition, name, contentType) => {
     const read = partOf(`Content-Type: ${type}`, `Content-Disposition: ${disposition}`);
 
