@@ -96,7 +96,9 @@ describe('a list of chats that Teams cuts short', () => {
     };
     const cutShort = 'Teams said that there are more chats, and gave no way to ask for them, so another chat can have this name';
 
-    expect(await answer([BUDGET], 'Venue')).toBe(`no chat in the list that Teams gave is named Venue. ${cutShort}`);
+    expect(await answer([BUDGET], 'Venue')).toBe('no chat in the list that Teams gave is named Venue. Teams said that there are more chats, and gave no way to ask for them');
+    expect((await ask(createFilesFake(), [BUDGET], true, { chat: 'Venue' })).done).toMatchObject({ error: { cause: 'list-cut', status: 413 } });
+    expect((await ask(createFilesFake(), [BUDGET], false, { chat: 'Venue' })).done).toMatchObject({ error: { cause: 'bad-choice' } });
     expect(await answer([BUDGET], 'Venue', false)).toBe('no chat of yours is named Venue');
     expect(await answer([first, second], 'Offsite')).toBe(`Offsite names 2 chats, give more of the name or the id: Offsite one; Offsite two. ${cutShort}`);
     expect(await answer([first], 'Offsite')).toBe(`Offsite is a part of one name, give the whole name or the id: Offsite one. ${cutShort}`);
