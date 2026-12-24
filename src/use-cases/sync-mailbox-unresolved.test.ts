@@ -188,13 +188,49 @@ describe('a message that is gone when its headers are asked for', () => {
     expect(first.rendered).toEqual(['conv-a']);
   });
 
-  it('leaves nothing to ask for when it was the only one', async () => {
+  it('is asked for one more time in the next run, and files the conversation when it is there after all', async () => {
     const files = createFilesFake();
 
     const first = await run(files, { messages: [message('a')], refuse: { a: GONE } });
+    const second = await run(files);
 
-    expect(first.run.summary.failed).toBe(0);
+    expect(first.run.notes.failed).toEqual([{ path: 'thread Budget a', reason: 'its headers could not be read: Microsoft 365 did not find the message' }]);
+    expect(second.rendered).toEqual(['conv-a']);
+  });
+
+  it('leaves nothing to ask for when it was the only one, and the next run does not find it either', async () => {
+    const files = createFilesFake();
+    await run(files, { messages: [message('a')], refuse: { a: GONE } });
+
+    const second = await run(files, { refuse: { a: GONE } });
+
+    expect(second.asked).toEqual(['a']);
+    expect(second.run.summary.failed).toBe(0);
     expect(stateOf(files)['unresolved']).toBeUndefined();
+  });
+
+  it('has its own two tries: another message of the conversation that is not found later is asked for once more', async () => {
+    const files = createFilesFake();
+    const later = message('b', { conversationId: 'conv-a', received: '2026-09-09T09:00:00Z' });
+    await run(files, { messages: [message('a'), later], refuse: { a: GONE, b: BUSY } });
+
+    const second = await run(files, { refuse: { a: GONE, b: GONE } });
+    const third = await run(files);
+
+    expect(second.asked).toEqual(['a', 'b']);
+    expect(second.run.summary.failed).toBe(1);
+    expect(third.asked).toEqual(['b']);
+    expect(third.rendered).toEqual(['conv-a']);
+  });
+
+  it('keeps its first try when a sweep brings another message in between', async () => {
+    const files = createFilesFake();
+    const later = message('b', { conversationId: 'conv-a', received: '2026-09-09T09:00:00Z' });
+    await run(files, { messages: [message('a')], refuse: { a: GONE } });
+
+    await run(files, { messages: [later], refuse: { a: GONE, b: GONE } });
+
+    expect(stateOf(files)['unresolved']).toMatchObject({ 'conv-a': { messageIds: ['b'], notFound: ['b'] } });
   });
 
   it('is asked for no more once a sweep says it was removed', async () => {
@@ -329,6 +365,7 @@ describe('the kept conversations of a state, read back', () => {
 
   it('are whole entries, with nothing for what is no text', () => {
     expect(parseUnresolved({ x: whole })).toStrictEqual({ unresolved: { x: whole } });
+    expect(parseUnresolved({ x: { ...whole, notFound: ['a', 5] } })).toStrictEqual({ unresolved: { x: { ...whole, notFound: ['a'] } } });
     expect(parseUnresolved({ x: { messageIds: ['a', 5], last: 1 } })).toStrictEqual({ unresolved: { x: { messageIds: ['a'], last: '', subject: '', live: false, reason: '' } } });
   });
 

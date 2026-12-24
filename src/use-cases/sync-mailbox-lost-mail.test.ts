@@ -81,14 +81,18 @@ describe('the first run of a copy that version 0.3.0 kept', () => {
     expect(next.rendered).toEqual(['conv-c']);
   });
 
-  it('does not say that it asks again for a conversation that is gone from the mailbox', async () => {
+  it('says that it asks again only for what the next runs ask for', async () => {
     const mailbox = { inbox: [message('a'), message('b'), message('c')] };
+    // A run before did not find `a`: when this one does not either, it is gone.
+    const unresolved = { 'conv-a': { messageIds: ['a'], last: '2026-09-08T09:00:00Z', subject: 'Budget', live: false, reason: 'x', notFound: ['a'] } };
 
-    const gone = await run(copyOf(['inbox']), { mailbox, headers: { a: GONE } });
-    const both = await run(copyOf(['inbox']), { mailbox, headers: { a: GONE, b: BUSY } });
+    const gone = await run(copyOf(['inbox'], [], { unresolved }), { mailbox, headers: { a: GONE } });
+    const both = await run(copyOf(['inbox'], [], { unresolved }), { mailbox, headers: { a: GONE, b: BUSY } });
+    const first = await run(copyOf(['inbox']), { mailbox, headers: { a: GONE } });
 
     expect(gone.run.remark).toBe(`${SAID} 3 conversations were missing, and the copy has 2 of them now.`);
     expect(both.run.remark).toBe(`${SAID} 3 conversations were missing, and the copy has 1 of them now. The next runs ask for 1 of them again.`);
+    expect(first.run.remark).toBe(`${SAID} 3 conversations were missing, and the copy has 2 of them now. The next runs ask for the others again.`);
   });
 
   it('brings back no conversation that a prune let go, but one with an open flag', async () => {
