@@ -107,3 +107,38 @@ describe('a link of a mail that did not lead to its file', () => {
     ]);
   });
 });
+
+describe('a linked file that was copied before, and that the source refuses now', () => {
+  const REPORT_CARD = `kb/Mailbox/threads/${THREAD_FOLDER}/_linked/Report.docx.md`;
+  const reader = {
+    conversations: { [CONV]: [message()] },
+    bodies: LINK_BODIES,
+    links: { m1: [{ url: 'https://contoso.sharepoint.com/x', driveId: 'b!one', itemId: '01ABC', name: 'Report.docx' }] },
+  };
+  const refusedLater = async (card: string): Promise<Rendered> =>
+    run({
+      reader,
+      drive: { failWith: { kind: 'permanent', status: 403, message: 'accessDenied' } },
+      folder: THREAD_FOLDER,
+      file: THREAD_RELATIVE,
+      links: { 'b!one:01ABC': 'Report.docx' },
+      held: [REPORT_CARD],
+      files: { texts: { [REPORT_CARD]: card } },
+    });
+  const head = '---\nlinked_from: m1\n---\n\n# Report.docx\n\n';
+
+  it('keeps its text when the copy came without its pictures, so that no version of it is known', async () => {
+    const card = `${head}Pointed at on 2026-05-13.\n\nThe budget is 40.\n`;
+    const { files, outcome } = await refusedLater(card);
+
+    expect(files.written.get(REPORT_CARD)).toBe(card);
+    expect(files.moves).toHaveLength(0);
+    expect(outcome?.kind === 'rendered' && outcome.thread.refusedLinks).toEqual([{ driveId: 'b!one', itemId: '01ABC' }]);
+  });
+
+  it('gets a card that says why when the copy held no text', async () => {
+    const { files } = await refusedLater(`${head}> an old reason\n`);
+
+    expect(files.written.get(REPORT_CARD)).toContain('no access');
+  });
+});
