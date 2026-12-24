@@ -40,6 +40,8 @@ type Done = { readonly written: ReadonlyArray<string>; readonly refused?: string
 // The pictures of a larger file take more than half a gigabyte of memory at one time. It is named, and left.
 const MOST_BYTES = 20 * 1024 * 1024;
 
+const LEFT_IN = `its pictures were left in the file: ${tooLargeReason(MOST_BYTES)}. To get them, copy the file out of the export folder and run ask-marcel-office-sync get with the path of the copy`;
+
 type Refused = { readonly card: string; readonly reason: string };
 
 const NOTHING: Done = { written: [] };
@@ -72,13 +74,13 @@ const withPictures = async (deps: BringPicturesDeps, one: Pictureless, card: str
 const textBefore = (card: string): string => card.trimEnd().slice(0, -SCANNED_PDF_NOTE.length);
 
 // The sentence that a PDF has no text layer can be false on the card of an attachment: its text, or the
-// word that a password closes it, takes its place. A real scan gets its pages.
+// word that a password closes it or that it is damaged, takes its place. A real scan gets its pages.
 const ofPdf = async (deps: BringPicturesDeps, one: Pictureless, card: string): Promise<Done> => {
   if (!saysNoTextLayer(card)) return card.includes(SCANNED_PDF_NOTE) ? withPictures(deps, one, card) : NOTHING;
   const text = await deps.localMarkdown(one.file);
   if (text.ok && text.value.trim().length > 0) return saved(deps, one.card, `${textBefore(card)}${unwrapSafelinks(text.value)}`, []);
-  if (!text.ok && text.error.kind === 'protected') return saved(deps, one.card, saidWhyUnread(card, text.error), []);
-  return withPictures(deps, one, card);
+  const said = text.ok ? card : saidWhyUnread(card, text.error);
+  return said === card ? withPictures(deps, one, card) : saved(deps, one.card, said, []);
 };
 
 // A card that says itself what is missing is asked for again by its thread.
@@ -153,7 +155,7 @@ export type BroughtNotes = { readonly skipped: ReadonlyArray<ReportEntry>; reado
 const NO_NOTES: BroughtNotes = { skipped: [], failed: [], givenUp: [] };
 
 const notesOf = (deps: BringPicturesDeps, refused: ReadonlyArray<Refused>, tooLarge: ReadonlyArray<string>, over: boolean): BroughtNotes => {
-  const skipped = tooLarge.map((path) => ({ path: relativeTo(deps.kbRoot, path), reason: `its pictures were left in the file: ${tooLargeReason(MOST_BYTES)}` }));
+  const skipped = tooLarge.map((path) => ({ path: relativeTo(deps.kbRoot, path), reason: LEFT_IN }));
   const entries = refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
   return over ? { skipped, failed: [], givenUp: entries } : { skipped, failed: entries, givenUp: [] };
 };
