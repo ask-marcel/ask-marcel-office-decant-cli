@@ -126,3 +126,22 @@ describe('a site that refuses its notebooks', () => {
     ]);
   });
 });
+
+describe('a OneDrive that never held a notebook', () => {
+  const HOME = { id: 'home', name: 'Alex', webUrl: 'https://tenant-my.sharepoint.com/personal/alex' };
+  const TEAM = { id: 'team', name: 'Team', webUrl: 'https://tenant.sharepoint.com/sites/team' };
+  const refusedWith = async (status: number): Promise<ReadonlyArray<string>> => {
+    const reader = createNotebookReaderFromCall(async (name) => (name === 'list-onenote-notebooks' ? ok({ value: [] }) : err({ kind: 'permanent', status, message: 'refused' })));
+    const refused: string[] = [];
+    await reader.listNotebooks([HOME, TEAM], (site) => refused.push(site.name));
+    return refused;
+  };
+
+  it('is no refusal when it answers 404, and any other site is', async () => {
+    expect(await refusedWith(404)).toEqual(['Team']);
+  });
+
+  it('is a refusal when it answers 403', async () => {
+    expect(await refusedWith(403)).toEqual(['Alex', 'Team']);
+  });
+});
