@@ -120,3 +120,50 @@ describe('a last refusal, which is told one time only', () => {
     expect(await rowsAtTheEnd(DEALS.id, { teamId: SALES.name }, { kind: 'permanent', status: 404, message: 'Not found' })).toEqual([['Sales', 'given-up', 'Deals']]);
   });
 });
+
+describe('a run that stops after a list was refused for the last time', () => {
+  type Seen = { readonly rows: ReadonlyArray<string>; readonly named: ReadonlyArray<string>; readonly message: string | undefined };
+  type Stop = { readonly refused: ReadonlyArray<string>; readonly first: Partial<RunSyncInput>; readonly last: Partial<RunSyncInput>; readonly then?: (world: World) => void };
+
+  // The third day of a refusal, one time as it is and then once for each write of the list of what was chosen that
+  // can fail on it: what is in the problem file, and what the runs of the report name.
+  const thirdDays = async ({ refused, first, last, then }: Stop): Promise<ReadonlyArray<Seen>> => {
+    const seen: Seen[] = [];
+    for (let failing = 0; ; failing += 1) {
+      let [third, writes] = [false, 0];
+      const world = worldOf(diskRefusing((path) => path === CHOSEN && third && (writes += 1) === failing));
+      for (const key of refused) world.refused.set(key, DENIED);
+      await run(world, first);
+      world.day = '2026-10-13';
+      await update(world);
+      [third, world.day] = [true, '2026-10-14'];
+      then?.(world);
+      const { runs, message } = await run(world, last);
+      if (writes < failing) return seen;
+      const named = runs.flatMap(({ source, notes }) => [...notes.skipped, ...(notes.gaveUp ?? []), ...notes.failed].map(({ path }) => `${source}: ${path}`));
+      seen.push({ rows: rowsOf(world).map(({ source, item }) => `${source}: ${item}`), named, message });
+    }
+  };
+  const UPDATE: Partial<RunSyncInput> = { command: 'update', since: undefined };
+  const PLANS: Partial<RunSyncInput> = { every: ['plan'] };
+  const NOTEBOOKS: Partial<RunSyncInput> = { every: ['notebook'] };
+  const BOTH: Partial<RunSyncInput> = { every: ['notebook', 'plan'] };
+
+  it.each<[string, Stop, string]>([
+    ['one group, in an update', { refused: ['plans of group-1'], first: PLANS, last: UPDATE }, 'Planner: North'],
+    ['one site, in an update', { refused: ['notebooks of site-1'], first: NOTEBOOKS, last: UPDATE }, 'OneNote: Projects'],
+    ['one site, chosen again before another list', { refused: ['notebooks of site-1'], first: BOTH, last: BOTH }, 'OneNote: Projects'],
+  ])('has each row of the problem file in the report too: %s', async (_what, stop, name) => {
+    const seen = await thirdDays(stop);
+
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen[0]?.rows).toContain(name);
+    expect(seen.flatMap(({ rows, named }) => rows.filter((row) => !named.includes(row)))).toStrictEqual([]);
+  });
+
+  it('still says why a chosen name went when the list of what was chosen cannot be written after it', async () => {
+    const seen = await thirdDays({ refused: ['plans'], first: { planId: 'Nothing' }, last: UPDATE, then: (world) => world.refused.delete('plans') });
+
+    expect(seen.map(({ named }) => named)).toEqual([['Nothing: Nothing'], ['Nothing: Nothing'], ['Nothing: Nothing']]);
+  });
+});

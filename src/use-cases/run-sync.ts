@@ -519,6 +519,9 @@ const askAgain = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy,
   return ok({ ran });
 };
 
+// What was told of a list, for the error of a run that stops there.
+const ranOf = (run: SourceRun | undefined): ReadonlyArray<SourceRun> => (run === undefined ? [] : [run]);
+
 type Answered = SettledRun & { readonly sources?: Sources; readonly alone?: boolean };
 
 // One list read, and written down as the sources it holds.
@@ -544,7 +547,7 @@ const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, a
     .map((entry) => ({ ...entry, since: asked.since, ...(asked.open === true ? { open: true as const } : {}) }));
   const run = lostParts(asked, of, refused);
   const kept = await copy.change((now) => resolvedAsk(now, asked, fresh, of), run);
-  return kept.ok ? ok({ sources, run }) : kept;
+  return kept.ok ? ok({ sources, run }) : stoppedAfter(ranOf(run), kept.error);
 };
 
 // A name in the file was believed when it was chosen. An update lets it go when every list came without it,
@@ -561,7 +564,7 @@ const refusedAsk = async (copy: FirstCopy, asked: Asked, error: StepError, first
   if (first || !isGone(error)) return copy.refuse(asked, error);
   const settled = await copy.refuse(asked, error);
   const dropped = await copy.change((now) => withoutAsked(now, asked));
-  return dropped.ok ? settled : dropped;
+  return dropped.ok || !settled.ok ? settled : stoppedAfter(ranOf(settled.value.run), dropped.error);
 };
 
 const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SiteRef, StepError> | undefined> => {
