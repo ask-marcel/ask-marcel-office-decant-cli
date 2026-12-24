@@ -41,6 +41,21 @@ const rowOf = (line: string): ReadonlyArray<Row> => {
 // message whose list of files was refused, which has no card.
 export const givenUpRows = (text: string): ReadonlyArray<Row> => text.split('\n').flatMap(rowOf);
 
+// Version 0.3.0 read only the first page of a list of files and wrote down nothing of a next one. The page
+// size of these lists is not documented. 10 is the smallest default page that Microsoft Graph
+// documents for mail, so a list with fewer files was whole.
+export const FIRST_PAGE = 10;
+
+const CUT: LostFile = { name: 'its files', reason: `version 0.3.0 read only the first page of the list of files, and there are ${FIRST_PAGE} or more` };
+
+// Whether the list of files of a message of this thread can have been cut. The pictures of the whole
+// thread count for each message, since the thread does not say whose they are, and
+// so do all files of a thread that keeps no messages.
+export const cutList = (thread: ThreadRecord): LostFile | undefined => {
+  const most = thread.messages === undefined ? thread.attachments.length : Math.max(0, ...thread.messages.map((message) => message.attachments.length));
+  return most + thread.inlineImages.length >= FIRST_PAGE ? CUT : undefined;
+};
+
 // Before every day a run can have, so the next run asks.
 const LONG_AGO = '1970-01-01';
 
