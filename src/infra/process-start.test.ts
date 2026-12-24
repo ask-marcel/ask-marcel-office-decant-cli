@@ -79,6 +79,22 @@ describe('the start of a process', () => {
     expect(usual?.process).not.toContain('\n');
   });
 
+  it.skipIf(process.platform !== 'linux')('Linux tells two computers with the same id apart by their names, as after a copy of a virtual machine', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'contoso-names-'));
+    const file = join(folder, 'machine-id');
+    writeFileSync(file, 'a1\n');
+    const placeOf = async (name?: string): Promise<string | undefined> => {
+      const mark = await createProcessStart('linux', askSystem, file, name).own();
+      return mark?.where;
+    };
+    const [one, same, two, usual, here] = [await placeOf('one'), await placeOf('one'), await placeOf('two'), await placeOf(), await placeOf(hostname())];
+    rmSync(folder, { recursive: true, force: true });
+
+    expect(one).toBe(same ?? 'none');
+    expect(one).not.toBe(two);
+    expect(usual).toBe(here ?? 'none');
+  });
+
   it('Windows gives it in steps from the year 1601, with the one of this process', async () => {
     const { asked, ask } = answering(`12 133485408000000000\r\n${process.pid} ${stepsOf(performance.timeOrigin)}`);
 

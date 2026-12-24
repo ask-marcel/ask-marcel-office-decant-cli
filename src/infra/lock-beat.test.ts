@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Ticks } from './lock-beat.ts';
 import { createLockBeat } from './lock-beat.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'contoso-beat-'));
@@ -89,6 +90,24 @@ describe('the time of a lock file', () => {
 
     expect(await child.exited).toBe(0);
   }, 30_000);
+
+  it('has the two times of the rule when nobody gives other ones, and no other time', async () => {
+    const asked: string[] = [];
+    const ticks: Ticks = {
+      every: (ms) => {
+        asked.push(`move each ${ms}`);
+        return () => asked.push('end');
+      },
+      sleep: async (ms) => {
+        asked.push(`look after ${ms}`);
+      },
+    };
+    const beat = createLockBeat(join(root, 'none'), undefined, ticks);
+    await beat.start()();
+    await beat.pause();
+
+    expect(asked).toEqual(['move each 15000', 'end', 'look after 5000']);
+  });
 
   it('a pause waits', async () => {
     const start = performance.now();
