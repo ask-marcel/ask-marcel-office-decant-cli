@@ -58,6 +58,23 @@ const askedIn = async (files: FilesFake, failItemReads: Readonly<Record<string, 
   return reader.calls.filter((call) => call.startsWith('item:'));
 };
 
+// A document that no run could convert yet has no record: only the retry list knows it.
+const neverConverted = (): FilesFake => {
+  const files = givenUpOn();
+  const state = JSON.parse(files.written.get(STATE_PATH) ?? '') as { drives: Record<string, Record<string, unknown>> };
+  const retry = Object.fromEntries(
+    ids.map((id) => [id, { item: { id, name: `${id}.docx`, kind: 'file', size: 10, path: `Old/${id}.docx`, webUrl: '', cTag: 'c1' }, attempts: 1, reason: 'no answer' }])
+  );
+  const drives = { 'drive-1': { ...state.drives['drive-1'], items: {}, retry } };
+  return createFilesFake({ texts: { [STATE_PATH]: JSON.stringify({ ...state, drives }) } });
+};
+
+describe('a document of a moved folder that was never converted', () => {
+  it('is asked for as well', async () => {
+    expect(await askedIn(neverConverted(), DENIED)).toEqual(ids.map((id) => `item:${id}`));
+  });
+});
+
 describe('many documents of a moved folder given up on', () => {
   it('a busy service ends their tries for the run, and the next run asks for the others', async () => {
     const files = givenUpOn();
