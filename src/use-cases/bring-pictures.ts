@@ -219,7 +219,7 @@ const filesOfDays = (state: ChatsState): ReadonlyArray<ReadonlyArray<string>> =>
   Object.values(state.chats).flatMap((chat) => Object.values(chat.days).map((day) => day.held ?? []));
 
 // The sync writes nothing for chats filed in a zone this computer does not know, so neither does this.
-const readableChats = (raw: unknown): Result<ChatsState, unknown> => {
+export const readableChats = (raw: unknown): Result<ChatsState, unknown> => {
   const state = parseChatsState(raw);
   return state.ok && unknownChatZones(state.value).length > 0 ? err('unknown-zone') : state;
 };
