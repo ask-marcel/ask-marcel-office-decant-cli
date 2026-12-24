@@ -18,7 +18,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A refused source no longer stops the sources after it, and the first copy is finished by each `update`.**
   Before, one refused To Do list, plan, group or library ended the run or was never asked for again. Now the
   run goes on, names it as failed, and ends with exit code 3. Each later run ends with 3 until everything you chose
-  is in the copy. A run in which you chose only one source still ends with 1 when it is refused.
+  is in the copy. A run in which you chose only one source still ends with 1 when it is refused. Only the people directory
+  is not asked for again by itself: the run that is refused says how to ask for it.
 - A channel that you chose and that Teams refuses with 403 in the first copy gives a `failed` row and exit code 3 for
   two days. The `no-access` row comes on the third day, one time, and can now come for each kind of source.
 - **`update` no longer refreshes the people directory**, also in a knowledge base that holds it. It cost one
