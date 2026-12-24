@@ -1,4 +1,6 @@
 import type { Folders } from './drive-folders.ts';
+import { carriedMarkOf } from './mended-notes.ts';
+import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -31,7 +33,11 @@ export type DriveState = {
   // The documents a moved folder took with it and that Microsoft refused to describe, by id, each named
   // after the path it has now. They stay recorded where they were, and are asked for again.
   readonly unplaced?: Attempts;
-};
+  // The documents whose note lacks a part that version 0.3.0 left out, each asked for one more time and gone
+  // from here with its new note. Absent from a state in which nobody looked for them. Additive, so
+  // `STATE_VERSION` stays.
+  readonly lacking?: ReadonlyArray<string>;
+} & CarriedMark;
 
 export type SiteRef = { readonly id: string; readonly name: string; readonly webUrl: string };
 
@@ -109,6 +115,8 @@ const parseDrive = (raw: unknown): DriveState => {
     folders: parseFolders(raw['folders']),
     ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
     unplaced: parseAttempts(raw['unplaced']),
+    ...(Array.isArray(raw['lacking']) ? { lacking: raw['lacking'].filter((id): id is string => typeof id === 'string') } : {}),
+    ...carriedMarkOf(raw),
   };
 };
 
@@ -137,13 +145,17 @@ export const belongsToAnotherSite = (state: SiteState, site: SiteRef): boolean =
 
 export const withDrive = (state: SiteState, driveId: string, drive: DriveState): SiteState => ({ ...state, drives: { ...state.drives, [driveId]: drive } });
 
-export const recordItem = (drive: DriveState, itemId: string, entry: ManifestEntry): DriveState => ({ ...drive, items: { ...drive.items, [itemId]: entry } });
+const withoutLack = (drive: DriveState, itemId: string): DriveState =>
+  drive.lacking?.includes(itemId) === true ? { ...drive, lacking: drive.lacking.filter((id) => id !== itemId) } : drive;
+
+// A document recorded has a new note, so it lacks nothing that an older version left out.
+export const recordItem = (drive: DriveState, itemId: string, entry: ManifestEntry): DriveState => withoutLack({ ...drive, items: { ...drive.items, [itemId]: entry } }, itemId);
 
 // Forgotten whole: an item the source no longer has owes nothing, neither an output to keep track of
 // nor a conversion to try again.
 export const forgetItem = (drive: DriveState, itemId: string): DriveState => {
   const remaining = Object.entries(drive.items).filter(([id]) => id !== itemId);
-  return forgetFailure({ ...drive, items: Object.fromEntries(remaining) }, itemId);
+  return withoutLack(forgetFailure({ ...drive, items: Object.fromEntries(remaining) }, itemId), itemId);
 };
 
 // The files a document's record names that no other record holds. A document that took the path

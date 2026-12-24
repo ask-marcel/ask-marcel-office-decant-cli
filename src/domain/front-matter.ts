@@ -84,3 +84,19 @@ export const withFields = (document: string, fields: ReadonlyArray<FrontMatterFi
   if (lines[0] !== FENCE || close === NOT_FOUND || lines.slice(1, close).some((line) => line.startsWith(first))) return undefined;
   return [...lines.slice(0, close), ...renderFrontMatter(fields).split('\n').slice(1, -1), ...lines.slice(close)].join('\n');
 };
+
+// The lines of the stamp a document opens with, its fences included, or none when it opens with no whole one.
+const stampLinesOf = (document: string): ReadonlyArray<string> => {
+  const lines = document.split('\n');
+  return lines[0] === FENCE ? lines.slice(0, lines.indexOf(FENCE, 1) + 1) : [];
+};
+
+// Whether the stamp of a document has this field at this value, as this module writes it.
+export const isStampedWith = (document: string, field: FrontMatterField): boolean =>
+  stampLinesOf(document).includes(renderFrontMatter([field]).split('\n').slice(1, -1).join('\n'));
+
+// A document with another body below the stamp it has. One with no whole stamp is not one to change: none.
+export const withBody = (document: string, body: string): string | undefined => {
+  const stamp = stampLinesOf(document);
+  return stamp.length === 0 ? undefined : withFrontMatter(stamp.join('\n'), body);
+};
