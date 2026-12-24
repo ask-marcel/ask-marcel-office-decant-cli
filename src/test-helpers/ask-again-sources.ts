@@ -119,23 +119,34 @@ const calendarRun = (turn: Turn, broken: Parameters<typeof createCalendarReaderF
 const RECORD = { folder: 't', conversationIds: ['conv'], file: 'threads/t/note.md', messageIds: ['m1'], lastMessage: CHANGED, attachments: [], inlineImages: [] };
 
 const LOST_FILE = [{ path: 'c.docx', reason: 'transient: Graph is busy' }];
+const UNLISTED = [{ path: 'message m1', reason: 'could not list what it carried: Graph is busy' }];
 
 // A newer thread of the group, which lands: the runs after it no longer reach the older one by its date.
 const NEWER = { id: 'newer', topic: 'Newer', lastDelivered: '2026-09-09T09:00:00Z', hasAttachments: false };
 
 // A thread that is refused whole, or that lands without one of its files.
-const rendering = (turn: Turn, whole: boolean): RenderThread => {
+const rendering = (turn: Turn, whole: boolean, lost = LOST_FILE): RenderThread => {
   const render: RenderThread = async (input) => {
     if (input.label === NEWER.topic)
       return ok({ kind: 'rendered', thread: { record: { ...RECORD, lastMessage: NEWER.lastDelivered }, linked: {}, attachments: {}, filesSkipped: [], filesFailed: [] } });
     if (turn.refused && whole) return err({ kind: 'transient', message: 'Graph is busy' });
     if (!turn.refused) await turn.files.writeText('kb/whole.md', 'the thread');
-    return ok({ kind: 'rendered', thread: { record: RECORD, linked: {}, attachments: {}, filesSkipped: [], filesFailed: turn.refused ? LOST_FILE : [] } });
+    return ok({
+      kind: 'rendered',
+      thread: {
+        record: RECORD,
+        linked: {},
+        attachments: {},
+        filesSkipped: [],
+        filesFailed: turn.refused ? lost : [],
+        ...(turn.refused && lost === UNLISTED ? { listBusy: true as const } : {}),
+      },
+    });
   };
   return render;
 };
 
-const mailRun = (turn: Turn, whole: boolean): Promise<Result<SourceRun, StepError>> => {
+const mailRun = (turn: Turn, whole: boolean, lost = LOST_FILE): Promise<Result<SourceRun, StepError>> => {
   const message = {
     id: 'm1',
     conversationId: 'conv',
@@ -150,14 +161,14 @@ const mailRun = (turn: Turn, whole: boolean): Promise<Result<SourceRun, StepErro
     folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
     pages: [{ messages: turn.first ? [message] : [], skipped: 0, deltaLink: 'cursor' }],
   });
-  return createSyncMailbox({ ...depsOf(turn), reader, renderThread: rendering(turn, whole) })({ maxBytes: MAX_BYTES, concurrency: 1, dryRun: false });
+  return createSyncMailbox({ ...depsOf(turn), reader, renderThread: rendering(turn, whole, lost) })({ maxBytes: MAX_BYTES, concurrency: 1, dryRun: false });
 };
 
-const groupRun = (turn: Turn, whole: boolean): Promise<Result<SourceRun, StepError>> =>
+const groupRun = (turn: Turn, whole: boolean, lost = LOST_FILE): Promise<Result<SourceRun, StepError>> =>
   createSyncGroup({
     ...depsOf(turn),
     reader: createGroupReaderFake({ threads: { g1: [NEWER, { id: 'conv', topic: 'Budget', lastDelivered: CHANGED, hasAttachments: false }] } }),
-    renderThreadFor: () => rendering(turn, whole),
+    renderThreadFor: () => rendering(turn, whole, lost),
   })({ group: { id: 'g1', name: 'Finance', mail: 'finance@example.com' }, maxBytes: MAX_BYTES, concurrency: 1, dryRun: false });
 
 const PLAN = { id: 'p1', title: 'Offsite', groupId: 'g1' };
@@ -210,8 +221,10 @@ const ALL_SOURCES: ReadonlyArray<AskedSource> = [
   { name: 'an event whose attachments cannot be listed', run: (turn) => calendarRun(turn, { failListing: ['a'] }), landed: 'Venues.xlsx.md' },
   { name: 'a mail thread', run: (turn) => mailRun(turn, true), landed: 'whole.md' },
   { name: 'a file of a mail thread', run: (turn) => mailRun(turn, false), landed: 'whole.md' },
+  { name: 'a file of a mail thread whose files are not listed', run: (turn) => mailRun(turn, false, UNLISTED), landed: 'whole.md' },
   { name: 'a thread of a group inbox', run: (turn) => groupRun(turn, true), landed: 'whole.md' },
   { name: 'a file of a thread of a group inbox', run: (turn) => groupRun(turn, false), landed: 'whole.md' },
+  { name: 'a file of a thread of a group inbox whose files are not listed', run: (turn) => groupRun(turn, false, UNLISTED), landed: 'whole.md' },
   {
     name: 'a post of a channel',
     landed: 'Launch.md',

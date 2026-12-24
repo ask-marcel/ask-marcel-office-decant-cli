@@ -32,9 +32,13 @@ const PASSING_WRITE = /(?:^|: )write-failed(?:: |$)/;
 // file. It says nothing of Microsoft, and the same file can say it on every day.
 export const NOT_CONVERTED = 'the file arrived, but it could not be converted: ';
 
+// The list of the files of a message was refused: which files it has is not known, so one of them can still
+// arrive. These reasons hold no kind.
+const UNLISTED = /^could not list what it /;
+
 const BUSY_READ = new RegExp(`(?:^|: )(?:throttled|transient): (?!${NOT_CONVERTED})`);
 
-export const canPass = (reason: string): boolean => PASSING_READ.test(reason) || PASSING_WRITE.test(reason);
+export const canPass = (reason: string): boolean => PASSING_READ.test(reason) || PASSING_WRITE.test(reason) || UNLISTED.test(reason);
 
 // Microsoft is busy or does not answer, by the kind of an error and by a reason that holds the kind.
 export const isBusyKind = (kind: string): boolean => kind === 'throttled' || kind === 'transient';
