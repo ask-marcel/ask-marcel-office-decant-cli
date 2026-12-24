@@ -1,5 +1,6 @@
 import { contentHash } from './content-hash.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { firstText } from './utilities/first-text.ts';
 
 // One person in the directory, as `get-user` answers with the manager expanded. What a colleague
 // would want to know about them and nothing else: no preferred language, no photo, no licence.
@@ -41,7 +42,7 @@ const phonesOf = (raw: Record<string, unknown>): ReadonlyArray<string> => {
 
 const managerOf = (raw: unknown): Person['manager'] => {
   const id = readString(raw, 'id');
-  return id === undefined ? undefined : { id, name: readString(raw, 'displayName') ?? id };
+  return id === undefined ? undefined : { id, name: firstText(readString(raw, 'displayName'), id) };
 };
 
 export const parsePerson = (raw: unknown): Person | undefined => {
@@ -50,7 +51,7 @@ export const parsePerson = (raw: unknown): Person | undefined => {
   const email = readString(raw, 'mail') ?? '';
   return {
     id,
-    name: readString(raw, 'displayName') ?? (email.length > 0 ? email : id),
+    name: firstText(readString(raw, 'displayName'), email, id),
     title: readString(raw, 'jobTitle') ?? '',
     department: readString(raw, 'department') ?? '',
     email,
@@ -67,7 +68,7 @@ export const isColleague = (person: Person): boolean => person.enabled && person
 
 export const parseMember = (raw: unknown): Member | undefined => {
   const userId = readString(raw, 'userId');
-  return userId === undefined ? undefined : { userId, name: readString(raw, 'displayName') ?? userId };
+  return userId === undefined ? undefined : { userId, name: firstText(readString(raw, 'displayName'), readString(raw, 'email'), userId) };
 };
 
 // What the person's document is made of, hashed, so a run can tell a person who changed from one

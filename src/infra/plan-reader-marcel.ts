@@ -1,6 +1,7 @@
 import { parseBucket, parseLabelNames, parsePlan, parsePlanTask, parseTaskDetails } from '../domain/planner.ts';
 import type { Plan } from '../domain/planner.ts';
 import { err, ok } from '../domain/result.ts';
+import { firstText } from '../domain/utilities/first-text.ts';
 import type { PlanGroup, PlanReader } from '../use-cases/ports/plan-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry } from './every-page.ts';
@@ -11,7 +12,7 @@ import { readString } from './mail-reader-marcel.ts';
 // own plans. Graph gives no page
 // size on the plan endpoints, and a next page is read when it names one.
 
-const NAME_ONLY = 'displayName';
+const NAME_FIELDS = 'displayName,mail';
 
 // A plan the user was added to is also its group's, so it can be listed twice; once is enough.
 const distinct = (plans: ReadonlyArray<Plan>): ReadonlyArray<Plan> => {
@@ -56,8 +57,8 @@ export const createPlanReaderFromCall = (call: MarcelCall, zone?: string): PlanR
       return raw.ok ? ok(parseTaskDetails(raw.value)) : raw;
     },
     userName: async (userId) => {
-      const raw = await call('get-user', { userId, select: NAME_ONLY });
-      return raw.ok ? ok(readString(raw.value, NAME_ONLY) ?? userId) : raw;
+      const raw = await call('get-user', { userId, select: NAME_FIELDS });
+      return raw.ok ? ok(firstText(readString(raw.value, 'displayName'), readString(raw.value, 'mail'), userId)) : raw;
     },
     // A refused read is not fatal: the plan is synced without its labels.
     labelNames: async (planId) => {

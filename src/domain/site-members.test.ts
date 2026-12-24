@@ -37,9 +37,9 @@ describe('reading who can open a site', () => {
     expect(parseSiteMembers('nonsense')).toStrictEqual(empty);
   });
 
-  it('a person or a grant with no name is left out, and a role that is not text is dropped', () => {
+  it('a person with no name is named by mail address, a grant with no name is left out, and a role that is not text is dropped', () => {
     const parsed = parseSiteMembers({ owners: [{ mail: 'x@example.com' }, 'nonsense'], sharePointGroups: [{ roles: ['read'] }, { name: 'Owners', roles: ['owner', 7] }] });
-    expect(parsed.owners).toHaveLength(0);
+    expect(parsed.owners).toStrictEqual([{ id: '', name: 'x@example.com', mail: 'x@example.com', guest: false }]);
     expect(parsed.sharePointGroups).toStrictEqual([{ name: 'Owners', roles: ['owner'] }]);
   });
 

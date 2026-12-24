@@ -2,6 +2,7 @@ import { renderFrontMatter, withFrontMatter } from './front-matter.ts';
 import { linkDestination } from './markdown-link.ts';
 import type { PeopleState } from './people-state.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { firstText } from './utilities/first-text.ts';
 
 // Who can open a SharePoint site, as `list-sharepoint-site-members` answers it: the people of the
 // Microsoft 365 group that owns the site, and the grants on its document library. Graph does not
@@ -35,8 +36,9 @@ const listOf = (value: unknown, key: string): ReadonlyArray<Record<string, unkno
 };
 
 const personOf = (entry: Record<string, unknown>): SitePerson[] => {
-  const name = textOf(entry, 'displayName');
-  return name === '' ? [] : [{ id: textOf(entry, 'id'), name, mail: textOf(entry, 'mail'), guest: textOf(entry, 'userType') === 'Guest' }];
+  const [id, mail] = [textOf(entry, 'id'), textOf(entry, 'mail')];
+  const name = firstText(textOf(entry, 'displayName'), mail, id);
+  return name === '' ? [] : [{ id, name, mail, guest: textOf(entry, 'userType') === 'Guest' }];
 };
 
 const grantOf = (entry: Record<string, unknown>, key: string): SiteGrant[] => {
@@ -86,7 +88,7 @@ export const peopleLinksOf = (people: PeopleState, kbRoot: string, segment: stri
 const personLine = (person: SitePerson, links: ReadonlyMap<string, string>): string => {
   const page = links.get(person.id);
   const name = page === undefined ? person.name : `[${person.name}](${linkDestination(page)})`;
-  const mail = person.mail === '' ? '' : ` (${person.mail})`;
+  const mail = person.mail === '' || person.mail === person.name ? '' : ` (${person.mail})`;
   return `- ${name}${mail}${person.guest ? ', guest' : ''}`;
 };
 
