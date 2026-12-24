@@ -81,10 +81,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **An item that failed three times is tried again one time a day.** Before, a document, a mail thread, a post, a
   notebook page or an event that Microsoft 365 did not give in three runs was missing until it changed at the source.
   Now a run asks for it one time a day until it arrives. A file that cannot be converted still waits for a change.
-  If you used 0.3.0, you have nothing to do: the first run asks again for what 0.3.0 gave up. Two cases do not
-  come back by themselves. A file of a mail or of a group inbox thread waits until the thread gets a new message; for
-  a mail, `ask-marcel-office-sync get` with its address gets the mail with its files. A document waits until somebody
-  changes it, if ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source
+  If you used 0.3.0, you have nothing to do: the first run asks again for what 0.3.0 gave up. It finds a file of a
+  mail or of a group inbox thread by the card of the file, which holds the reason. Two cases do not come back by
+  themselves. A mail or a post whose list of files was refused has no card: the first run finds it only when the
+  `problems.jsonl` of that day is still in `_runs/`. Else its files come when the thread gets a new message, or, for
+  a mail, with `ask-marcel-office-sync get` and its address. A document waits until somebody changes it, if
+  ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source
   in a row, the run stops these tries for that source, and the next run goes on. Each document library of a site
   counts for itself.
 - **A Planner task that Microsoft 365 refuses for some time costs one question a day.** Before, each run asked for it
