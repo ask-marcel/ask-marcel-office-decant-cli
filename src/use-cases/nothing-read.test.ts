@@ -73,6 +73,6 @@ describe('a file with no text elsewhere', () => {
 
   it('names no file beside the note where there is none', () => {
     expect(readOrSaid('', { name: 'a.docx' })).not.toContain('beside');
-    expect(readOrSaid('', { name: 'a.docx', isBeside: true })).toContain('beside this note');
+    expect(readOrSaid('', { name: 'a.docx', where: 'beside' })).toContain('beside this note');
   });
 });

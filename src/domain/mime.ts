@@ -93,6 +93,7 @@ const EXTENSION_BY_KIND: ReadonlyMap<string, string> = new Map(
     'text/calendar': 'ics',
     'text/plain': 'txt',
     'text/html': 'html',
+    'text/css': 'css',
     'text/csv': 'csv',
   })
 );
@@ -130,7 +131,7 @@ const nameOf = (headers: Headers, at: number): string => {
 };
 
 // The kinds of text that are never the words of a message, only something sent with them.
-const DATA: ReadonlySet<string> = new Set(['text/csv', 'text/calendar', 'text/vcard', 'text/x-vcard']);
+const DATA: ReadonlySet<string> = new Set(['text/css', 'text/csv', 'text/calendar', 'text/vcard', 'text/x-vcard']);
 
 // What a part is to its message: its words, a file of it, or a text shown in it that has the name of a file too.
 type Role = 'words' | 'named' | 'file';
@@ -169,7 +170,7 @@ const missingOf = (section: Section, at: number): MissingPart => ({ name: nameOf
 // `at` is the place of a part in its message, and absent for the message itself, whose text is never a file.
 const gather = (section: Section, at?: number): Gathered => {
   const boundary = parameterOf(contentTypeOf(section.headers), BOUNDARY);
-  if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary), kindOf(section.headers) === 'multipart/alternative');
+  if (boundary !== undefined) return gatherParts(splitParts(section.body, boundary), kindOf(section.headers));
   const parts = fileOf(section, at ?? 1);
   const isText = kindOf(section.headers).startsWith('text/');
   const role = at === undefined && isText ? 'words' : roleOf(section.headers);
@@ -194,17 +195,21 @@ const joined = (all: ReadonlyArray<Body>): Body | undefined => {
   return { text: all.map((one) => (html ? asHtml(one) : asLines(one.text))).join('\n\n'), html, parts: all.flatMap((one) => one.parts) };
 };
 
-// A `multipart/alternative` offers the same message twice; the plain one comes first and is the one worth reading.
-// Anywhere else, each text is a part of the message. After a first text that is empty, the others are kept as files.
-const gatherParts = (raws: ReadonlyArray<string>, isAlternative: boolean): Gathered => {
+const hasWords = ({ text }: Body): boolean => text.trim().length > 0;
+
+// A `multipart/alternative` offers the same message twice. The plain one comes first and is the one worth reading, unless
+// it is empty. In a `multipart/related` the first part is the message, and the others are what it shows. Anywhere else,
+// each text is a part of the message. After a first text that is empty, the others are kept as files.
+const gatherParts = (raws: ReadonlyArray<string>, kind: string): Gathered => {
   const gathered = raws.map((raw, at) => gather(bodyOfPart(sectionOf(raw)), at + 1));
-  const [first, ...others] = gathered.flatMap(({ body }) => (body === undefined ? [] : [body]));
+  const bodies = gathered.flatMap(({ body }) => (body === undefined ? [] : [body]));
+  const [first, ...others] = bodies;
   const parts = gathered.flatMap((one) => one.parts);
   const missing = gathered.flatMap((one) => one.missing ?? []);
   const named = gathered.find((one) => one.named !== undefined)?.named;
-  if (first === undefined || isAlternative) return { body: first, named, parts, missing };
-  if (first.text.trim().length === 0) return { body: first, named, parts: [...parts, ...others.flatMap((one) => one.parts)], missing };
-  return { body: joined([first, ...others]), named, parts, missing };
+  if (first === undefined || kind === 'multipart/alternative') return { body: bodies.find(hasWords) ?? first, named, parts, missing };
+  if (kind === 'multipart/related' || !hasWords(first)) return { body: first, named, parts: [...parts, ...others.flatMap((one) => one.parts)], missing };
+  return { body: joined(bodies), named, parts, missing };
 };
 
 // Two files of one name are both kept: the second is numbered.

@@ -1,5 +1,5 @@
 import { extensionOf } from '../domain/conversion-plan.ts';
-import { UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
+import { UNOPENED_ZIP_NOTE, isUnopenedZip, zipUnreadNote } from '../domain/kb-document.ts';
 import { readOrSaid } from '../domain/nothing-read.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -15,16 +15,20 @@ export type CarriedReader = {
 };
 
 // A zip that a saved mail carried is not unpacked, so its note holds what was read out of each file in it. The limits
-// are those of a zip in a library, and the note says what it leaves out. The zip is beside its note, so one that does
-// not open has a note that says so.
-export const carriedZipText = async (reader: Pick<CarriedReader, 'localArchive'>, path: string): Promise<string> => {
+// are those of a zip in a library, and the note says what it leaves out. One that does not open is
+// told as such, and any other refusal, a time limit for example, says nothing about the zip.
+export const carriedZipText = async (reader: Pick<CarriedReader, 'localArchive'>, path: string): Promise<Result<string, Refusal>> => {
   const entries = await reader.localArchive(path);
-  return entries.ok ? unwrapSafelinks(renderZipText(entries.value, entries.value.totalEntries)) : UNOPENED_ZIP_NOTE;
+  if (entries.ok) return ok(unwrapSafelinks(renderZipText(entries.value, entries.value.totalEntries)));
+  return isUnopenedZip(entries.error.message) ? ok(UNOPENED_ZIP_NOTE) : entries;
 };
 
 // The text for the note of a file that a saved mail carried.
 export const carriedText = async (reader: CarriedReader, path: string): Promise<Result<string, Refusal>> => {
-  if (extensionOf(path) === 'zip') return ok(await carriedZipText(reader, path));
+  if (extensionOf(path) === 'zip') {
+    const zip = await carriedZipText(reader, path);
+    return zip.ok ? zip : ok(zipUnreadNote(zip.error.message));
+  }
   const text = await reader.localMarkdown(path);
-  return text.ok ? ok(readOrSaid(text.value, { name: path, isBeside: true })) : text;
+  return text.ok ? ok(readOrSaid(text.value, { name: path, where: 'beside' })) : text;
 };
