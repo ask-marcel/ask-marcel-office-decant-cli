@@ -1711,7 +1711,7 @@ describe('carrying on past a source that fails', () => {
     });
   }
 
-  it('a people directory that fails costs an update that names it nothing else, and stops a run that names it by its flag', async () => {
+  it('a people directory that fails costs nothing else, in an update that names it and in a run that names it by its flag', async () => {
     const seed = { synced: EVERY_KIND, savedPlan: PLAN, failing: ['people' as const] };
 
     const updated = await run([], { command: 'update', scope: { only: ['people', 'plan'] } }, seed);
@@ -1722,7 +1722,15 @@ describe('carrying on past a source that fails', () => {
       [PLAN.id, 0],
     ]);
     expect(updated.prompt.shown).toContain('People: failed at people: Graph is busy');
-    expect([named.ok, named.step, named.reported[0]?.ran.map((ran) => ran.id), named.chatRuns]).toEqual([false, 'people', ['me'], []]);
+    expect([named.ok, named.summaries?.map(({ id, summary }) => [id, summary.failed]), named.chatRuns.length]).toEqual([
+      true,
+      [
+        ['me', 0],
+        ['people', 1],
+        ['chats', 0],
+      ],
+      1,
+    ]);
   });
 
   it('every source taken with all at the picker is synced once, in the order the picker drew them, and every run is carried back', async () => {
