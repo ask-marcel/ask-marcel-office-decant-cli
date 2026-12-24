@@ -746,23 +746,18 @@ const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, need: Need): 
 // A part that was missing when the list was stored: nothing is known of it now.
 const STORED_SHORT: DriveReaderError = { kind: 'transient', message: 'missing from the stored list' };
 
-// Listed again for next time, alongside the work rather than in front of it. A listing that fails
-// leaves the stored one alone: it is still the best answer available, and the run has already got
-// what it came for. The next run takes this list as it is, so what it does not have is told by this one.
-// That is done by what is handed back, at the end of the work: first told, and then kept, so a run that is
-// stopped before it told keeps nothing and the next one reads the list again.
-const refreshInBackground = async (deps: RunSyncDeps): Promise<() => Promise<void>> => {
-  const [short, told]: [Part[], string[]] = [[], []];
+// Listed again for next time, alongside the work rather than in front of it: the run starts the reading
+// (`listingOnce` holds the answer) and calls this at its end. A listing that fails leaves the stored one
+// alone: it is still the best answer available, and the run has already got what it came for. The next run
+// takes this list as it is, so what it does not have is told by this one: first told, and then kept.
+const keepNewList = async (deps: RunSyncDeps): Promise<void> => {
+  const short: Part[] = [];
   const fresh = await deps.reader.listSites(
     (part) => short.push(part),
-    (count) => told.push(deps.view.sitesNotFound(count)),
-    (left) => told.push(deps.view.sitesLeftOut(left))
+    (count) => deps.prompt.show(deps.view.sitesNotFound(count)),
+    (left) => deps.prompt.show(deps.view.sitesLeftOut(left))
   );
-  return async () => {
-    if (!fresh.ok) return;
-    told.forEach((text) => deps.prompt.show(text));
-    await deps.rememberSites(fresh.value, short);
-  };
+  if (fresh.ok) await deps.rememberSites(fresh.value, short);
 };
 
 type Picked = { readonly chosen: Chosen; readonly fromCache: boolean; readonly short: ReadonlyArray<Short> };
@@ -1204,10 +1199,10 @@ const pickAndSync = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCo
   if (chosen === 'quit') return ok(QUIT);
   const since = input.since === undefined ? await askSince(deps, input) : ok(input.since);
   if (!since.ok) return since;
-  const refreshing = fromCache ? refreshInBackground(deps) : undefined;
+  const refreshing = fromCache ? deps.reader.listSites() : undefined;
   const chosenSummaries = await syncChosen(deps, { ...input, since: since.value }, copy, chosen, short);
-  const tellAndKeep = await refreshing;
-  await tellAndKeep?.();
+  await refreshing;
+  if (fromCache) await keepNewList(deps);
   return chosenSummaries;
 };
 
@@ -1279,11 +1274,15 @@ const listingOnce = (given: RunSyncDeps, isRefresh: boolean): RunSyncDeps => {
   const listSites: DriveReader['listSites'] = async (refused, notFound, leftOut) => {
     asked ??= ask();
     const { listed, short } = await asked;
-    // Both are told one time in a run, whatever is found through the list.
-    if (unfound > 0) notFound?.(unfound);
-    unfound = 0;
-    if (!isNothing(left)) leftOut?.(left);
-    left = NOTHING_LEFT_OUT;
+    // Both are told one time in a run, whatever is found through the list, to the first who can show them.
+    if (unfound > 0 && notFound !== undefined) {
+      notFound(unfound);
+      unfound = 0;
+    }
+    if (!isNothing(left) && leftOut !== undefined) {
+      leftOut(left);
+      left = NOTHING_LEFT_OUT;
+    }
     for (const { part, error } of short) refused?.(part, error);
     return listed;
   };
