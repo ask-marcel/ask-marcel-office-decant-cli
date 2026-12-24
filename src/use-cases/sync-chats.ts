@@ -116,7 +116,14 @@ const holds = (text: string, asked: string): boolean => text.toLowerCase().inclu
 // How many names a refusal lists before it stops.
 const NAMED_IN_REFUSAL = 10;
 
+// The status that a list cut short is given, as for the list of sites.
+const TOO_LARGE = 413;
+
 const LIST_CUT = 'Teams said that there are more chats, and gave no way to ask for them';
+
+// The chat can still be there, so this is not a name that nobody has: a later run may ask for it again.
+const notInCutList = (asked: string): Result<never, StepError> =>
+  err({ step: 'findChat', cause: 'list-cut', status: TOO_LARGE, message: `no chat in the list that Teams gave is named ${asked}. ${LIST_CUT}` });
 
 // A chat is named by its id, by its whole name, or by a part of its name or of somebody in it. A name
 // that fits more than one chat is refused with the chats it fits, so the run never files a chat
@@ -126,7 +133,7 @@ const chatNamed = (chats: ReadonlyArray<Chat>, asked: string, cut: boolean): Res
   const found = exact.length > 0 ? exact : chats.filter((chat) => holds(chatName(chat), asked) || chat.members.some((member) => holds(member, asked)));
   const [only, ...others] = found;
   const refused = (message: string): Result<never, StepError> => failed('findChat', 'bad-choice', cut ? `${message}. ${LIST_CUT}, so another chat can have this name` : message);
-  if (only === undefined) return refused(cut ? `no chat in the list that Teams gave is named ${asked}` : `no chat of yours is named ${asked}`);
+  if (only === undefined) return cut ? notInCutList(asked) : refused(`no chat of yours is named ${asked}`);
   if (others.length === 0) return cut && exact.length === 0 ? refused(`${asked} is a part of one name, give the whole name or the id: ${chatName(only)}`) : ok(only);
   const names = found.slice(0, NAMED_IN_REFUSAL).map(chatName).join('; ');
   return refused(`${asked} names ${found.length} chats, give more of the name or the id: ${names}`);
