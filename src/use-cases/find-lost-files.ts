@@ -1,5 +1,5 @@
 import { RUNS_FOLDER } from '../domain/change-row.ts';
-import { cardsWithoutFile, givenUpRows, lostOnCard } from '../domain/lost-files.ts';
+import { cardsWithoutFile, cutList, givenUpRows, lostOnCard } from '../domain/lost-files.ts';
 import type { LostFile } from '../domain/lost-files.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
 import { PROBLEM_FILE } from '../domain/problem-row.ts';
@@ -28,13 +28,14 @@ const onCards = async (deps: FindLostFilesDeps, thread: ThreadRecord): Promise<L
   return undefined;
 };
 
-// The threads of a mailbox or a group that version 0.3.0 left without a file, each with the first one.
+// The threads of a mailbox or a group that version 0.3.0 left without a file, or can have, each with
+// the first one.
 // It reads the disk and makes no call.
 export const findLostFiles = async (deps: FindLostFilesDeps, threads: Readonly<Record<string, ThreadRecord>>): Promise<ReadonlyMap<string, LostFile>> => {
   const named = await inProblemFiles(deps);
   const lost = new Map<string, LostFile>();
   for (const [threadId, thread] of Object.entries(threads)) {
-    const file = (await onCards(deps, thread)) ?? named.get(thread.file);
+    const file = (await onCards(deps, thread)) ?? named.get(thread.file) ?? cutList(thread);
     if (file !== undefined) lost.set(threadId, file);
   }
   return lost;
