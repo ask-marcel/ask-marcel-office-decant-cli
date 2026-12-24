@@ -25,7 +25,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
 import type { PickerView } from './ports/picker-view.ts';
 import type { StepError } from './ports/step-error.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
+import type { RunFiles } from './record-rows.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { ChannelSummary, TeamReader, TeamSummary } from './ports/team-reader.ts';
@@ -131,7 +131,8 @@ export type RunSyncDeps = {
 // not here.
 export type WholeKind = 'site' | 'loop' | 'team' | 'group' | 'todo' | 'notebook' | 'lists' | 'plan';
 
-export type RunSyncInput = {
+// Each source writes in the two files of the run before it saves its state.
+export type RunSyncInput = RunFiles & {
   readonly command: 'sync' | 'update';
   // Nobody answers a question of this run.
   readonly assumeYes?: boolean;
@@ -168,8 +169,6 @@ export type RunSyncInput = {
   readonly sinceDays?: number;
   // Ignore what was stored and list for real, for when a site is known to be new.
   readonly refresh?: boolean;
-  // Where each source puts the rows of the items it wrote, before it saves its state.
-  readonly recordChanges?: RecordChanges;
 };
 
 // A run that stops carries out the sources that did finish. They wrote their documents and their own
@@ -205,6 +204,9 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
   return ok(chosen.value.indices.flatMap((index) => (channels[index] === undefined ? [] : [channels[index]])));
 };
 
+// The two files of the run, as each source takes them.
+const filesOf = ({ recordChanges, recordProblems }: RunSyncInput): RunFiles => ({ recordChanges, recordProblems });
+
 // The same rule a site's libraries follow: asked about only when this team is the one thing chosen.
 const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): Promise<Result<ReadonlyArray<ChannelSummary>, StepError>> => {
   const channels = await deps.teams.listChannels(team.id);
@@ -218,7 +220,14 @@ const showRemark = (deps: RunSyncDeps, done: Result<SourceRun, StepError>): void
 
 const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSummary, channels: ReadonlyArray<ChannelSummary>): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('team.started', { teamId: team.id, channels: channels.length });
-  const summary = await deps.syncTeam({ team, channels, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
+  const summary = await deps.syncTeam({
+    team,
+    channels,
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    since: dayOf(input.since),
+    ...filesOf(input),
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(team.name, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -242,7 +251,7 @@ const syncOne = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, dr
     concurrency: input.concurrency,
     dryRun: input.dryRun,
     since: dayOf(input.since),
-    recordChanges: input.recordChanges,
+    ...filesOf(input),
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(site.name, summary.value.summary, input.dryRun));
   showRemark(deps, summary);
@@ -256,7 +265,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
     concurrency: input.concurrency,
     dryRun: input.dryRun,
     since: dayOf(input.since),
-    recordChanges: input.recordChanges,
+    ...filesOf(input),
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(MAILBOX_NAME, summary.value.summary, input.dryRun));
   showRemark(deps, summary);
@@ -265,7 +274,7 @@ const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<R
 
 const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('people.started', {});
-  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
+  const summary = await deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun, ...filesOf(input) });
   if (summary.ok) deps.prompt.show(deps.view.summary(PEOPLE_NAME, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -281,7 +290,12 @@ const chosenPeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
 
 const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('calendar.started', {});
-  const summary = await deps.syncCalendar({ concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
+  const summary = await deps.syncCalendar({
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    since: dayOf(input.since),
+    ...filesOf(input),
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(CALENDAR_NAME, summary.value.summary, input.dryRun));
   showRemark(deps, summary);
   return summary;
@@ -298,7 +312,7 @@ const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
     maxBytes: input.maxBytes,
     since: dayOf(input.since),
     ...follow,
-    recordChanges: input.recordChanges,
+    ...filesOf(input),
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(CHATS_SOURCE.name, summary.value.summary, input.dryRun));
   showRemark(deps, summary);
@@ -592,21 +606,33 @@ const notebookFromOptions = async (deps: RunSyncDeps, input: RunSyncInput, { sit
 
 const syncTheNotebook = async (deps: RunSyncDeps, input: RunSyncInput, notebook: Notebook): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('notebook.started', { notebook: notebook.id });
-  const summary = await deps.syncNotebook({ notebook, concurrency: input.concurrency, dryRun: input.dryRun, since: dayOf(input.since), recordChanges: input.recordChanges });
+  const summary = await deps.syncNotebook({
+    notebook,
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    since: dayOf(input.since),
+    ...filesOf(input),
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(notebook.name, summary.value.summary, input.dryRun));
   return summary;
 };
 
 const syncTheLists = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('lists.started', { site: site.id });
-  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun, recordChanges: input.recordChanges });
+  const summary = await deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun, ...filesOf(input) });
   if (summary.ok) deps.prompt.show(deps.view.summary(summary.value.source, summary.value.summary, input.dryRun));
   return summary;
 };
 
 const syncThePlan = async (deps: RunSyncDeps, input: RunSyncInput, plan: Plan, formerTitle?: string): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('plan.started', { plan: plan.id });
-  const summary = await deps.syncPlan({ plan, concurrency: input.concurrency, dryRun: input.dryRun, formerTitle, recordChanges: input.recordChanges });
+  const summary = await deps.syncPlan({
+    plan,
+    concurrency: input.concurrency,
+    dryRun: input.dryRun,
+    formerTitle,
+    ...filesOf(input),
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(plan.title, summary.value.summary, input.dryRun));
   return summary;
 };
@@ -944,7 +970,7 @@ const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: Group
     dryRun: input.dryRun,
     concurrency: input.concurrency,
     since: dayOf(input.since),
-    recordChanges: input.recordChanges,
+    ...filesOf(input),
   });
   if (summary.ok) deps.prompt.show(deps.view.summary(`${group.name} (group inbox)`, summary.value.summary, input.dryRun));
   showRemark(deps, summary);
@@ -953,7 +979,13 @@ const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: Group
 
 const syncTheTodoList = async (deps: RunSyncDeps, input: RunSyncInput, list: TodoList, gone?: boolean): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('todo.started', { list: list.id });
-  const summary = await deps.syncTodo({ list, gone, dryRun: input.dryRun, concurrency: input.concurrency, recordChanges: input.recordChanges });
+  const summary = await deps.syncTodo({
+    list,
+    gone,
+    dryRun: input.dryRun,
+    concurrency: input.concurrency,
+    ...filesOf(input),
+  });
   if (summary.ok) deps.prompt.show(deps.view.summary(list.name, summary.value.summary, input.dryRun));
   return summary;
 };

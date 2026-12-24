@@ -68,7 +68,6 @@ import type { Progress } from './ports/progress.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
 import type { Clock } from './ports/clock.ts';
 import { FILTERED_CEILING } from './filtered-ceiling.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
@@ -88,6 +87,8 @@ import type { WriteDown } from './put-aside.ts';
 import { NO_MESSAGE_LEFT, threadAside, writtenAgain } from './thread-aside.ts';
 import { dayOfRun, isBusyKind } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -125,7 +126,7 @@ export type SyncMailboxDeps = {
   readonly refusedLinks?: RefusedLinksDeps;
 };
 
-export type SyncMailboxInput = {
+export type SyncMailboxInput = RunFiles & {
   readonly maxBytes: number;
   readonly dryRun: boolean;
   // How many conversations to render at once. Attachments are stored under a name fixed by their
@@ -135,8 +136,6 @@ export type SyncMailboxInput = {
   // Only conversations touched on or after this day are written. Applied to what the sweep
   // returned rather than to the sweep itself: Outlook's delta does not narrow by date.
   readonly since?: string;
-  // Where the row of each thread written goes, before the state that holds the thread is saved.
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncMailbox = (input: SyncMailboxInput) => Promise<Result<SourceRun, StepError>>;
@@ -891,9 +890,6 @@ const withoutFirst = (pending: ReadonlyArray<string>, threadId: string): Readonl
   return at < 0 ? pending : [...pending.slice(0, at), ...pending.slice(at + 1)];
 };
 
-const recordOf = async (input: SyncMailboxInput, changes: ReadonlyArray<Change> | undefined): Promise<Result<void, StepError>> =>
-  changes === undefined || changes.length === 0 || input.recordChanges === undefined ? ok(undefined) : input.recordChanges(changes);
-
 // What the one search for lost mail came to, once its conversations are written.
 const remarkOf = ({ found, whole }: Pick<Searched, 'found' | 'whole'>, state: MailboxState): { readonly remark?: string } => {
   if (found === undefined) return {};
@@ -933,12 +929,13 @@ const drainQueue = async (
     async (threadId, done) => {
       // The row first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
-      const recorded = await recordOf(input, done.changes);
+      const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
+      const reported = abandonedNotes(noted(notes, [done]), state, advanced);
+      const recorded = await recordAll(input, done.changes ?? [], { kind: KIND, source: MAILBOX_NAME, notes: reported });
       if (!recorded.ok) {
         unsaved = err(recorded.error);
         return false;
       }
-      const advanced = keptTitles(withPending(done.apply(current), withoutFirst(current.pending, threadId)));
       const saved = done.left === true ? ok(undefined) : await save(deps, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;
