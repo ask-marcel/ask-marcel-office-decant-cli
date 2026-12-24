@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import type { Change } from '../domain/change-row.ts';
 import type { Chat } from '../domain/chat.ts';
 import type { ChatMessage } from '../domain/chat-message.ts';
@@ -174,12 +175,18 @@ const STEPS_MS = 120_000;
 
 const copyOf = (disk: FilesFake): FilesFake => createFilesFake({ texts: Object.fromEntries(disk.written) });
 
+// The fields of a state in one order: a run that is killed can set two marks in another order than a whole run.
+const inOneOrder = (path: string, text: string): string =>
+  path.endsWith('.sync-state.json')
+    ? JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(text) as object).toSorted(([left], [right]) => compareText(left, right))), null, 2)
+    : text;
+
 // The notes and the states, without what says when a run was.
 const contentOf = (disk: FilesFake): Readonly<Record<string, string>> =>
   Object.fromEntries(
     [...disk.written]
       .filter(([path]) => !path.includes('/_archive/') && !path.endsWith('.sync-cursor.json') && !path.endsWith('_sync-report.md'))
-      .map(([path, text]) => [path, text.replaceAll(/^synced_at: .*$/gm, '')])
+      .map(([path, text]) => [path, inOneOrder(path, text).replaceAll(/^synced_at: .*$/gm, '')])
   );
 
 for (const source of SOURCES) {
