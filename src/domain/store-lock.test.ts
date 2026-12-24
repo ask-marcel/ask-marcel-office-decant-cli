@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { ProcessMark } from './store-lock.ts';
-import { bootMark, FIRST_NAMESPACE, isOtherProcess, lockText, parseLock, placeMark } from './store-lock.ts';
+import { bootMark, FIRST_NAMESPACE, isOtherProcess, isOwnerGone, lockText, ownerText, parseLock, placeMark } from './store-lock.ts';
 
 const at = (time: string): string => `2026-12-23T${time}.000Z`;
 
@@ -53,5 +53,15 @@ describe('is the process of an id another one than the one in the lock?', () => 
     ['a container after a restart of the computer', [bootMark('a', '100'), placeMark('one', box)], [bootMark('b', '100'), placeMark('one', box)], false],
   ] as const)('%s', (_, [kept, there], [now, here], isOther) => {
     expect(isOtherProcess({ process: kept, where: there }, { process: now, where: here })).toBe(isOther);
+  });
+});
+
+describe('the owner of the right to take a lock over', () => {
+  it('is gone only when its process is gone in this place', () => {
+    const [here, there] = [placeMark('one', FIRST_NAMESPACE), placeMark('one', 'pid:[4026532700]')];
+    const isGone = (text: string, where = here): boolean => isOwnerGone(text, where, (pid) => pid === 0 || pid === 7);
+
+    expect([isGone(ownerText(8, here)), isGone(ownerText(7, here)), isGone(ownerText(8, there))]).toEqual([true, false, false]);
+    expect([isGone(ownerText(8, ''), ''), isGone('8'), isGone('', ''), isGone('soon', '')]).toEqual([true, false, false, false]);
   });
 });

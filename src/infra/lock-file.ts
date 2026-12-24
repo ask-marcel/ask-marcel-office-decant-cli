@@ -4,6 +4,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
+import { isOwnerGone, ownerText } from '../domain/store-lock.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
 import type { FilesError } from '../use-cases/ports/files.ts';
 import type { LockFile, ProcessAlive } from '../use-cases/ports/lock-file.ts';
@@ -59,20 +60,20 @@ const remove = async (path: string): Promise<Result<void, FilesError>> => {
 // The right to delete one lock text is a file too, made with an exclusive create: its name comes from
 // the text, so nobody can have it for the lock that comes after. A process that was cut off with it
 // leaves it. Nobody deletes the one of another process, since two could do so at the same moment: the
-// next one makes the file of the next step.
-const rightTo = async (path: string, text: string, step = 0): Promise<Result<string, FilesError>> => {
+// next one makes the file of the next step. It has the process id and the place of its owner: here,
+// nobody can say if a process of another place is gone.
+const rightTo = async (path: string, text: string, where: string, step = 0): Promise<Result<string, FilesError>> => {
   const right = `${path}.${new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 16)}.${step}`;
-  const taken = await exclusive(right, String(process.pid));
+  const taken = await exclusive(right, ownerText(process.pid, where));
   if (!taken.ok) return taken;
   if (taken.value === 'created') return ok(right);
-  const owner = Number(await textAt(right));
-  const isLeft = Number.isInteger(owner) && !processAlive(owner);
-  return isLeft ? rightTo(path, text, step + 1) : failed(path, `another process takes it now. When this message stays, delete ${right}`);
+  const isLeft = isOwnerGone((await textAt(right)) ?? '', where, processAlive);
+  return isLeft ? rightTo(path, text, where, step + 1) : failed(path, `another process takes it now. When this message stays, delete ${right}`);
 };
 
-const removeOnly = async (path: string, text: string): Promise<Result<void, FilesError>> => {
+const removeOnly = async (path: string, text: string, where: string): Promise<Result<void, FilesError>> => {
   if (await isBeingWritten(path, text)) return failed(path, 'another process writes it now. Run again in one minute');
-  const right = await rightTo(path, text);
+  const right = await rightTo(path, text, where);
   if (!right.ok) return right;
   const removed = (await textAt(path)) === text ? await remove(path) : failed(path, 'another process has this lock now');
   await remove(right.value);
@@ -92,7 +93,7 @@ export const createLockFileAt = (path: string, write?: WriteNew): LockFile => ({
     const text = await textAt(path);
     return text === undefined ? err({ kind: 'not-found', path, message: `no such file: ${path}` }) : ok(text);
   },
-  remove: async (only) => (only === undefined ? remove(path) : removeOnly(path, only)),
+  remove: async (only, where = '') => (only === undefined ? remove(path) : removeOnly(path, only, where)),
 });
 
 // Signal 0 asks the system whether the process is there and sends nothing. On Windows, Linux and

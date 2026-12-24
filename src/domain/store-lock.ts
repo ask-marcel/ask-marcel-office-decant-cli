@@ -38,6 +38,9 @@ const bootOf = (start: string): string => start.slice(0, start.lastIndexOf(' '))
 export const FIRST_NAMESPACE = 'pid:[4026531836]';
 export const placeMark = (computer: string, namespace = ''): string => `${computer} ${namespace}`.trim();
 
+// Is the lock from another computer or container? Then no process id here says anything about its run.
+export const isElsewhere = (kept: ProcessMark | undefined, here: ProcessMark | undefined): boolean => kept !== undefined && kept.where !== here?.where;
+
 // The program and the system read the same start some milliseconds apart, and the clock can be
 // corrected between the two.
 export const ALLOWED_MS = 60_000;
@@ -54,6 +57,15 @@ export const isOtherProcess = (kept: ProcessMark | undefined, now: ProcessMark |
   // A text that is no time gives no number, and no number is later than another one.
   return Date.parse(now.process) > Date.parse(kept.process) + ALLOWED_MS;
 };
+
+// Who has the right to take a lock over: the process id, and the place where it counts.
+export const ownerText = (pid: number, where: string): string => `${pid} ${where}`;
+export const isOwnerGone = (text: string, where: string, alive: (pid: number) => boolean): boolean => {
+  const [id, ...place] = text.split(' ');
+  return place.join(' ') === where && Number.isInteger(Number(id)) && !alive(Number(id));
+};
+
+export const watchingMessage = (kbRoot: string): string => `Another computer or container left ${kbRoot}/${LOCK_FILE}. Looking for up to 5 minutes if it still runs...`;
 
 export const heldMessage = (kbRoot: string, held: LockRecord, file: string = LOCK_FILE): string =>
   `${kbRoot} is in use by ask-marcel-office-sync process ${held.pid} (${held.command}, started ${held.started}). Wait for it to end, then run again. When the computer was restarted since then and this message stays, delete ${kbRoot}/${file}.`;
