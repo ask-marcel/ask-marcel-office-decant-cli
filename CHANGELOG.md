@@ -23,6 +23,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changed
 
+- **The board of a plan counts the cards that it shows.** After a prune, `tasks` in `_board.md` still had the number from
+  before. Now it is the number of the cards that are left, and a board with none says `_No tasks._`.
 - **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
   in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
   it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
