@@ -50,8 +50,8 @@ describe('showing the operator what there is to sync', () => {
     expect(renderSitePicker(rows, standing)).toContain('all');
   });
 
-  it('the site picker says that all takes the mailbox, the calendar and the people too', () => {
-    expect(renderSitePicker(rows, standing)).toContain('all for every source above, m, c, p and h included');
+  it('the site picker says that all takes the mailbox, the calendar and the chats too, and not the people', () => {
+    expect(renderSitePicker(rows, standing)).toContain('all for every source above, m, c and h included but not p');
   });
 
   it('the ways out of the picker are spelled out', () => {

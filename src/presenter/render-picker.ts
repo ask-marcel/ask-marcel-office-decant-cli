@@ -47,7 +47,8 @@ export const renderSitePicker = (rows: ReadonlyArray<PickerRow>, standing: Stand
     `  h) Teams chats  (${mark(standing.chats)})`,
     '',
     'Choose one or more numbers (1,3), m for your mailbox, c for your calendar, p for the people, h for your Teams chats,',
-    'all for every source above, m, c, p and h included, or paste a site address.',
+    'all for every source above, m, c and h included but not p, or paste a site address.',
+    'p asks Microsoft 365 for each person one by one, which takes long in a large company. No later update does it again.',
     'Taking more than one site takes every library in each, without asking.',
     'u = refresh everything already synced, q = quit.',
   ].join('\n');
@@ -67,6 +68,13 @@ export const renderSummary = (name: string, summary: RunSummary, dryRun: boolean
 // Said in place of a source's counts when it failed and the run went on to the next, in the words the
 // report files it under, so the line on screen and the line in the file can be matched.
 export const renderSourceFailed = (name: string, step: string, message: string): string => `${name}: failed at ${step}: ${message}`;
+
+// Said one time, so it names the way back to a directory that is refreshed.
+export const renderPeopleByOrder = (): string =>
+  [
+    'People: update no longer refreshes the people directory, because it costs one call for each person in each run.',
+    'Its pages stay as they are, with their links. To refresh it, run ask-marcel-office-sync --people.',
+  ].join('\n');
 
 // Printed once at the end of a run that left something behind, so the report is found without being
 // gone looking for. A run that left nothing behind prints nothing: the per-source counts above

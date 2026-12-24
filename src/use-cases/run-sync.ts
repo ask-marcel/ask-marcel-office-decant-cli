@@ -11,7 +11,7 @@ import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
-import { inScope } from '../domain/update-scope.ts';
+import { inScope, isByOrderOnly, isTakenByUpdate } from '../domain/update-scope.ts';
 import type { UpdateScope } from '../domain/update-scope.ts';
 import { REACH_SHAPE, dayOf, parseReach, startDay } from '../domain/sync-window.ts';
 import type { Reach } from '../domain/sync-window.ts';
@@ -80,6 +80,9 @@ export type RunSyncDeps = {
   // If every update takes every To Do list, and the way to keep that choice for later runs. Absent, an
   // update takes the lists that the store holds.
   readonly allTodoLists?: { readonly kept: () => Promise<boolean>; readonly keep: () => Promise<void> };
+  // If this knowledge base was told that no plain update takes the people directory, and the way to keep
+  // that it was. Absent, each update that leaves the directory out says it.
+  readonly peopleByOrder?: { readonly kept: () => Promise<boolean>; readonly keep: () => Promise<void> };
   // Only the listing half of the group reader: choosing a source needs to know which groups can be
   // read, and reading one is the use-case's business, not the picker's.
   readonly groups: Pick<GroupReader, 'listGroups'>;
@@ -317,6 +320,9 @@ const STANDING: ReadonlyArray<{ readonly kind: SourceKind; readonly refresh: (de
   { kind: 'chats', refresh: syncTheChats },
 ];
 
+// What `all` takes of them: not the people directory, which costs one call for each person.
+const EVERYTHING: ReadonlyArray<SourceKind> = STANDING.map(({ kind }) => kind).filter((kind) => !isByOrderOnly(kind));
+
 type Refresh = (deps: RunSyncDeps, input: RunSyncInput, source: HeldSource) => Promise<Result<SourceRun, StepError>>;
 
 // Every other source, once for each the knowledge base holds, kind by kind in this order, rebuilt
@@ -355,10 +361,22 @@ const withTodoLists = async (deps: RunSyncDeps, input: RunSyncInput, held: Reado
   return { held: followed.held, refused };
 };
 
+// Said one time in each knowledge base that holds the directory, and not to a caller who left it out
+// with `--only` or `--skip`. A dry run says it and keeps nothing.
+const tellPeopleByOrder = async (deps: RunSyncDeps, input: RunSyncInput, known: ReadonlyArray<SyncedSource>): Promise<void> => {
+  if (!known.some(({ kind }) => isByOrderOnly(kind) && inScope(input.scope ?? {}, kind) && !isTaken(input, kind))) return;
+  if ((await deps.peopleByOrder?.kept()) === true) return;
+  deps.prompt.show(deps.view.peopleByOrder());
+  if (!input.dryRun) await deps.peopleByOrder?.keep();
+};
+
+const isTaken = (input: RunSyncInput, kind: SourceKind): boolean => isTakenByUpdate(input.scope ?? {}, kind, input.people === true ? ['people'] : []);
+
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
   const known = await deps.listSyncedSources();
   if (!known.ok) return known;
-  const inside = known.value.filter((source) => inScope(input.scope ?? {}, source.kind));
+  await tellPeopleByOrder(deps, input, known.value);
+  const inside = known.value.filter((source) => isTaken(input, source.kind));
   const { held, refused } = await withTodoLists(deps, input, inside);
   const standing = STANDING.flatMap(({ kind, refresh }) => {
     const source = held.find((candidate) => candidate.kind === kind);
@@ -513,8 +531,8 @@ type Sources = {
   // The sites whose lists were chosen, apart from the sites whose libraries were.
   readonly lists: ReadonlyArray<SiteRef>;
   readonly plans: ReadonlyArray<Plan>;
-  // Which of the mailbox, the calendar and the people to take: all three with `all` beside every
-  // numbered row, or each one its flag names.
+  // Which of the mailbox, the calendar, the people and the chats to take: each one its flag names, or
+  // all but the people with `all` beside every numbered row.
   readonly standing: ReadonlyArray<SourceKind>;
 };
 
@@ -551,7 +569,7 @@ const resolve = async (deps: RunSyncDeps, choice: Selection, offered: Omit<Sourc
   const notebooks = offered.notebooks.filter((_notebook, index) => choice.indices.includes(before + index));
   const lists = offered.lists.filter((_site, index) => choice.indices.includes(before + offered.notebooks.length + index));
   const plans = offered.plans.filter((_plan, index) => choice.indices.includes(before + offered.notebooks.length + offered.lists.length + index));
-  const chosen = { sites, groups, todoLists, teams, notebooks, lists, plans, standing: choice.everything === true ? STANDING.map(({ kind }) => kind) : [] };
+  const chosen = { sites, groups, todoLists, teams, notebooks, lists, plans, standing: choice.everything === true ? EVERYTHING : [] };
   return countOf(chosen) === 0 ? failed('pickSite', 'bad-choice', 'choose at least one source') : ok(chosen);
 };
 
