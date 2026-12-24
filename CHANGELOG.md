@@ -196,6 +196,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The note of a web page over 1 MB says what it lacks.** Such a page is too large to keep its form, so the addresses of
   its links and the texts of its pictures are not in the note. Before, nothing said so. A page inside an Outlook file
   (`.msg`) or an attached mail still says nothing. A note that is already written gets the sentence when the file changes.
+- **A text file that is not in UTF-8 is read correctly.** Excel and Notepad on Windows also write Windows-1252 and
+  UTF-16. Before, an accent in such a CSV or HTML file became `�`, a UTF-16 table became letters with gaps, and a text
+  or an XML file was refused. This is for a file by itself, wherever it comes from, and for a file in a saved email
+  (`.eml`). A CSV or a text in another set, for example Windows-1251 or GBK, is read as Windows-1252, and its letters
+  are then wrong. A file inside a zip, a `.msg` or an attached mail is still read as UTF-8. A file that is already in the
+  copy is read again when it changes at the source.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
