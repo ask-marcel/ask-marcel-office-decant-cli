@@ -15,6 +15,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
   The first update writes the notes with a wrong day again, with no row in the change file.
 - **A run that could not write its `problems.jsonl` ends with exit code 3**, and no longer with 0 when no item failed.
+- **A flag that takes one value is refused when a command gives it more than once**, with exit code 2. Before, the last one
+  won with no word: `--team North --team South` copied only South. Run the command one time for each team, or give
+  `--teams all`. This is for each flag that names one source and for each setting.
 - **A refused source no longer stops the sources after it, and the first copy is finished by each `update`.**
   Before, one refused To Do list, plan, group or library ended the run or was never asked for again. Now the
   run goes on, names it as failed, and ends with exit code 3. Each later run ends with 3 until everything you chose
@@ -43,6 +46,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ### Changed
 
+- A run that stops because nothing has the name of `--team`, `--todo-list`, `--notebook`, `--plan`, `--group-id` or `--lists`
+  now says how to see the right names.
 - **The board of a plan counts the cards that it shows.** After a prune, `tasks` in `_board.md` still had the number from
   before. Now it is the number of the cards that are left, and a board with none says `_No tasks._`.
 - **A run that was cut off no longer blocks the knowledge base after a restart of the computer.** `.sync.lock` holds the
