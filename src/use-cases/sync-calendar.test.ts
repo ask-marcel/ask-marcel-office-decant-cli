@@ -287,7 +287,10 @@ describe('syncing the calendar', () => {
 
     expect(done.summary).toMatchObject({ converted: 2, skipped: 1, failed: 0 });
     expect(done.notes.skipped).toEqual([
-      { path: 'Offsite planning/Venues.xlsx, the sheet Rows (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' },
+      {
+        path: 'Offsite planning/Venues.xlsx, the sheet Rows (about 60,006 cells)',
+        reason: 'its note was written without it, since it is too large: open the file itself to read it',
+      },
     ]);
     expect(done.files.written.get(`${ROOT}/2026-09-12/Offsite planning.md`)).toContain('## Attachments');
   });
