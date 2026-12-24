@@ -126,7 +126,8 @@ ask-marcel-office-sync gets the list of each group before it syncs a source. The
 picker, and the mailbox, the calendar, the people directory and the Teams chats sync last. If Microsoft 365 refuses a
 list or a source, the run names it as failed and goes on with the others, as with `all` at the picker. It ends
 with exit code 3, and each `update` asks again for what is missing, but not for the people directory. A sign-in that ended, a full disk, or a refusal of
-the only source that you chose stops the run.
+the only source that you chose stops the run. A team, a group, a list, a notebook, a site or a plan that is on no list
+under the name that you gave stops it too, before any source is copied: give the same command again with the right name.
 
 To refresh everything already synced, without being asked anything. Only the people directory is left
 out until you name it (see What a people sync writes):
@@ -613,6 +614,11 @@ same command again.
 ### Options
 
 You can give many source flags in one command. ask-marcel-office-sync syncs all the sources that they name.
+
+A flag that names one source (`--team`, `--chat`, `--plan` and the others with a name, an id or an address)
+takes one name. For two teams, run the command one time for each, and each later `update` syncs both. For every
+team, give `--teams all`. A command that gives such a flag, or a setting such as `--since`, more than once does
+nothing and ends with exit code 2.
 
 | Option | Meaning |
 |---|---|
