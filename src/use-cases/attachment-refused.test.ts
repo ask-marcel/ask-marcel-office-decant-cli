@@ -194,12 +194,32 @@ describe('a PDF whose card of an older version says that it has no text', () => 
     expect((await older()).drive.calls).toStrictEqual([]);
   });
 
-  it('is not read from the disk when its card has text, or the pages of a scan', async () => {
+  it('is not read from the disk when its card has text', async () => {
     const text = await run({ reader: carrying('Contract.pdf') });
-    const scan = await run({ reader: carrying('Scan.pdf', { ...refusing({ attachmentMarkdown: NO_TEXT }), attachmentImages: PAGES }) });
 
     expect((await again(text, carrying('Contract.pdf'))).drive.calls).toStrictEqual([]);
-    expect((await again(scan, carrying('Scan.pdf'))).drive.calls).toStrictEqual([]);
+  });
+
+  it('gets its text above its pages, when the card has pages and the file on the disk has a text', async () => {
+    const pages = carrying('Scan.pdf', { ...refusing({ attachmentMarkdown: NO_TEXT }), attachmentImages: PAGES });
+    const before = await run({ reader: pages });
+    const after = await again(before, pages);
+
+    expect(cardOf(after, 'Scan.pdf')).toEndWith(
+      `The file is [Scan.pdf](Scan.pdf).\n\nconverted ${ATTACHMENTS_STORE}/Scan.pdf\n\n## Images\n\n![image-01.png](./Scan.pdf.media/image-01.png)\n`
+    );
+    expect(threadOf(after).record.files).toEqual(threadOf(before).record.files);
+    expect((await again(after, pages)).drive.calls).toStrictEqual([]);
+  });
+
+  it('keeps its sentence and its pages when the file on the disk is a scan, or cannot be opened', async () => {
+    const pages = carrying('Scan.pdf', { ...refusing({ attachmentMarkdown: NO_TEXT }), attachmentImages: PAGES });
+    const before = await run({ reader: pages });
+
+    for (const kind of ['unrenderable', 'protected'] as const) {
+      const after = await again(before, pages, undefined, { failWith: { kind, message: 'no text layer' } });
+      expect(cardOf(after, 'Scan.pdf')).toContain(`${SCANNED_PDF_NOTE}\n\n## Images\n\n![image-01.png]`);
+    }
   });
 });
 

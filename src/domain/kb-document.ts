@@ -75,9 +75,24 @@ export const saysNoTextLayer = (body: string): boolean => body.trimEnd().endsWit
 
 const inItsPlace = (body: string, note: string): string => `${body.trimEnd().slice(0, -SCANNED_PDF_NOTE.length)}${note}`;
 
-export const saidProtected = (body: string): string => inItsPlace(body, PROTECTED_PDF_NOTE);
+// The true sentence in the place of the one that there is no text layer, by the refusal of the converter.
+export const saidWhyUnread = (body: string, refusal: { readonly kind: string; readonly message: string }): string => {
+  if (!saysNoTextLayer(body)) return body;
+  if (refusal.kind === 'protected') return inItsPlace(body, PROTECTED_PDF_NOTE);
+  return isDamagedPdf(refusal.message) ? inItsPlace(body, DAMAGED_PDF_NOTE) : body;
+};
 
-export const saidDamaged = (body: string): string => inItsPlace(body, DAMAGED_PDF_NOTE);
+// The pages of a scan below that sentence. Version 0.3.0 wrote both for a PDF whose text was refused one
+// time, and the PDF then has a text all the same.
+const SCANNED_PAGES = `${SCANNED_PDF_NOTE}\n\n## Images\n`;
+
+export const showsPages = (body: string): boolean => body.includes(SCANNED_PAGES);
+
+// The text in place of the sentence, above the pages, whose files stay beside the note.
+export const saidText = (body: string, text: string): string => {
+  const [, pages] = body.trimEnd().split(SCANNED_PDF_NOTE);
+  return `${text.trimEnd()}${pages ?? ''}`;
+};
 
 export const VECTOR_NOTE = '_This drawing is XML. Open the file beside this note to read it._';
 
