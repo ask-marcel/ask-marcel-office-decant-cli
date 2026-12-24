@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'bun:test';
-import { UNREAD, clearAttempt, forgetAttempts, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextAttempt, parseAttempts, recordAttempt, triedReads } from './retry-ledger.ts';
+import {
+  UNREAD,
+  clearAttempt,
+  forgetAttempts,
+  gaveUpNotes,
+  givenUpNotes,
+  heldAttempts,
+  holdsCursor,
+  isGivenUp,
+  nextAttempt,
+  parseAttempts,
+  recordAttempt,
+  triedReads,
+} from './retry-ledger.ts';
 
 describe('counting the runs that tried an item and failed', () => {
   it('each run that fails on the same version adds a try, and a new version of the item starts the count over', () => {
@@ -112,5 +125,37 @@ describe('forgetting the tries of an item the source no longer holds', () => {
     expect(heldAttempts(ledger, new Set(['kept', 'gone']))).toBe(ledger);
     expect(forgetAttempts(ledger, ['elsewhere'])).toBe(ledger);
     expect(heldAttempts(undefined, new Set(['kept']))).toBeUndefined();
+  });
+});
+
+describe('the cursor of a source, while an item fails', () => {
+  const failing = (versions: ReadonlyArray<string>): ReturnType<typeof nextAttempt> | undefined =>
+    versions.reduce<ReturnType<typeof nextAttempt> | undefined>((known, version) => nextAttempt(known, version, 'A', 'r'), undefined);
+  const held = (versions: ReadonlyArray<string>): boolean => {
+    const known = failing(versions);
+    return holdsCursor(known === undefined ? undefined : { a: known }, { a: nextAttempt(known, 'v9', 'A', 'r') });
+  };
+
+  it('waits for the first three runs, and for no later one', () => {
+    expect([held([]), held(['v1']), held(['v1', 'v1']), held(['v1', 'v1', 'v1'])]).toEqual([true, true, true, false]);
+  });
+
+  it('counts the runs of an item that has another version in each of them', () => {
+    expect(held(['v1', 'v2'])).toBe(true);
+    expect(held(['v1', 'v2', 'v3'])).toBe(false);
+    expect(failing(['v1', 'v2', 'v2'])).toStrictEqual({ attempts: 2, version: 'v2', name: 'A', reason: 'r', runs: 3 });
+  });
+
+  it('does not wait for an item that this run did not try, nor for an empty ledger', () => {
+    const known = { attempts: 1, version: 'v1', name: 'A', reason: 'r' };
+
+    expect(holdsCursor({ a: known }, { a: known })).toBe(false);
+    expect(holdsCursor({ a: known }, undefined)).toBe(false);
+  });
+
+  it('keeps the count of the runs on the disk', () => {
+    const known = { attempts: 1, version: 'v3', name: 'A', reason: 'r', runs: 3 };
+
+    expect(parseAttempts({ a: known, b: { ...known, runs: 'x' } })).toStrictEqual({ a: known, b: { attempts: 1, version: 'v3', name: 'A', reason: 'r' } });
   });
 });
