@@ -43,11 +43,13 @@ describe('a card that was asked for again', () => {
 
   const card = 'kb/_linked/Talk.eml.md';
   const NONE = { before: [], now: [] };
+  const RAW = '**Subject:** Talk\n\n<html><body><p>Hello</p></body></html>';
 
   it.each([
     ['has its whole text now', QUOTED, 'Yes.\n\n> Shall we meet?', true],
-    ['has the same words', 'Yes.', 'Yes.', false],
-    ['still lacks the mails it quotes', 'Yes.', QUOTED, false],
+    ['has the same words', RAW, RAW, false],
+    ['has other words, but showed no loss before', 'Yes.', 'Yes.\n\n- Plan.pdf', false],
+    ['still lacks the mails it quotes', TABLE, QUOTED, false],
     ['still leads to the file for its table', TABLE, '_This sheet is too large for this note. Open the file itself to read it._', false],
     ['leads to the table beside it', TABLE, '_This sheet is too large for this note. Open the file beside this note to read it._', true],
   ])('%s', (_, before, now, expected) => {
@@ -55,6 +57,15 @@ describe('a card that was asked for again', () => {
   });
 
   it.each([
+    ['attached', '---\nattachment_of: t1\n---\n\n# Talk.eml\n\nCarried by Jane Doe on 2026-12-23.\n\n'],
+    ['linked', '---\nlinked_from: t1\n---\n\n# Talk.eml\n\nPointed at on 2026-12-23.\n\n'],
+  ])('was %s with its raw HTML and can be read now', (_, start) => {
+    expect(isRepaired({ card, before: start + RAW, now: `${start}Hello` }, NONE)).toBe(true);
+  });
+
+  it.each([
+    ['one more note of a file', ['kb/_linked/Talk/Plan.docx.md'], false],
+    ['one more picture of a file', ['kb/_linked/Talk/Plan.docx.media/image-01.png'], false],
     ['one more file', ['kb/_linked/Talk/Seats.csv'], true],
     ['the same files', [], false],
     ['one more file of another card', ['kb/_linked/Talk two/Seats.csv'], false],
