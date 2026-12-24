@@ -374,9 +374,9 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
   };
 };
 
-// The library reads the first page of the owners, of the members and of the grants of a site, and says so
-// for the members only. So the three are read here, each to its last page, and what the library said of
-// a cut goes. The group and the rest of its note stay as it gave them.
+// The library reads the first page of the owners, of the members and of the grants of a site. It says so
+// when the members go on, and only then are the people read here, each list to its last page, and that
+// sentence goes. It never says so of the grants, so those are read here on each run.
 const PEOPLE_FIELDS = { select: 'id,displayName,mail,userType', top: '999' };
 const CUT_SENTENCE = / The group has more than \d+ members; the first \d+ are listed\./;
 
@@ -387,12 +387,13 @@ const wholeMembers = async (call: MarcelCall, siteId: string, found: Record<stri
   const grants = await everyEntry(call, { name: 'next-page', params: { url: `${GRAPH_ROOT}/sites/${siteId}/drive/root/permissions` } }, (grant) => grant);
   if (!grants.ok) return grants;
   const access = siteAccessOf(grants.value);
-  if (groupId === undefined) return ok({ ...found, ...access });
+  const note = readString(found, 'note') ?? '';
+  if (groupId === undefined || !CUT_SENTENCE.test(note)) return ok({ ...found, ...access });
   const owners = await everyEntry(call, { name: 'list-group-owners', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);
   if (!owners.ok) return owners;
   const members = await everyEntry(call, { name: 'list-group-members', params: { groupId, ...PEOPLE_FIELDS } }, (person) => person);
   if (!members.ok) return members;
-  return ok({ ...found, ...access, owners: owners.value, members: members.value, note: (readString(found, 'note') ?? '').replace(CUT_SENTENCE, '') });
+  return ok({ ...found, ...access, owners: owners.value, members: members.value, note: note.replace(CUT_SENTENCE, '') });
 };
 
 // The library has no command for the grants of a site by its id: `next-page` reads any address of Graph.

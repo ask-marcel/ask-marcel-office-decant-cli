@@ -30,5 +30,8 @@ export const createTodoReaderFromCall = (call: MarcelCall, zone?: string): TodoR
   taskLists: () => everyEntry(call, { name: 'list-todo-task-lists', params: { top: LISTS_PAGE_SIZE } }, listOfEntry),
   // Read whole every run, and only once it is whole is it handed back: half a list looks exactly like a
   // list whose other half was deleted, and the sweep would put those tasks aside.
-  tasks: (listId) => everyEntry(call, { name: 'list-todo-tasks', params: { todoTaskListId: listId, top: PAGE_SIZE, expand: EXPANDED } }, (entry) => parseTodoTask(entry, zone)),
+  tasks: (listId) =>
+    everyEntry(call, { name: 'list-todo-tasks', params: { todoTaskListId: listId, top: PAGE_SIZE, expand: EXPANDED }, innerRefusal: 'entry' }, (entry) =>
+      parseTodoTask(entry, zone)
+    ),
 });
