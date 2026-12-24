@@ -3,6 +3,7 @@ import type { FrontMatterField } from './front-matter.ts';
 import { linkDestination } from './markdown-link.ts';
 import type { ChecklistItem, Plan, PlanTask, Reference, TaskDetails } from './planner.ts';
 import { priorityOf, progressOf } from './planner.ts';
+import { withoutLinesTo } from './prune-tasks.ts';
 
 // Planner's web app opens a plan and a task by id, tenant-agnostic once signed in.
 const PLANNER = 'https://planner.cloud.microsoft/webui/plan';
@@ -102,4 +103,17 @@ export const renderPlanBoard = (input: RenderPlanBoardInput): string => {
   ];
   const table = input.rows.length === 0 ? [NO_TASKS] : [...HEADER, ...input.rows.map(rowLine)];
   return withFrontMatter(renderFrontMatter(fields), [`# ${input.plan.title}`, '', ...table].join('\n'));
+};
+
+// The count in the front matter of a board, which ends at the first line of dashes after its start.
+const COUNT = /^(---\n(?:(?!---\n).*\n)*?tasks: )\d+$/m;
+
+// A board without the cards of pruned tasks, as it would be drawn without them. Its other cards stay as
+// the last update drew them, since a prune asks Microsoft 365 for nothing.
+export const boardWithout = (board: string, links: ReadonlyArray<string>): string => {
+  const kept = withoutLinesTo(board, links);
+  if (kept === board) return board;
+  const cards = kept.split('\n').filter((line) => line.startsWith('| ')).length - 1;
+  const counted = kept.replace(COUNT, (_, before: string) => `${before}${cards}`);
+  return cards > 0 ? counted : counted.replace(HEADER.join('\n'), NO_TASKS);
 };

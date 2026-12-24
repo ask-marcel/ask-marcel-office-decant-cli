@@ -1,5 +1,6 @@
 import { relativeTo } from '../domain/index-page.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
+import { boardWithout } from '../domain/plan-document.ts';
 import { parsePlanState, planRootName, serializePlanState } from '../domain/plan-state.ts';
 import type { PlanState } from '../domain/plan-state.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
@@ -17,13 +18,21 @@ import { TODO_STATE_FILE, todoRoot } from './sync-todo.ts';
 
 export type TaskPruneDeps = SourcePruneDeps & { readonly sources: ListSyncedSources };
 
+type Kind = {
+  readonly rootOf: (deps: SourcePruneDeps, source: SyncedSource) => string;
+  readonly stateFile: string;
+  readonly page: string;
+  // The page without the lines that link to these files, relative to its folder.
+  readonly without: (page: string, links: ReadonlyArray<string>) => string;
+};
+
 // The page that lists the notes of a source, without the lines of the pruned ones. Prune makes no
 // Graph call, and these pages are drawn from what Graph says, so the lines go and the rest stays.
-const pageWithout = async (deps: SourcePruneDeps, root: string, page: string, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
+const pageWithout = async (deps: SourcePruneDeps, root: string, { page, without }: Kind, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
   const path = `${root}/${page}`;
   const text = await deps.files.readText(path);
   if (!text.ok) return;
-  const kept = withoutLinesTo(
+  const kept = without(
     text.value,
     pruned.flatMap((unit) => unit.files.map((file) => relativeTo(root, file)))
   );
@@ -35,14 +44,8 @@ const pageWithout = async (deps: SourcePruneDeps, root: string, page: string, pr
 const withoutTasks = <S extends TodoState | PlanState>(state: S, pruned: ReadonlyArray<PruneUnit>): S =>
   pruned.reduce((carried, unit) => withoutAge({ ...carried, tasks: Object.fromEntries(Object.entries(carried.tasks).filter(([id]) => id !== unit.row.key)) }, unit.row.key), state);
 
-type Kind = {
-  readonly rootOf: (deps: SourcePruneDeps, source: SyncedSource) => string;
-  readonly stateFile: string;
-  readonly page: string;
-};
-
-const TODO: Kind = { rootOf: (deps, source) => todoRoot(deps.kbRoot, source.name), stateFile: TODO_STATE_FILE, page: INDEX_FILE };
-const PLAN: Kind = { rootOf: (deps, source) => `${deps.kbRoot}/${planRootName(source.name)}`, stateFile: PLAN_STATE_FILE, page: BOARD_FILE };
+const TODO: Kind = { rootOf: (deps, source) => todoRoot(deps.kbRoot, source.name), stateFile: TODO_STATE_FILE, page: INDEX_FILE, without: withoutLinesTo };
+const PLAN: Kind = { rootOf: (deps, source) => `${deps.kbRoot}/${planRootName(source.name)}`, stateFile: PLAN_STATE_FILE, page: BOARD_FILE, without: boardWithout };
 
 const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
   const root = TODO.rootOf(deps, source);
@@ -61,7 +64,7 @@ const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializeTodoState(current));
       },
-      indexes: async (pruned) => pageWithout(deps, root, TODO.page, pruned),
+      indexes: async (pruned) => pageWithout(deps, root, TODO, pruned),
     },
   ];
 };
@@ -83,7 +86,7 @@ const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
         current = withPruneMark(withoutTasks(current, pruned), limit, owed);
         return saveState(deps.files, path, serializePlanState(current));
       },
-      indexes: async (pruned) => pageWithout(deps, root, PLAN.page, pruned),
+      indexes: async (pruned) => pageWithout(deps, root, PLAN, pruned),
     },
   ];
 };
