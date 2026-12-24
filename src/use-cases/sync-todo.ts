@@ -109,6 +109,8 @@ const setAsideBefore = async (deps: SyncTodoDeps, before: TaskRecord | undefined
   return aside;
 };
 
+const NOTHING_ASIDE: SetAside = { moved: [], failed: [] };
+
 type Roots = { readonly root: string };
 
 // A write that did not happen: the version before goes back where it was, and the task is tried
@@ -131,6 +133,7 @@ const marksBefore = (before: TaskRecord, task: TodoTask): Marks | undefined =>
 // own path, so the task waits for a run that can move it.
 const writeOne = async (deps: SyncTodoDeps, input: SyncTodoInput, state: TodoState, planned: PlannedTask): Promise<Done> => {
   const { task, file } = planned;
+  if (task.unread !== undefined) return notWritten(deps, state, task, NOTHING_ASIDE, `some of its steps or links could not be read: ${task.unread.reason}`);
   const before = state.tasks[task.id];
   const aside = await setAsideBefore(deps, before);
   const held = sameIgnoringCase(before?.file ?? '', file) ? await heldInPlace(deps, aside) : undefined;
