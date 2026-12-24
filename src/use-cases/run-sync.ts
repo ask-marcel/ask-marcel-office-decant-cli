@@ -55,8 +55,8 @@ import type { Holder, Item, RunOutcome } from './run-items.ts';
 import { EVERY, NAMES_NOTHING, askedOfShort, entriesOf, isAtRest, mergedShort, ofThese, sourceKindOf } from './chosen-entries.ts';
 import type { Short } from './chosen-entries.ts';
 import { isSiteListPart } from '../domain/site-list-part.ts';
-import type { SitesLeftOut } from '../domain/site-list-part.ts';
-import { isNothing, leftOutOf } from '../domain/site-list-part.ts';
+import type { SitesLeftOut, ToldLeftOut } from '../domain/site-list-part.ts';
+import { NOTHING_LEFT_OUT, isNothing, toldAfter, untold } from '../domain/site-list-part.ts';
 import { isResting, notebookOf, planOf, siteOf, withAsked, withSource, withoutAsked } from '../domain/chosen-sources.ts';
 import type { Asked, Chosen as ChosenFile, ChosenSource, Part } from '../domain/chosen-sources.ts';
 
@@ -75,7 +75,7 @@ export type RunSyncDeps = {
   readonly savedDrives: (site: SiteRef) => Promise<ReadonlyArray<SavedDrive>>;
   // What the last run listed, so this one draws its picker at once instead of waiting on Graph.
   readonly cachedSites: () => Promise<SiteCache | undefined>;
-  readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>) => Promise<void>;
+  readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>, told?: ToldLeftOut) => Promise<void>;
   // How far back the runs reach, as an earlier run kept it: undefined when none ever was, refused
   // when the file keeping it says something that is not a reach.
   readonly storedSince: () => Promise<Result<Reach | undefined, StepError>>;
@@ -468,9 +468,7 @@ const askAgain = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy,
   const ran: SourceRun[] = [];
   const today = deps.today();
   const due = copy.held().asked.filter((asked) => inScope(input.scope ?? {}, asked.kind) && !isAtRest(asked, today));
-  // A list that was never read comes first: it tells all that the list of the sites does not have.
-  const inTurn = [...due.filter((asked) => asked.of === undefined), ...due.filter((asked) => asked.of !== undefined)];
-  for (const asked of inTurn) {
+  for (const asked of due) {
     const answered = await answer(deps, input, copy, asked, held);
     if (!answered.ok) return stoppedAfter(ran, answered.error);
     const { run, error } = answered.value;
@@ -483,26 +481,15 @@ const askAgain = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy,
 
 type Answered = SettledRun & { readonly sources?: Sources; readonly alone?: boolean };
 
-// The run that read the list first told how many sites were not found, and what was left out. A list that is
-// read again for the parts it lacked tells only what became of these parts.
-const readerFor = (reader: DriveReader, { of }: Asked): DriveReader => {
-  if (of === undefined) return reader;
-  const listSites: DriveReader['listSites'] = async (refused, _notFound, leftOut) =>
-    reader.listSites(refused, undefined, (left) => {
-      const { told, rest } = leftOutOf(left, of);
-      if (!isNothing(told)) leftOut?.(told);
-      return rest;
-    });
-  return { ...reader, listSites };
-};
-
 // One list read, and written down as the sources it holds.
 const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, asked: Asked, held?: ReadonlySet<string>): Promise<Result<Answered, StepError>> => {
   // A list that lacked a part is read from Microsoft again, and not from what was stored.
   const refresh = input.refresh === true || asked.of?.some(isSiteListPart) === true;
   const asking: RunSyncInput = { ...input, ...NAMES_NOTHING, ...asked.ask, refresh };
   const [looking] = lookupsOf(asking);
-  const lookingWith = { ...deps, reader: readerFor(deps.reader, asked) };
+  // The run that read the list first told how many sites were not found.
+  const listSites: DriveReader['listSites'] = async (refused, notFound, leftOut) => deps.reader.listSites(refused, asked.of === undefined ? notFound : undefined, leftOut);
+  const lookingWith = { ...deps, reader: { ...deps.reader, listSites } };
   const found = looking === undefined ? failed('readChosen', 'bad-choice', `nothing is asked for by ${asked.name}`) : await looking.lookup(lookingWith, asking);
   if (!found.ok) return refusedAsk(copy, asked, found.error, held === undefined);
   const refused = (found.value.refused ?? []).map(({ part, step, error }) => ({ part, step, status: { status: undefined, ...error }.status, message: error.message }));
@@ -739,10 +726,6 @@ const canAnswer = (cached: SiteCache | undefined, need: Need): cached is SiteCac
   return need === 'whole' ? cached.short?.length === 0 : (cached.short ?? []).length === 0;
 };
 
-const tellLeftOut = (deps: RunSyncDeps, left: SitesLeftOut): undefined => {
-  deps.prompt.show(deps.view.sitesLeftOut(left));
-};
-
 const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, need: Need): Promise<Result<Listing, StepError>> => {
   const cached = input.refresh === true ? undefined : await deps.cachedSites();
   if (canAnswer(cached, need)) return ok({ sites: cached.sites, fromCache: true, short: (cached.short ?? []).map((part) => ({ part, step: 'listSites', error: STORED_SHORT })) });
@@ -750,7 +733,7 @@ const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, need: Need): 
   const fresh = await deps.reader.listSites(
     (part, error) => short.push({ part, step: 'listSites', error }),
     (count) => deps.prompt.show(deps.view.sitesNotFound(count)),
-    (left) => tellLeftOut(deps, left)
+    (left) => deps.prompt.show(deps.view.sitesLeftOut(left))
   );
   if (!fresh.ok) return refusedStep('listSites', fresh.error);
   await deps.rememberSites(
@@ -772,10 +755,7 @@ const refreshInBackground = async (deps: RunSyncDeps): Promise<ReadonlyArray<str
   const fresh = await deps.reader.listSites(
     (part) => short.push(part),
     (count) => told.push(deps.view.sitesNotFound(count)),
-    (left) => {
-      told.push(deps.view.sitesLeftOut(left));
-      return undefined;
-    }
+    (left) => told.push(deps.view.sitesLeftOut(left))
   );
   if (!fresh.ok) return [];
   await deps.rememberSites(fresh.value, short);
@@ -1268,11 +1248,14 @@ const askSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<
 };
 
 // The list of the sites costs tens of seconds, and several kinds are found through it: one run reads it from
-// Microsoft one time, and what it lacked is told each time.
-const listingOnce = (reader: DriveReader): DriveReader => {
+// Microsoft one time, and what it lacked is told each time. What was left out is told one time for each place:
+// the ids are kept with the list. `--refresh` tells all of it again.
+const listingOnce = (given: RunSyncDeps, isRefresh: boolean): RunSyncDeps => {
+  const { reader } = given;
   let asked: Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> | undefined;
   let unfound = 0;
-  let left: SitesLeftOut | undefined;
+  let left: SitesLeftOut = NOTHING_LEFT_OUT;
+  let told: ToldLeftOut | undefined;
   const ask = async (): Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> => {
     const short: RefusedOne[] = [];
     const listed = await reader.listSites(
@@ -1280,11 +1263,13 @@ const listingOnce = (reader: DriveReader): DriveReader => {
       (count) => {
         unfound = count;
       },
-      (told) => {
-        left = told;
-        return undefined;
+      (all) => {
+        left = all;
       }
     );
+    const stored = await given.cachedSites();
+    told = toldAfter(left, short.length === 0 ? undefined : stored?.told);
+    if (!isRefresh) left = untold(left, stored?.told);
     return { listed, short };
   };
   const listSites: DriveReader['listSites'] = async (refused, notFound, leftOut) => {
@@ -1293,11 +1278,12 @@ const listingOnce = (reader: DriveReader): DriveReader => {
     // Both are told one time in a run, whatever is found through the list.
     if (unfound > 0) notFound?.(unfound);
     unfound = 0;
-    if (left !== undefined) left = leftOut?.(left);
+    if (!isNothing(left)) leftOut?.(left);
+    left = NOTHING_LEFT_OUT;
     for (const { part, error } of short) refused?.(part, error);
     return listed;
   };
-  return { ...reader, listSites };
+  return { ...given, reader: { ...reader, listSites }, rememberSites: async (sites, short) => given.rememberSites(sites, short, told) };
 };
 
 const openCopy = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<FirstCopy, StepError>> =>
@@ -1327,7 +1313,7 @@ const withMissing = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, ou
 export const createRunSync =
   (given: RunSyncDeps): RunSync =>
   async (input) => {
-    const deps = { ...given, reader: listingOnce(given.reader) };
+    const deps = listingOnce(given, input.refresh === true);
     const settings = await settingsOf(deps, input);
     const summaries: RunOutcome = settings.ok
       ? withMissing(deps, input, settings.value.copy, await chooseAndSync(deps, { ...input, since: settings.value.since }, settings.value.copy))
