@@ -90,6 +90,13 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A linked file that Microsoft 365 gives only in part is named, and is asked for again.** Before, refused pictures of a
   workbook, or refused pages of a scanned PDF, were missing with no word in the report. This is for the files that
   mails, group inbox posts and chats point at. A file of an older version gets them when it changes.
+- **A damaged PDF is no longer downloaded again and again.** Its note says that the file seems to be damaged, and not that
+  it carries no text layer. The report names it one time, and its text comes when somebody changes the file.
+- **A good copy goes to `_archive/` before a version that nobody can read takes its place.** This is for a linked file that
+  gets a password, is damaged, becomes too large, or that you can no longer open. Before, its card and its PDF were
+  written over. The report says where the earlier version is, for a linked file and for a file of a library.
+- A file of a conversation that Microsoft 365 refuses for good has three tries, and then one with each new message. Before,
+  each new message started three new tries.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
