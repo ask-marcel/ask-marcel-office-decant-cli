@@ -18,10 +18,13 @@ export const createLockBeat = (path: string, { moveMs, lookMs }: Pace = PACE): L
     }
   };
   return {
-    start: () => {
+    start: (before) => {
       let moving = Promise.resolve();
       const timer = setInterval(() => {
-        moving = move();
+        moving = (async () => {
+          await before?.();
+          await move();
+        })();
       }, moveMs);
       // A run that ends in an error does not live on for its sign of life.
       timer.unref();

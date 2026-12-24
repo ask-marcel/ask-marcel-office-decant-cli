@@ -18,6 +18,20 @@ const folderWith = (files: Readonly<Record<string, string>>): string => {
 };
 const lockIn = (folder: string): ReturnType<typeof createLockFileAt> => createLockFileAt(join(folder, '.sync.lock'));
 
+describe('the read of a lock', () => {
+  it('says that it is gone only when its folder is there: a shared folder can go away for a moment', async () => {
+    const [gone, away] = [await lockIn(folderWith({})).read(), await lockIn(join(root, 'away')).read()];
+
+    expect([gone.ok || gone.error.kind, away.ok || away.error.kind]).toEqual(['not-found', 'read-failed']);
+  });
+
+  it('says that it cannot be read when a file is there', async () => {
+    const read = await createLockFileAt(folderWith({})).read();
+
+    expect(read.ok || read.error.kind).toBe('read-failed');
+  });
+});
+
 describe('the delete of a lock that holds nothing', () => {
   it('deletes the text that the run read, and leaves no other file', async () => {
     const folder = folderWith({ '.sync.lock': OLD });
