@@ -164,7 +164,10 @@ describe('a table or a mail of a library whose note lacks a part', () => {
     const files = copied({ items: { i5: { path: 'Rich.eml', cTag: 'c1', outputs: ['kb/Rich.eml.md'], modified: DATE } } });
     files.written.set('kb/Rich.eml.md', '---\npath: Rich.eml\n---\n\n**Subject:** Rich\n\n<html><body><p>Hi</p>\n');
 
-    expect(asked((await sync(files, { items: { i5: { ...ITEMS.i1, id: 'i5', name: 'Rich.eml', path: 'Rich.eml' } } })).reader)).toEqual(['item:i5', 'bytes:i5']);
+    const { run, reader } = await sync(files, { items: { i5: { ...ITEMS.i1, id: 'i5', name: 'Rich.eml', path: 'Rich.eml' } } });
+
+    expect(asked(reader)).toEqual(['item:i5', 'bytes:i5']);
+    expect(run.remark).toStartWith('1 file of Leads,');
   });
 
   it('is not counted when it cannot be opened without a password now', async () => {
