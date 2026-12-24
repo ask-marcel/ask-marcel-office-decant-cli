@@ -18,10 +18,10 @@ export type OpenProblemLog = (input: { readonly startedAt: string; readonly dryR
 type Seen = { readonly skipped: WeakSet<ReportEntry>; readonly failed: WeakSet<ReportEntry>; readonly gaveUp: WeakSet<ReportEntry> };
 
 // A source hands over all it reported so far at each save: only what is new since is made into lines.
-const newSince = (seen: Seen, notes: ReportNotes): ReportNotes => ({
+const newSince = (seen: Seen, notes: ReportNotes, later: ReadonlyArray<ReportEntry>): ReportNotes => ({
   ...notes,
-  skipped: notes.skipped.filter((entry) => !seen.skipped.has(entry)),
-  failed: notes.failed.filter((entry) => !seen.failed.has(entry)),
+  skipped: notes.skipped.filter((entry) => !seen.skipped.has(entry) && !later.includes(entry)),
+  failed: notes.failed.filter((entry) => !seen.failed.has(entry) && !later.includes(entry)),
   gaveUp: notes.gaveUp?.filter((entry) => !seen.gaveUp.has(entry)),
 });
 
@@ -40,8 +40,8 @@ export const createOpenProblemLog =
     const written = new Set<string>();
     const seen: Seen = { skipped: new WeakSet(), failed: new WeakSet(), gaveUp: new WeakSet() };
     return {
-      record: async (source, landed) => {
-        const notes = newSince(seen, source.notes);
+      record: async ({ later = [], ...source }, landed) => {
+        const notes = newSince(seen, source.notes, later);
         const lines = dryRun ? [] : problemLines(startedAt, [{ ...source, notes }]).filter((line) => !written.has(line));
         const known = (): void => {
           remember(seen, notes);

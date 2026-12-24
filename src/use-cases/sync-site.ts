@@ -194,8 +194,13 @@ export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise
 };
 
 // `own` holds the addresses of the signed-in user, in lower case, that tell my changes from others.
-// `reported` is what the libraries before this one could not get.
-export type ResolvedInput = SyncSiteInput & { readonly segment: string; readonly own: ReadonlySet<string>; readonly reported?: RunNotes };
+// `reported` is what the libraries before this one could not get, and `later` its notes about a whole library.
+export type ResolvedInput = SyncSiteInput & {
+  readonly segment: string;
+  readonly own: ReadonlySet<string>;
+  readonly reported?: RunNotes;
+  readonly later?: ReadonlyArray<ReportEntry>;
+};
 
 const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
   const held = await heldOwnAddresses(files, kbRoot);
@@ -244,14 +249,18 @@ export const createSyncSite =
     let notes = NO_NOTES;
     let mended = 0;
     const refusedParts: RefusedPart[] = [];
+    let later: ReadonlyArray<ReportEntry> = [];
     for (const drive of input.drives) {
       // The libraries come in the same order in each run: one whose documents never answer would else keep
       // the later ones from their turn.
       deps.lastTries?.startAgain?.();
-      const tried = await syncDrive(deps, { ...input, reported: notes }, drive, state, statePath);
+      const tried = await syncDrive(deps, { ...input, reported: notes, later }, drive, state, statePath);
       const outcome = unlisted(tried) ? unread(deps, drive, tried.error) : tried;
       if (!outcome.ok) return outcome;
-      if (!tried.ok) refusedParts.push({ id: drive.id, status: tried.error.status, message: tried.error.message });
+      if (!tried.ok) {
+        refusedParts.push({ id: drive.id, status: tried.error.status, message: tried.error.message });
+        later = mergeNotes({ ...NO_NOTES, failed: later }, outcome.value.notes).failed;
+      }
       state = outcome.value.state ?? state;
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
@@ -697,7 +706,7 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
       const reported = mergeNotes([input.reported ?? NO_NOTES, notes, done.notes ?? {}].reduce<RunNotes>(mergeNotes, NO_NOTES), {
         gaveUp: gaveUpNotes(state.drives[drive.id], next),
       });
-      const recorded = await recordAll(input, done.rows ?? [], { kind: 'site', source: input.site.name, notes: reported });
+      const recorded = await recordAll(input, done.rows ?? [], { kind: 'site', source: input.site.name, notes: reported, later: input.later });
       if (!recorded.ok) {
         unsaved = recorded;
         return false;

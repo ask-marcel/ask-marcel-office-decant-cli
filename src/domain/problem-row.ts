@@ -15,6 +15,10 @@ export type ProblemList = 'failed' | 'given-up' | 'no-access';
 // What one source left behind, as it reports it.
 export type ProblemSource = { readonly kind: SourceKind | 'prune' | 'problems'; readonly source: string; readonly notes: ReportNotes };
 
+// The same while the source runs. `later` are those of its notes that are about a whole library or channel that was
+// refused: the next run asks for it again, and the first copy decides at the end of the source how it is told.
+export type RunningProblems = ProblemSource & { readonly later?: ReadonlyArray<ReportEntry> };
+
 // Graph's code for a 403, which is what a no-access entry stands for.
 const NO_ACCESS_KIND = 'accessDenied';
 // A reason that starts with the kind of its error, as `transient: timeout` or `write-failed: ...`.

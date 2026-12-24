@@ -307,6 +307,8 @@ type Progressing = {
   readonly notes: RunNotes;
   readonly state: TeamState;
   readonly refusedParts?: ReadonlyArray<RefusedPart>;
+  // The notes about a whole channel that was refused.
+  readonly later: ReadonlyArray<ReportEntry>;
   // The ledger as the run found it: a post out of tries since then is one this run gave up on.
   readonly before: TeamState['retry'];
 };
@@ -333,7 +335,7 @@ const save = async (deps: SyncTeamDeps, input: SyncTeamInput, progressing: Progr
   // The rows first: a row on disk with no state is given again by the next run, a state with no row
   // never is.
   const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
-  const recorded = await recordAll(input, rows, { kind: KIND, source: input.team.name, notes });
+  const recorded = await recordAll(input, rows, { kind: KIND, source: input.team.name, notes, later: progressing.later });
   if (!recorded.ok) return err(recorded.error);
   const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () =>
     serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() })
@@ -494,6 +496,7 @@ const noAccess = (input: SyncTeamInput, carried: Progressing, channel: ChannelSu
     ...carried,
     summary: { ...carried.summary, skipped: carried.summary.skipped + 1 },
     notes: { ...carried.notes, skipped: [...carried.notes.skipped, note] },
+    later: [...carried.later, note],
   };
 };
 
@@ -507,7 +510,12 @@ const unread = (deps: SyncTeamDeps, input: SyncTeamInput, carried: Progressing, 
   if (refusedAccess(error)) return ok(noAccess(input, carried, channel));
   deps.logger.warn('team.channel-unread', { channel: channel.id, cause: error.kind });
   const note = { path: channel.name, reason: `its posts could not be listed: ${error.message}`, teamId: input.team.id, channelId: channel.id };
-  return ok({ ...carried, summary: { ...carried.summary, failed: carried.summary.failed + 1 }, notes: { ...carried.notes, failed: [...carried.notes.failed, note] } });
+  return ok({
+    ...carried,
+    summary: { ...carried.summary, failed: carried.summary.failed + 1 },
+    notes: { ...carried.notes, failed: [...carried.notes.failed, note] },
+    later: [...carried.later, note],
+  });
 };
 
 const withRefusedPart = (carried: Progressing, channel: ChannelSummary, error: TeamReaderError): Progressing => {
@@ -640,7 +648,7 @@ const withoutLost = (done: Progressing): Progressing => {
 };
 
 const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState): Promise<Result<Progressing, StepError>> => {
-  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state, before: state.retry };
+  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, later: [], state, before: state.retry };
   for (const channel of inTurn(deps, state, input.channels)) {
     const synced = await syncChannel(deps, input, progressing, channel);
     if (!synced.ok) return synced;

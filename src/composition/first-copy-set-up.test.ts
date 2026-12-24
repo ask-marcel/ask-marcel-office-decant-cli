@@ -166,6 +166,15 @@ describe('the set-up of an assistant: To Do, mail, calendar, people and chats in
       }),
     ]);
   });
+
+  it('a channel that Microsoft does not find is one row too', async () => {
+    const world = worldOf();
+    world.refused.set(DEALS.id, { kind: 'permanent', status: 404, message: 'Not found' });
+
+    await run(world, { teamId: SALES.name });
+
+    expect(rowsOf(world).map(({ place, message }) => [place, message])).toEqual([['Deals', 'its posts could not be listed: Not found (HTTP 404)']]);
+  });
 });
 
 describe('a source that the person has no access to', () => {

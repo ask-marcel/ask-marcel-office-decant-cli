@@ -1,5 +1,5 @@
 import type { Change } from '../domain/change-row.ts';
-import type { ProblemSource } from '../domain/problem-row.ts';
+import type { RunningProblems } from '../domain/problem-row.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
@@ -17,7 +17,7 @@ export const recordRows = async (record: RecordChanges | undefined, rows: Readon
 // All that a state save must find on disk: the rows of what changed, and of what could not be got. An
 // item saved as done is never named again, so one saved before its rows would be lost to a run that
 // stops after it.
-export const recordAll = async (files: RunFiles, rows: ReadonlyArray<Change>, source: ProblemSource): Promise<Result<void, StepError>> => {
+export const recordAll = async (files: RunFiles, rows: ReadonlyArray<Change>, source: RunningProblems): Promise<Result<void, StepError>> => {
   const recorded = await recordRows(files.recordChanges, rows);
   if (!recorded.ok || files.recordProblems === undefined) return recorded;
   return files.recordProblems(source);
