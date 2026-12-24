@@ -871,6 +871,12 @@ A note does not hold a sheet of more than 50,000 cells. The note says so in its 
 `_sync-report.md` names the sheet. The workbook is beside the note. A CSV file of that size is kept beside
 its note too.
 
+A CSV, HTML, XML or other text file can be in UTF-8, in UTF-16 or in Windows-1252, which Excel and Notepad
+on Windows write. An HTML or XML file can also name another character set, but not ISO-2022-JP. The note has the correct
+text for each of them. A CSV or a text cannot name its character set: one in another set, for example Windows-1251 or
+GBK, is read as Windows-1252, and its letters are then wrong in the note. A file inside a zip, a `.msg` or an attached
+mail must be in UTF-8.
+
 ask-marcel-office-sync puts a zip file of a library into a folder with the full name of the zip file, for example
 `Livraison.zip/`. The markdown of each file in the zip file goes into this folder too, in the folders
 that the zip file holds. A zip file can hold all its files in one folder with the name of the zip
