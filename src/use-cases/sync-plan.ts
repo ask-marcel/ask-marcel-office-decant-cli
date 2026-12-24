@@ -20,7 +20,7 @@ import {
 } from '../domain/plan-state.ts';
 import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
 import { byOrderHint, labelsOf, taskFingerprint } from '../domain/planner.ts';
-import type { Bucket, LabelNames, Plan, PlanTask, TaskDetails } from '../domain/planner.ts';
+import type { Bucket, LabelNames, Plan, PlanTask } from '../domain/planner.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -38,6 +38,9 @@ import { sameIgnoringCase } from '../domain/kb-path.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
+import type { LastTries } from './last-tries.ts';
+import { inReadOrder, readDetails, unreadTasks } from './plan-details.ts';
+import type { DetailedRead, TaskRead } from './plan-details.ts';
 import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordRows } from './record-rows.ts';
@@ -70,6 +73,8 @@ export type SyncPlanDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  // How a task out of tries is asked for: one time a day, with no wait.
+  readonly lastTries?: LastTries;
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
@@ -154,16 +159,6 @@ const loadState = async (deps: SyncPlanDeps, roots: Roots, plan: Plan): Promise<
   return emptyPlanState(plan);
 };
 
-// A task read whole: its card and its details. The details failing costs the task and not the run.
-type DetailedRead = { readonly task: PlanTask; readonly details: TaskDetails; readonly failed?: undefined };
-
-type Read = DetailedRead | { readonly task: PlanTask; readonly details?: undefined; readonly failed: string };
-
-const readOne = async (deps: SyncPlanDeps, task: PlanTask): Promise<Read> => {
-  const details = await deps.reader.details(task.id);
-  return details.ok ? { task, details: details.value } : { task, failed: details.error.message };
-};
-
 const inWindows = async <T, U>(items: ReadonlyArray<T>, size: number, each: (item: T) => Promise<U>): Promise<ReadonlyArray<U>> => {
   const done: U[] = [];
   for (let at = 0; at < items.length; at += size) done.push(...(await Promise.all(items.slice(at, at + size).map(each))));
@@ -214,7 +209,7 @@ const moveAside = async (deps: SyncPlanDeps, output: string, what: string): Prom
   return aside.moved[0]?.to;
 };
 
-type Writing = { readonly read: Read; readonly planned: PlannedTask };
+type Writing = { readonly read: TaskRead; readonly planned: PlannedTask };
 
 type DetailedWriting = { readonly read: DetailedRead; readonly planned: PlannedTask };
 
@@ -384,14 +379,14 @@ const finish = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, be
   return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: done.summary, notes });
 };
 
-// Every task's details are read on every run, so one that could not be read is asked for again each
-// time: named as a failure for three runs, then given up on.
-const triedDetails = (state: PlanState, entries: ReadonlyArray<Writing>): Progressing => {
-  const unread = entries.flatMap(({ read }) => (read.failed === undefined ? [] : [{ id: read.task.id, name: read.task.title, reason: read.failed }]));
+// A task whose details could not be read is named as a failure for three runs, then given up on, and named
+// again on each day that asked for it in vain.
+const triedDetails = (state: PlanState, entries: ReadonlyArray<Writing>, today: string): Progressing => {
   const tried = triedReads(
     state.retry,
     entries.filter(hasDetails).map(({ read }) => read.task.id),
-    unread
+    unreadTasks(entries.map(({ read }) => read)),
+    today
   );
   return { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
 };
@@ -412,12 +407,17 @@ export const createSyncPlan =
     const labels = await labelNamesOf(deps, input.plan);
     // Every task is placed, so the board can link each page and a bucket renamed is noticed.
     const placed = planTaskFiles(roots.root, plan.value.tasks, plan.value.buckets, state, deps.pathBudget);
-    const entries = await inWindows(placed, input.concurrency, async (planned): Promise<Writing> => ({ read: await readOne(deps, planned.task), planned }));
-    const work = owed(state, entries, labels, dayOfRun(deps.clock.nowIso()));
+    const today = dayOfRun(deps.clock.nowIso());
+    const ordered = inReadOrder(placed, state.retry);
+    const entries = await inWindows(ordered, input.concurrency, async (planned): Promise<Writing> => ({
+      read: await readDetails(deps, state.retry, planned.task, today),
+      planned,
+    }));
+    const work = owed(state, entries, labels, today);
     if (input.dryRun) return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: { ...EMPTY, queued: work.length }, notes: NO_NOTES });
     const names: Names = { people: await namesOf(deps, plan.value.tasks, input.concurrency), labels };
     deps.progress.start(work.length, input.plan.title);
-    const opening = triedDetails(state, entries);
+    const opening = triedDetails(state, entries, today);
     const written = await writePages(deps, input, roots, opening, work, names);
     deps.progress.done();
     if (!written.ok) return written;
