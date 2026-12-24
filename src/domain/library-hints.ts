@@ -26,9 +26,9 @@ export const inPlainWords = (text: string): string =>
     .replaceAll(NESTED_OLD_DECK, `The text of an old PowerPoint file (ppt) cannot be read here. ${WHERE_IT_IS}`);
 
 // The same sentence, as `inPlainWords` writes it. It stands under the name of its sheet, and a table with no
-// sheets, a CSV, has none.
+// sheets, a CSV, has none. A file that a mail carried stands under a smaller heading with its own name.
 const TOO_LARGE = /^_This sheet is too large for this note(?:: about ([^(]+) cells \([^)]+\))?\. Open the file itself to read it\._$/;
-const SHEET_NAME = /^## (.+)$/;
+const SHEET_NAME = /^###? (.+)$/;
 
 // The sheets that a note leaves out, each as a report names it.
 export const largeSheets = (text: string): ReadonlyArray<string> => {
