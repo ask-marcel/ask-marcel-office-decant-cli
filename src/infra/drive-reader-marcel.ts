@@ -1,9 +1,9 @@
 import { flattenedPage, inPlainWords, isFlattenedNote, quotedPart } from '../domain/library-hints.ts';
-import { refusedSource, siteListPart } from '../domain/site-list-part.ts';
+import { driveLeftOut, refusedSource, siteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { Result } from '../domain/result.ts';
-import { unlistedSiteUrls } from '../domain/shared-site.ts';
+import { unlistedPlaces, unlistedSiteUrls } from '../domain/shared-site.ts';
 import { OTHER_ORGANIZATION_REASON } from '../domain/report.ts';
 import { parseSiteMembers, siteAccessOf } from '../domain/site-members.ts';
 import { err, ok } from '../domain/result.ts';
@@ -268,7 +268,15 @@ type Refused = NonNullable<Parameters<DriveReader['listSites']>[0]>;
 const isCut = (answer: unknown): boolean => isRecord(answer) && answer['truncated'] === true;
 
 // The search can still name a site that is gone. The library leaves such a site out and gives the number only.
-const notFoundIn = (answer: unknown): number => (isRecord(answer) && typeof answer['notFoundExcluded'] === 'number' ? answer['notFoundExcluded'] : 0);
+const countIn = (answer: unknown, field: string): number => {
+  const count = isRecord(answer) ? answer[field] : undefined;
+  return typeof count === 'number' ? count : 0;
+};
+
+const partsOf = (answer: unknown, field: string): ReadonlyArray<unknown> => {
+  const parts = isRecord(answer) ? answer[field] : undefined;
+  return Array.isArray(parts) ? parts : [];
+};
 
 // The library stopped at its own limit, which it does again on each try: as final as a refusal, so it has
 // the status of an answer that is too large.
@@ -289,7 +297,7 @@ const tellMissing = (answers: ReadonlyArray<unknown>, refused: Refused): DriveRe
   answers.forEach((answer, index) => {
     if (isCut(answer)) refused(siteListPart(`cut:${index}`, 'the end of a long list of sites'), CUT);
   });
-  const errors = answers.flatMap((answer) => (isRecord(answer) && Array.isArray(answer['partialErrors']) ? answer['partialErrors'] : []));
+  const errors = answers.flatMap((answer) => partsOf(answer, 'partialErrors'));
   for (const one of errors) {
     const error = translate(asGraphError(isRecord(one) ? one['error'] : undefined));
     if (error.kind === 'auth') return error;
@@ -297,6 +305,30 @@ const tellMissing = (answers: ReadonlyArray<unknown>, refused: Refused): DriveRe
     if (missed !== undefined) refused(missed, error);
   }
   return undefined;
+};
+
+// The libraries that Microsoft refused, which the library names beside the list. Those that can still come are
+// parts of the list that are missing; the others are handed back by name.
+const tellRefusedDrives = (answer: unknown, refused: Refused): ReadonlyArray<string> =>
+  partsOf(answer, 'missing').flatMap((one) => {
+    const [source, name] = [readString(one, 'source'), readString(one, 'name')];
+    if (!isRecord(one) || one['part'] !== 'drive' || source === undefined) return [];
+    const error = asGraphError(one['error']);
+    const left = driveLeftOut({ source, name: name ?? source, foundBy: partsOf(one, 'foundBy'), status: error.status });
+    if (left === undefined) return [];
+    if ('place' in left) return [left.place];
+    refused(left.part, translate(error));
+    return [];
+  });
+
+type LeftOut = Parameters<DriveReader['listSites']>[2];
+
+const tellLeftOut = (found: { readonly closed: ReadonlyArray<string>; readonly archived: number; readonly sites: ReadonlyArray<SiteSummary> }, leftOut: LeftOut): void => {
+  const places = unlistedPlaces(
+    found.closed,
+    found.sites.map((site) => site.webUrl)
+  );
+  if (places.length + found.archived > 0) leftOut?.({ places, archived: found.archived });
 };
 
 const addressName = (url: string): string => url.split('/').findLast((segment) => segment.length > 0) ?? url;
@@ -393,7 +425,7 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
     // is around forty seconds. Only the lookups that follow depend on what came back. `call` never
     // rejects (it turns a throw into an error), so `Promise.all` cannot either, and reading the
     // three results in a fixed order keeps the reported failure the same one on every run.
-    listSites: async (refused = () => undefined, notFound = () => undefined) => {
+    listSites: async (refused = () => undefined, notFound = () => undefined, leftOut) => {
       say('Looking for every site you can read…');
       const [raw, pods, drives] = await Promise.all([
         call('search-all-accessible-sites', { query: '*' }),
@@ -405,15 +437,18 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       if (!drives.ok) return drives;
       const signedOut = tellMissing([raw.value, pods.value, drives.value], refused);
       if (signedOut !== undefined) return err(signedOut);
-      const lost = notFoundIn(raw.value);
+      const lost = countIn(raw.value, 'notFoundExcluded');
       if (lost > 0) notFound(lost);
+      const closed = tellRefusedDrives(drives.value, refused);
       const workspaces = await workspacesOf(hitsOf('workspaces.truncated', pods.value), refused);
       if (!workspaces.ok) return workspaces;
       const listed = [...listOf(raw.value).flatMap(toSite), ...workspaces.value];
       const shared = await sharedSitesOf(listOf(drives.value), listed, refused);
       if (!shared.ok) return shared;
       say('');
-      return ok([...listed, ...shared.value]);
+      const sites = [...listed, ...shared.value];
+      tellLeftOut({ closed, archived: countIn(raw.value, 'archivedExcluded'), sites }, leftOut);
+      return ok(sites);
     },
     siteByUrl: siteAt,
     siteById: siteOf,
