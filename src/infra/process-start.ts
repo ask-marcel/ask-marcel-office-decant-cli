@@ -29,15 +29,23 @@ const digestOf = (text: string): string => new Bun.CryptoHasher('sha256').update
 // The start time is field 22. The name of the program is field 2, in brackets, and can hold spaces and brackets.
 const FIELDS_AFTER_NAME = 19;
 
-const onLinux = async (id: string): Promise<ProcessMark | undefined> => {
+const MACHINE_FILE = '/etc/machine-id';
+
+// Many containers have no id of their computer, or an empty one. The id of the start of the computer stands for it: two
+// containers with the same start and the same namespace are one.
+const computerOf = async (machineFile: string, boot: string): Promise<string> => {
+  const file = Bun.file(machineFile);
+  const machine = (await file.exists()) ? (await file.text()).trim() : '';
+  return digestOf(machine === '' ? boot : `${machine} ${hostname()}`);
+};
+
+const onLinux = async (id: string, machineFile: string): Promise<ProcessMark | undefined> => {
   try {
-    const files = [`/proc/${id}/stat`, '/proc/sys/kernel/random/boot_id', '/etc/machine-id'].map(async (path) => Bun.file(path).text());
-    const [stat = '', boot = '', machine = ''] = await Promise.all(files);
+    const files = [`/proc/${id}/stat`, '/proc/sys/kernel/random/boot_id'].map(async (path) => Bun.file(path).text());
+    const [stat = '', boot = ''] = await Promise.all(files);
     const namespace = await readlink('/proc/self/ns/pid');
     const count = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[FIELDS_AFTER_NAME];
-    return count === undefined || machine.trim() === ''
-      ? undefined
-      : { process: bootMark(boot.trim(), count), where: placeMark(digestOf(`${machine.trim()} ${hostname()}`), namespace) };
+    return count === undefined ? undefined : { process: bootMark(boot.trim(), count), where: placeMark(await computerOf(machineFile, boot.trim()), namespace) };
   } catch {
     return undefined;
   }
@@ -83,10 +91,10 @@ const askedStart = async (ask: AskSystem, { command, timeOf }: Asked, pid: numbe
 // Linux gives both starts from a file. On Windows and macOS this program knows its own start, and only
 // the start of another process needs a program of the system: a run that finds a lock with a living
 // process id asks for it, and no other run does.
-export const createProcessStart = (platform: string = process.platform, ask: AskSystem = askSystem): ProcessStart => ({
-  own: async () => (platform === 'linux' ? onLinux('self') : ownMark(performance.timeOrigin)),
+export const createProcessStart = (platform: string = process.platform, ask: AskSystem = askSystem, machineFile: string = MACHINE_FILE): ProcessStart => ({
+  own: async () => (platform === 'linux' ? onLinux('self', machineFile) : ownMark(performance.timeOrigin)),
   of: async (pid) => {
-    if (platform === 'linux') return onLinux(String(pid));
+    if (platform === 'linux') return onLinux(String(pid), machineFile);
     return askedStart(ask, platform === 'win32' ? WINDOWS : PS, pid);
   },
 });

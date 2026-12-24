@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isOtherProcess } from '../domain/store-lock.ts';
@@ -52,6 +52,24 @@ describe('the start of a process', () => {
     expect(start?.where.endsWith(` ${readlinkSync('/proc/self/ns/pid')}`)).toBe(true);
     expect(named).toContain('(a) b (c)');
     expect(start?.process.split(' ').at(-1)).toBe(fields[19]);
+  });
+
+  it.skipIf(process.platform !== 'linux')('Linux with no id of the computer, as in many containers, takes the start of the computer for its place', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'contoso-machine-'));
+    const file = join(folder, 'machine-id');
+    const placeWith = async (text?: string): Promise<string | undefined> => {
+      if (text !== undefined) writeFileSync(file, text);
+      const mark = await createProcessStart('linux', askSystem, file).own();
+      return mark?.where;
+    };
+    const [none, empty, one, two] = [await placeWith(), await placeWith('\n'), await placeWith('a1\n'), await placeWith('b2\n')];
+    rmSync(folder, { recursive: true, force: true });
+
+    const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+    const short = new Bun.CryptoHasher('sha256').update(boot).digest('hex').slice(0, 16);
+    expect(none).toBe(`${short} ${readlinkSync('/proc/self/ns/pid')}`);
+    expect(empty).toBe(none ?? '');
+    expect(new Set([none, one, two]).size).toBe(3);
   });
 
   it('Windows gives it in steps from the year 1601, with the one of this process', async () => {
