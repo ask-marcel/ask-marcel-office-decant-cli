@@ -46,6 +46,25 @@ const apiOf = (answers: Answers, asked: string[] = []): MarcelApi => {
   };
 };
 
+// A zip of one file, with no compression.
+const zipOf = (name: string, text: string): Buffer => {
+  const [title, bytes] = [Buffer.from(name), Buffer.from(text)];
+  const head = Buffer.alloc(26);
+  head.writeUInt16LE(20, 0);
+  head.writeUInt32LE(Bun.hash.crc32(bytes), 10);
+  head.writeUInt32LE(bytes.length, 14);
+  head.writeUInt32LE(bytes.length, 18);
+  head.writeUInt16LE(title.length, 22);
+  const local = Buffer.concat([Buffer.from('PK\u0003\u0004'), head, title, bytes]);
+  const listed = Buffer.concat([Buffer.from('PK\u0001\u0002'), Buffer.from([20, 0]), head, Buffer.alloc(14), title]);
+  const end = Buffer.alloc(18);
+  end.writeUInt16LE(1, 4);
+  end.writeUInt16LE(1, 6);
+  end.writeUInt32LE(listed.length, 8);
+  end.writeUInt32LE(local.length, 12);
+  return Buffer.concat([local, listed, Buffer.from('PK\u0005\u0006'), end]);
+};
+
 const scratch = mkdtempSync(join(tmpdir(), 'ask-marcel-office-sync-words-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -162,6 +181,37 @@ describe('the earlier mails that a mail kept as a file quotes', () => {
     const entries = await createDriveReaderFromApi({ ...api, commands: { 'convert-local-file-to-markdown': local as MarcelCommand } }).localArchive(path);
 
     expect(entries.ok && entries.value[0]?.text).toContain('Is the barn free?');
+  }, 60_000);
+});
+
+describe('a web page that is too large to keep its form', () => {
+  const LACKS = /^_This page is too large to keep its form in this note: /;
+  const pageOf = (rows: number): string => `<html><body><a href="https://example.com/venues">Venues</a><p>${'Venue '.repeat(rows)}</p></body></html>`;
+  const LARGE = pageOf(200_000);
+  const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: 60_000, scratch });
+
+  it.each([
+    ['says what its note lacks', LARGE, true],
+    ['and one under the limit says nothing, for it has its links', pageOf(10), false],
+  ])(
+    '%s',
+    async (_name, page, lacks) => {
+      const text = textFrom(await child.bytes(new TextEncoder().encode(page), 'Venues.html', {}));
+
+      expect(text.ok && LACKS.test(text.value)).toBe(lacks);
+      expect(text.ok && text.value.includes('https://example.com/venues')).toBe(!lacks);
+    },
+    60_000
+  );
+
+  it('says it in a zip as well', async () => {
+    const path = join(scratch, 'Page.zip');
+    await Bun.write(path, zipOf('Venues.html', LARGE));
+    const api = apiOf({});
+    const local = { ...api.commands['convert-local-file-to-markdown'], executeLocal: async (_fs: unknown, params: Record<string, string>): Promise<Answer> => child.path(params) };
+    const entries = await createDriveReaderFromApi({ ...api, commands: { 'convert-local-file-to-markdown': local as MarcelCommand } }).localArchive(path);
+
+    expect(entries.ok && entries.value[0]?.text).toMatch(LACKS);
   }, 60_000);
 });
 

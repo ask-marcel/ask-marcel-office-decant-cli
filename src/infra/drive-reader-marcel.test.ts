@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { flattenedPage } from '../domain/library-hints.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { GraphErrorShape, MarcelCommand } from './drive-reader-marcel.ts';
@@ -518,6 +519,21 @@ describe('reading SharePoint through the ask-marcel library', () => {
       { includeMetadata: 'true', keepQuoted: 'true' },
       { path: 'kb/Venue.msg', keepQuoted: 'true' },
     ]);
+  });
+
+  it('a web page of an archive that came as plain text says what it lacks, and no other file of it does', async () => {
+    const files = [
+      { path: 'Venues.HTML', contentType: 'text/plain', text: 'Venue' },
+      { path: 'Rooms.htm', contentType: 'text/plain', text: 'Room' },
+      { path: 'Small.htm', contentType: 'text/markdown', text: '# Small' },
+      { path: 'html.txt', contentType: 'text/plain', text: 'Plain' },
+      { path: 'Locked.html', contentType: 'text/plain' },
+    ];
+    const { reader } = readerFor({ 'convert-local-file-to-markdown': [ok({ count: 5, files })] });
+
+    const read = await reader.localArchive('kb/Files.zip');
+
+    expect(read.ok && read.value.map((entry) => entry.text)).toEqual([flattenedPage('Venue'), flattenedPage('Room'), '# Small', 'Plain', undefined]);
   });
 
   it('a member of an archive that gives no text, or not all of it, says so in plain words', async () => {

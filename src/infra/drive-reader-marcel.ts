@@ -1,4 +1,4 @@
-import { inPlainWords, quotedPart } from '../domain/library-hints.ts';
+import { flattenedPage, inPlainWords, isFlattenedNote, quotedPart } from '../domain/library-hints.ts';
 import { refusedSource, siteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
@@ -155,7 +155,10 @@ export const fileAttachmentOf = (value: unknown): { readonly bytes: Uint8Array; 
 };
 
 // The text of a converted file, in words for the reader of a note.
-export const convertedText = (value: unknown): string => inPlainWords(readString(value, 'text') ?? '');
+export const convertedText = (value: unknown): string => {
+  const text = inPlainWords(readString(value, 'text') ?? '');
+  return isFlattenedNote(readString(value, 'note') ?? '') ? flattenedPage(text) : text;
+};
 
 // What a conversion in a child process answered, read the way an answer from Graph is.
 export const textFrom = (raw: Result<unknown, GraphErrorShape>): Result<string, DriveReaderError> => (raw.ok ? ok(convertedText(raw.value)) : err(translate(raw.error)));
@@ -557,11 +560,19 @@ const totalOf = (value: Record<string, unknown>): Pick<ArchiveEntries, 'totalEnt
 
 const plainly = (text: string | undefined): string | undefined => (text === undefined ? undefined : inPlainWords(text));
 
+// The library drops its note about a flattened page for a file of an archive, but a page in its form comes
+// as markdown and a flattened one as plain text.
+const WEB_PAGE = /\.html?$/i;
+const memberText = (entry: unknown, path: string): string | undefined => {
+  const text = plainly(readString(entry, 'text'));
+  return text !== undefined && WEB_PAGE.test(path) && readString(entry, 'contentType') === 'text/plain' ? flattenedPage(text) : text;
+};
+
 export const toArchiveEntries = (value: unknown): ArchiveEntries => {
   if (!isRecord(value) || !Array.isArray(value['files'])) return [];
   const entries = value['files'].flatMap((entry) => {
     const path = readString(entry, 'path');
-    return path === undefined ? [] : [{ path, text: plainly(readString(entry, 'text')), note: plainly(readString(entry, 'note')) }];
+    return path === undefined ? [] : [{ path, text: memberText(entry, path), note: plainly(readString(entry, 'note')) }];
   });
   return Object.assign(entries, totalOf(value));
 };
