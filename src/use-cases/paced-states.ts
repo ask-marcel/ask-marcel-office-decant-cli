@@ -73,9 +73,11 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
     },
     during: async (work) => {
       sources += 1;
-      const done = await work();
-      const saved = await flush([...held.keys()]);
-      sources -= 1;
+      let saved: Result<void, FilesError> = ok(undefined);
+      const done = await work().finally(async () => {
+        saved = await flush([...held.keys()]);
+        sources -= 1;
+      });
       return { done, saved };
     },
   };
