@@ -27,15 +27,16 @@ const message = (id: string, sent: string): ChatMessage => ({
 });
 
 type Copy = Readonly<Record<string, string>>;
-type Asked = { readonly refused?: string; readonly since?: string; readonly at?: string };
+type Asked = { readonly refused?: string; readonly since?: string; readonly at?: string; readonly noPictureOf?: string };
 type Ran = { readonly copy: Copy; readonly run: SourceRun; readonly days: ReadonlyArray<string> };
 
 // One run over the copy that the run before left. `refused` is the note that the disk does not take.
-const run = async (copy: Copy, messages: ReadonlyArray<ChatMessage>, { refused, since, at = '2026-11-14T15:00:00Z' }: Asked = {}): Promise<Ran> => {
+const run = async (copy: Copy, messages: ReadonlyArray<ChatMessage>, { refused, since, noPictureOf, at = '2026-11-14T15:00:00Z' }: Asked = {}): Promise<Ran> => {
   const files = createFilesFake({ texts: copy, ...(refused === undefined ? {} : { failWritesMatching: `${refused}.md` }) });
   const reader = createChatReaderFake({
     chats: [{ id: ID, kind: 'group', topic: 'Budget review', members: ['Jane Doe'], lastMessageAt: messages.at(-1)?.sent ?? '' }],
     messages: { [ID]: messages },
+    ...(noPictureOf === undefined ? {} : { failPicturesOf: [noPictureOf] }),
   });
   const parts = { files, clock: createClockFake(at), logger: createLoggerFake(), progress: createProgressFake() };
   const drive = createDriveReaderFake();
@@ -111,9 +112,18 @@ describe('a day of a chat whose note the disk refused', () => {
     const sameDay = await run(copy, all);
     const nextDay = await run(sameDay.copy, all, { at: '2026-11-15T15:00:00Z' });
 
-    expect(sameDay.run.notes.givenUp.map(({ path }) => path)).toEqual(['Budget review']);
+    expect(sameDay.run.notes.givenUp.map(({ path }) => path)).toEqual(['Budget review/2026-11-10']);
     expect(noteOf(sameDay.copy, '2026-11-10')).toBe('');
     expect(noteOf(nextDay.copy, '2026-11-10')).toContain('message tuesday');
+  });
+
+  it('is named with its day too when it waits for a picture for more than three runs', async () => {
+    const all = [MONDAY, { ...TUESDAY, pictures: 1 }, FRIDAY];
+    let copy: Copy = {};
+    for (let tried = 0; tried < 3; tried += 1) copy = (await run(copy, all, { noPictureOf: 'tuesday' })).copy;
+    const next = await run(copy, all, { noPictureOf: 'tuesday' });
+
+    expect(next.run.notes.givenUp.map(({ path }) => path)).toEqual(['Budget review/2026-11-10: a picture of Jane Doe']);
   });
 
   it('is written after a prune that took an older day away', async () => {

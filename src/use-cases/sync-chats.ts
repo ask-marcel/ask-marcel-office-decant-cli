@@ -257,7 +257,8 @@ type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; rea
 
 // A chat with a file or a picture that did not arrive is tried again on the next run, three runs in all
 // on the same last message, and once a day after that. Out of tries, it is named under its own heading, not as a failure to try
-// again. A chat whose messages could not be read is a failure in each run. One refused as no access
+// again, by the first day that waits: that is the note or the picture to look for. A chat whose messages
+// could not be read is a failure in each run. One refused as no access
 // leaves the ledger as it is: what it still waits for comes when the access does.
 const withTries = (deps: SyncChatsDeps, state: ChatsState, read: ChatRead, done: ChatDone): { readonly state: ChatsState; readonly failed: ReadonlyArray<ReportEntry> } => {
   const version = read.chat.lastMessageAt;
@@ -265,8 +266,8 @@ const withTries = (deps: SyncChatsDeps, state: ChatsState, read: ChatRead, done:
   if (first === undefined && done.record === undefined) return { state, failed: [] };
   if (first === undefined) return { state: { ...state, retry: clearAttempt(state.retry, read.chat.id) }, failed: [] };
   const known = state.retry?.[read.chat.id];
-  const name = chatName(read.chat);
-  const attempt = done.record === undefined ? refusedRead(known, version, name, first.reason) : nextAttempt(known, version, name, first.reason, dayOfRun(deps.clock.nowIso()));
+  const attempt =
+    done.record === undefined ? refusedRead(known, version, first.path, first.reason) : nextAttempt(known, version, first.path, first.reason, dayOfRun(deps.clock.nowIso()));
   return { state: { ...state, retry: recordAttempt(state.retry, read.chat.id, attempt) }, failed: isGivenUp(attempt, version) ? [] : done.failed };
 };
 
