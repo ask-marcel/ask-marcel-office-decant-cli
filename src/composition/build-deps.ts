@@ -84,6 +84,7 @@ import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { createSyncMailbox, mailStatePath } from '../use-cases/sync-mailbox.ts';
 import { createWriteGlobalReport } from '../use-cases/write-global-report.ts';
+import type { WriteGlobalReport } from '../use-cases/write-global-report.ts';
 import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
@@ -449,7 +450,12 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
-  const writeGlobalReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const writeReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const writeGlobalReport: WriteGlobalReport = async (input) => {
+    const path = await writeReport(input);
+    if (path !== undefined) await bringPictures.reported();
+    return path;
+  };
   // Said before the first line of the run, since each day the run counts depends on it.
   const warnOfZone = (): void => {
     if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);

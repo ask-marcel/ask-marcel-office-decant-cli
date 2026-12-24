@@ -1,3 +1,4 @@
+import type { ReportEntry } from './report.ts';
 import type { ChatRecord, ChatsState } from './chat-state.ts';
 import { extensionOf } from './conversion-plan.ts';
 import type { FileStores, ThreadRecord } from './mail-state.ts';
@@ -56,9 +57,16 @@ export const chatsWithBrought = (state: ChatsState, brought: Brought): ChatsStat
 
 // `picturesBrought` is true once the pictures were looked for, which is one time for a source, and from
 // the start for a source that this version writes first. Until then `picturesOwed` names the cards left to
-// look at, once a run began, and how many runs tried them. Both are absent from a state of an older
-// version. Additive, so the version of a state stays.
-export type PicturesMark = { readonly picturesBrought?: boolean; readonly picturesOwed?: { readonly tries: number; readonly cards: ReadonlyArray<string> } };
+// look at, once a run began, and how many runs tried them. `picturesToName` holds the files that the pass
+// left for good, until a report names them. All are absent from a state of an older version. Additive, so
+// the version of a state stays.
+export type PicturesMark = {
+  readonly picturesBrought?: boolean;
+  readonly picturesOwed?: { readonly tries: number; readonly cards: ReadonlyArray<string> };
+  readonly picturesToName?: PicturesToName;
+};
+
+export type PicturesToName = { readonly skipped: ReadonlyArray<ReportEntry>; readonly givenUp: ReadonlyArray<ReportEntry> };
 
 export const PICTURES_BROUGHT: PicturesMark = { picturesBrought: true };
 
@@ -70,4 +78,16 @@ const owedOf = (raw: unknown): PicturesMark => {
   return { picturesOwed: { tries, cards: cards.filter((card): card is string => typeof card === 'string') } };
 };
 
-export const picturesMarkOf = (raw: Readonly<Record<string, unknown>>): PicturesMark => (raw['picturesBrought'] === true ? PICTURES_BROUGHT : owedOf(raw['picturesOwed']));
+const entriesOf = (raw: unknown): ReadonlyArray<ReportEntry> =>
+  Array.isArray(raw) ? raw.filter((entry): entry is ReportEntry => typeof entry?.path === 'string' && typeof entry.reason === 'string') : [];
+
+const toNameOf = (raw: unknown): PicturesMark => {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const picturesToName = { skipped: entriesOf(Reflect.get(raw, 'skipped')), givenUp: entriesOf(Reflect.get(raw, 'givenUp')) };
+  return picturesToName.skipped.length + picturesToName.givenUp.length === 0 ? {} : { picturesToName };
+};
+
+export const picturesMarkOf = (raw: Readonly<Record<string, unknown>>): PicturesMark => ({
+  ...(raw['picturesBrought'] === true ? PICTURES_BROUGHT : owedOf(raw['picturesOwed'])),
+  ...toNameOf(raw['picturesToName']),
+});

@@ -1,5 +1,5 @@
 import { chatsWithBrought, picturelessIn, threadsWithBrought } from '../domain/brought-pictures.ts';
-import type { Brought, Pictureless, PicturesMark } from '../domain/brought-pictures.ts';
+import type { Brought, Pictureless, PicturesMark, PicturesToName } from '../domain/brought-pictures.ts';
 import { parseChatsState, serializeChatsState, unknownChatZones } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
 import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
@@ -148,41 +148,60 @@ const workOf = <S extends PicturesMark>(kept: Kept<S>, state: S): ReadonlyArray<
   return owed === undefined ? all : all.filter((one) => owed.cards.includes(one.card));
 };
 
-// What the report says of the files that are too large, and of the ones that the disk refused: tried
-// again, or left after the last try.
-export type BroughtNotes = { readonly skipped: ReadonlyArray<ReportEntry>; readonly failed: ReadonlyArray<ReportEntry>; readonly givenUp: ReadonlyArray<ReportEntry> };
+// What the report says of the files that the pass left, and of the ones that the disk refused and a later
+// run tries again. `inReport` is called when the notes are in what the source hands to the report.
+export type BroughtNotes = PicturesToName & { readonly failed: ReadonlyArray<ReportEntry>; readonly inReport: () => void };
 
-const NO_NOTES: BroughtNotes = { skipped: [], failed: [], givenUp: [] };
+const NO_NOTES: BroughtNotes = { skipped: [], failed: [], givenUp: [], inReport: () => undefined };
 
-const notesOf = (deps: BringPicturesDeps, refused: ReadonlyArray<Refused>, tooLarge: ReadonlyArray<string>, over: boolean): BroughtNotes => {
-  const skipped = tooLarge.map((path) => ({ path: relativeTo(deps.kbRoot, path), reason: LEFT_IN }));
-  const entries = refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
-  return over ? { skipped, failed: [], givenUp: entries } : { skipped, failed: entries, givenUp: [] };
+const NONE_TO_NAME: PicturesToName = { skipped: [], givenUp: [] };
+
+const joined = (known: PicturesToName | undefined, more: Partial<PicturesToName>): Pick<PicturesMark, 'picturesToName'> => {
+  const { skipped, givenUp } = known ?? NONE_TO_NAME;
+  const next = { skipped: [...skipped, ...(more.skipped ?? [])], givenUp: [...givenUp, ...(more.givenUp ?? [])] };
+  return next.skipped.length + next.givenUp.length === 0 ? {} : { picturesToName: next };
 };
 
-// One time for a source, before its sync, and again only for the files that the disk refused. A source
-// with no state, or with one that cannot be read, is left to its sync.
-const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>): Promise<BroughtNotes> => {
-  let state = await loaded(deps, kept);
-  if (state === undefined || state.picturesBrought === true) return NO_NOTES;
-  const tries = state.picturesOwed?.tries ?? 0;
-  const work = workOf(kept, state);
+// What the state holds once a report named the files. Read again, because the sync wrote it since.
+const settled = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>): Promise<void> => {
+  const state = await loaded(deps, kept);
+  if (state?.picturesToName !== undefined) await save(deps, kept, { ...state, picturesToName: undefined });
+};
+
+type Pass<S> = { readonly state: S; readonly refused: ReadonlyArray<Refused> };
+
+// What is still to look at, in parts. Each part is saved with the names of the files it left.
+const lookedThrough = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>, before: S, tries: number): Promise<Pass<S>> => {
+  const work = workOf(kept, before);
   const refused: Refused[] = [];
-  const tooLarge: string[] = [];
+  let state = before;
   if (work.length > 0) deps.progress.start(work.length, COUNTED);
   for (let at = 0; at < work.length; at += SAVED_EVERY) {
     const done = await bringAll(deps, work.slice(at, at + SAVED_EVERY));
     refused.push(...done.refused);
-    tooLarge.push(...done.tooLarge);
     const left = [...refused, ...work.slice(at + SAVED_EVERY)].map((one) => one.card);
-    state = { ...kept.fold(state, done.brought), ...markOf(tries, left) };
+    const skipped = done.tooLarge.map((path) => ({ path: relativeTo(deps.kbRoot, path), reason: LEFT_IN }));
+    state = { ...kept.fold(state, done.brought), ...markOf(tries, left), ...joined(state.picturesToName, { skipped }) };
     if (at + SAVED_EVERY < work.length) await save(deps, kept, state);
   }
   if (work.length > 0) deps.progress.done();
+  return { state, refused };
+};
+
+// One time for a source, before its sync, and again only for the files that the disk refused. A source
+// with no state, or with one that cannot be read, is left to its sync.
+const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept<S>, inReport: (settle: () => Promise<void>) => void): Promise<BroughtNotes> => {
+  const state = await loaded(deps, kept);
+  if (state === undefined) return NO_NOTES;
+  const named = { inReport: () => inReport(async () => settled(deps, kept)) };
+  if (state.picturesBrought === true) return { ...NO_NOTES, ...state.picturesToName, ...named };
+  const tries = state.picturesOwed?.tries ?? 0;
+  const pass = await lookedThrough(deps, kept, state, tries);
   const over = tries + 1 >= MOST_TRIES;
-  const owed = over ? [] : refused.map((one) => one.card);
-  await save(deps, kept, { ...state, ...markOf(tries + 1, owed) });
-  return notesOf(deps, refused, tooLarge, over);
+  const entries = pass.refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
+  const toName = joined(pass.state.picturesToName, over ? { givenUp: entries } : {});
+  await save(deps, kept, { ...pass.state, ...markOf(tries + 1, over ? [] : pass.refused.map((one) => one.card)), ...toName });
+  return { ...NO_NOTES, ...toName.picturesToName, ...(over ? {} : { failed: entries }), ...named };
 };
 
 const filesOfThreads = (state: { readonly threads: Readonly<Record<string, ThreadRecord>> }): ReadonlyArray<ReadonlyArray<string>> =>
@@ -201,13 +220,24 @@ export type BringPictures = {
   readonly mailbox: (statePath: string) => Promise<BroughtNotes>;
   readonly group: (statePath: string) => Promise<BroughtNotes>;
   readonly chats: (statePath: string) => Promise<BroughtNotes>;
+  // Takes the files out of the states whose names are in the report that was written.
+  readonly reported: () => Promise<void>;
 };
 
-export const createBringPictures = (deps: BringPicturesDeps): BringPictures => ({
-  mailbox: async (path) => bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought }),
-  group: async (path) => bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought }),
-  chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }),
-});
+export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
+  const waiting: Array<() => Promise<void>> = [];
+  const inReport = (settle: () => Promise<void>): void => {
+    waiting.push(settle);
+  };
+  return {
+    mailbox: async (path) => bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought }, inReport),
+    group: async (path) => bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought }, inReport),
+    chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }, inReport),
+    reported: async () => {
+      for (const settle of waiting.splice(0)) await settle();
+    },
+  };
+};
 
 // A sync with its pictures brought first, and the files that the disk refused named with what it says
 // itself. A dry run writes nothing.
@@ -217,9 +247,10 @@ export const syncAfter = async <I extends { readonly dryRun: boolean }, E>(
   sync: (input: I) => Promise<Result<SourceRun, E>>
 ): Promise<Result<SourceRun, E>> => {
   if (input.dryRun) return sync(input);
-  const { skipped, failed, givenUp } = await bringFirst();
+  const { skipped, failed, givenUp, inReport } = await bringFirst();
   const done = await sync(input);
   if (!done.ok || skipped.length + failed.length + givenUp.length === 0) return done;
+  inReport();
   const { summary, notes } = done.value;
   return ok({
     ...done.value,
