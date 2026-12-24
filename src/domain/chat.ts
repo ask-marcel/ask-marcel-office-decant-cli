@@ -1,16 +1,19 @@
 import { freeSegment, holdsIgnoringCase, safeSegment } from './kb-path.ts';
+import { firstText } from './utilities/first-text.ts';
 
 // Two people, a group, or the chat of a meeting. Teams keeps all three in one list.
 export type ChatKind = 'oneOnOne' | 'group' | 'meeting';
 
 // One chat of the signed-in person, as `list-teams-chats-with-messages` lists it. `members` are the
-// others in it, by name. `lastMessageAt` is what a later run compares against: a chat whose last
-// message did not move has nothing new to read.
+// others in it, by name or mail address, and `nameless` the ids of those who have neither.
+// `lastMessageAt` is what a later run compares against: a chat whose last message did not move has
+// nothing new to read.
 export type Chat = {
   readonly id: string;
   readonly kind: ChatKind;
   readonly topic: string;
   readonly members: ReadonlyArray<string>;
+  readonly nameless?: ReadonlyArray<string>;
   readonly lastMessageAt: string;
 };
 
@@ -29,15 +32,22 @@ const kindOf = (id: string): ChatKind => {
   return id.startsWith('19:meeting_') ? 'meeting' : 'group';
 };
 
+const PERSON = '8:orgid:';
+
+const idOf = (member: unknown): string => firstText(readString(member, 'objectId'), readString(member, 'mri')?.replace(PERSON, ''));
+
 // The signed-in person is a member of every chat, and a chat named after them names nothing. A member
-// from another organisation can come with an id and no name: there is nothing to call them by.
-const othersOf = (raw: unknown, ownId: string | undefined): ReadonlyArray<string> => {
-  const members = Array.isArray(raw) ? raw : [];
-  return members.flatMap((member: unknown) => {
-    const name = readString(member, 'displayName');
-    return name === undefined || readString(member, 'objectId') === ownId ? [] : [name];
-  });
+// from another organisation can come with an id and nothing else. An id is no name for a chat, so it is kept apart.
+const othersOf = (raw: unknown, ownId: string | undefined): Pick<Chat, 'members' | 'nameless'> => {
+  const others = (Array.isArray(raw) ? raw : [])
+    .map((member: unknown) => ({ id: idOf(member), name: firstText(readString(member, 'displayName'), readString(member, 'email')) }))
+    .filter(({ id }) => id !== ownId);
+  const nameless = others.flatMap(({ id, name }) => (name === '' && id !== '' ? [id] : []));
+  return { members: others.flatMap(({ name }) => (name === '' ? [] : [name])), ...(nameless.length === 0 ? {} : { nameless }) };
 };
+
+// Everybody else in a chat, as its notes list them.
+export const chatMembers = (chat: Chat): ReadonlyArray<string> => [...chat.members, ...(chat.nameless ?? [])];
 
 export const parseChat = (raw: unknown, ownId: string | undefined): Chat | undefined => {
   const id = readString(raw, 'id');
@@ -46,7 +56,7 @@ export const parseChat = (raw: unknown, ownId: string | undefined): Chat | undef
     id,
     kind: kindOf(id),
     topic: readString(raw, 'title') ?? '',
-    members: othersOf(raw['members'], ownId),
+    ...othersOf(raw['members'], ownId),
     lastMessageAt: readString(raw['lastMessage'], 'composeTime') ?? '',
   };
 };
