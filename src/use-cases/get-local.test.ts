@@ -123,3 +123,15 @@ describe('getting one file of the disk by its path', () => {
     expect(got).toEqual({ ok: false, error: { step: 'convert', cause: 'failed', message: 'the conversion took longer than 1 s and was stopped' } });
   });
 });
+
+describe('getting one file of the disk whose pictures cannot be read', () => {
+  it('names the note and says so', async () => {
+    const book = '/home/files/Budget.xlsx';
+    const { got } = await get(book, {
+      local: { files: { [book]: { size: 10, modified: '2026-11-20T08:00:00Z' } } },
+      reader: { failImages: { kind: 'permanent', message: 'no media' } },
+    });
+
+    expect(got.ok && got.value.lost).toBe('the pictures could not be read: permanent: no media');
+  });
+});

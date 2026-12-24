@@ -4,7 +4,7 @@ import { readableReason, skipReason } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { ConvertFile } from './convert-file.ts';
-import { noteOf } from './get-file.ts';
+import { gotOf } from './get-file.ts';
 import type { Got } from './get-file.ts';
 import type { LocalFiles, LocalPath } from './ports/local-files.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -68,5 +68,5 @@ export const createGetLocal =
     const outcome = await deps.convertFor(path.full)({ item, driveId: 'local', site: 'Picked', library: 'Local', maxBytes: input.maxBytes, ...placed });
     if (outcome.kind === 'failed') return failed('convert', 'failed', readableReason(outcome.reason));
     if (outcome.kind === 'skipped') return failed('convert', outcome.reason, skipReason(outcome.reason, input.maxBytes, item.name));
-    return ok({ path: noteOf(outcome.primary, outcome.outputs) });
+    return ok(gotOf(outcome));
   };

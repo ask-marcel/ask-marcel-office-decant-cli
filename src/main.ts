@@ -21,7 +21,8 @@ import { createBunFiles } from './infra/files-bun.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
 import { createProcessStart } from './infra/process-start.ts';
 import { moveToNew } from './infra/move-new.ts';
-import { printLine } from './infra/output.ts';
+import { readableReason } from './domain/report.ts';
+import { printLine, printNotice } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
 
 // The exit code of a run that the files under the old name stop, or nothing when the run can go on. Only
@@ -111,6 +112,8 @@ const work = async (options: { readonly value: Options }, config: Config, prunin
   if (options.value.command === 'get' && options.value.target !== undefined) {
     const got = await deps.getOne({ target: options.value.target, maxBytes: options.value.maxSizeMb * MB });
     printLine(got.ok ? got.value.path : `failed at ${got.error.step}: ${got.error.message}`);
+    // Beside the path and not in it: the file landed, without a part that no later run asks for.
+    if (got.ok && got.value.lost !== undefined) printNotice(`warning: not all of the file was read: ${readableReason(got.value.lost)}. Get it again later.`);
     return exitCodeOfGet(got);
   }
   const summaries = await deps.runSync(runInputOf(options.value, pruning.request));

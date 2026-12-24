@@ -111,6 +111,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   `changes.jsonl` with the next row on the same line, and nobody could read either. In a group inbox, a thread whose
   row could not be written could be passed over for good. Now the part is taken back, the source stops, and the next
   run gives each of its changes.
+- `ask-marcel-office-sync get` says when Microsoft 365 refused the pictures or the scanned pages of the file, in a line on
+  stderr. Before, nothing said it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
