@@ -146,6 +146,9 @@ export const renderSourceStart = (at: string, kind: string): string => `start: $
 export const renderSourceWait = (at: string, kind: string | undefined, ms: number): string =>
   `wait: ${at} ${kind ?? 'sources'} ${Math.round(ms / 1000)} s, Microsoft is busy or does not answer`;
 
+export const renderWaitRefused = (at: string, kind: string | undefined, ms: number): string =>
+  `busy: ${at} ${kind ?? 'sources'}, Microsoft asks for a wait of ${Math.round(ms / 1000)} s, too long for this run`;
+
 export const renderSourceStop = (at: string, kind: string): string => `stop: ${at} ${kind}, Microsoft was busy or silent for too long`;
 
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.

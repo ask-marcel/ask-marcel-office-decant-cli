@@ -104,8 +104,9 @@ describe('a wired update while Microsoft asks for waits of ten minutes', () => {
 
     expect(reads).toBe(11);
     expect(waited).toHaveLength(0);
-    const lines = prompt.shown.filter((line) => /^(start|stop|wait): .* chats/.test(line));
-    expect(lines).toEqual(['start: 2026-09-09T08:00:00Z chats', 'stop: 2026-09-09T08:00:00Z chats, Microsoft was busy or silent for too long']);
+    const lines = prompt.shown.filter((line) => /^(start|busy|stop|wait): .* chats/.test(line));
+    expect(lines[1]).toMatch(/^busy: 2026-09-09T08:00:00Z chats, Microsoft asks for a wait of 60[01] s, too long for this run$/);
+    expect([lines[0], lines[2]]).toEqual(['start: 2026-09-09T08:00:00Z chats', 'stop: 2026-09-09T08:00:00Z chats, Microsoft was busy or silent for too long']);
     expect(prompt.shown.join('\n')).toContain('the next run goes on from there');
     const saved = JSON.parse(files.written.get('kb/Chats/.sync-state.json') ?? '{}') as { readonly chats: Record<string, { readonly days: object }> };
     expect(Object.values(saved.chats).filter(({ days }) => Object.keys(days).length > 0)).toHaveLength(1);

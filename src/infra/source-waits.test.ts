@@ -44,7 +44,11 @@ const bench = (answer: (at: number) => { readonly gives: Answer; readonly takes?
       return () => looks.delete(look);
     },
     silenceMs: 10 * MINUTE,
-    say: { wait: (kind, ms) => said.push(`wait ${kind ?? 'sources'} ${Math.round(ms / 1000)}`), stop: (kind) => said.push(`stop ${kind}`) },
+    say: {
+      wait: (kind, ms) => said.push(`wait ${kind ?? 'sources'} ${Math.round(ms / 1000)}`),
+      refused: (kind, ms) => said.push(`busy ${kind ?? 'sources'} ${Math.round(ms / 1000)}`),
+      stop: (kind) => said.push(`stop ${kind}`),
+    },
   });
   const execute = async (): Promise<Answer> => {
     asked += 1;
@@ -89,20 +93,39 @@ describe('the waits of one source', () => {
     expect(await waits.source('chats', async () => call('read', {}))).toMatchObject({ ok: false, error: { kind: 'throttled' } });
     expect(asked()).toBe(1);
     expect(slept).toHaveLength(0);
-    expect(said).toHaveLength(0);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toStartWith('busy chats 600');
+  });
+
+  it('a wait of more than five minutes is not made in a source that has run for a day', async () => {
+    const { waits, call, slept, pass } = bench(() => ({ gives: throttled(3600) }));
+    await waits.source('site', async () => {
+      pass(24 * 60 * MINUTE);
+      return call('read', {});
+    });
+
+    expect(slept).toHaveLength(0);
+  });
+
+  it('stop the source at the tenth time that Microsoft asks for an hour, whatever else it answers', async () => {
+    const { waits, call, said, asked } = bench((at) => ({ gives: at % 2 === 0 ? ok('read') : throttled(3600) }));
+
+    expect(await waits.source('site', async () => readMany(call, 500))).toBeUndefined();
+    expect(asked()).toBe(19);
+    expect(said.map((line) => line.split(' ')[0])).toEqual(['busy', 'stop']);
   });
 
   it('stop the source when ten calls in a row are refused with no time left', async () => {
-    const { waits, call, said, asked } = bench(() => ({ gives: throttled(600) }));
+    const { waits, call, said, asked } = bench(() => ({ gives: throttled(290) }));
 
     expect(await waits.source('chats', async () => readMany(call, 500))).toBeUndefined();
     expect(asked()).toBe(10);
-    expect(said).toEqual(['stop chats']);
+    expect(said.at(-1)).toBe('stop chats');
   });
 
   it('do not stop it while other calls get an answer, a refusal too', async () => {
     for (const other of [ok('read'), NOT_FOUND]) {
-      const { waits, call } = bench((at) => ({ gives: at % 5 === 0 ? other : throttled(600) }));
+      const { waits, call } = bench((at) => ({ gives: at % 5 === 0 ? other : throttled(290) }));
       expect(await waits.source('site', async () => readMany(call, 100))).toBe(100);
     }
   });
@@ -127,7 +150,7 @@ describe('the waits of one source', () => {
       sleep: async () => new Promise<void>((resolve) => done.push(resolve)),
       every: () => () => {},
       silenceMs: 60 * MINUTE,
-      say: { wait: () => {}, stop: () => {} },
+      say: { wait: () => {}, refused: () => {}, stop: () => {} },
     });
     const reading = waits.source('site', async () => {
       const together = [1, 2, 3, 4].map(async () => waits.pause(4 * MINUTE));
@@ -153,7 +176,7 @@ describe('the waits of one source', () => {
       sleep: async () => new Promise<void>((resolve) => done.push(resolve)),
       every: () => () => {},
       silenceMs: 60 * MINUTE,
-      say: { wait: () => {}, stop: () => {} },
+      say: { wait: () => {}, refused: () => {}, stop: () => {} },
     });
     const reading = waits.source('site', async () => {
       const first = waits.pause(4 * MINUTE);
@@ -284,7 +307,8 @@ describe('the calls that belong to no source', () => {
     expect(await waits.between(async () => readMany(call, 30))).toBe(30);
     expect(await readMany(call, 30)).toBe(30);
     expect(asked()).toBe(60);
-    expect(said).toHaveLength(0);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toStartWith('busy sources 600');
 
     const once = bench((at) => ({ gives: at % 2 === 1 ? throttled(100) : ok('read') }));
     await once.call('read', {});

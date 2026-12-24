@@ -173,7 +173,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   limit and no word. Now the waits of one source have a limit. A source that reaches it, or gets no answer for ten
   minutes, is named as failed. What is saved stays, the other sources go on, and the next run continues.
 - **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than ten
-  seconds (`wait: `) and when a source has to stop (`stop: `), with the time and the kind of source only.
+  seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the kind of source only.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

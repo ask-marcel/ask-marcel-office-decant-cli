@@ -6,8 +6,13 @@ import type { SourceKind } from '../domain/sync-state.ts';
 const WAITS_MS = 5 * 60_000;
 const SHARE_OF_RUN = 1 / 4;
 
-// How many answers in a row may say that Microsoft is busy once no wait is left.
+// How many answers in a row may say that Microsoft is busy once no wait is left. A document that fails each
+// time says so too, so the answers beside it are a reason to go on.
 const BUSY_IN_A_ROW = 10;
+
+// How often Microsoft may ask for a wait longer than all of them together. No document asks for that, only
+// a service that wants to be left alone, so the answers beside it count for nothing.
+const TOO_LONG_WAITS = 10;
 
 const LOOK_EVERY_MS = 5_000;
 
@@ -22,7 +27,12 @@ export type SourceWaitsDeps = {
   readonly every: (ms: number, look: () => void) => () => void;
   // Without one answer for this long, a source stops.
   readonly silenceMs: number;
-  readonly say: { readonly wait: (kind: SourceKind | undefined, ms: number) => void; readonly stop: (kind: SourceKind) => void };
+  readonly say: {
+    readonly wait: (kind: SourceKind | undefined, ms: number) => void;
+    // The first wait of a source that is not made.
+    readonly refused: (kind: SourceKind | undefined, ms: number) => void;
+    readonly stop: (kind: SourceKind) => void;
+  };
 };
 
 // What a call to Microsoft asks of the source it is made for.
@@ -74,6 +84,8 @@ type Running = {
   readonly waited: Meter;
   readonly silent: Meter;
   busyInARow: number;
+  tooLong: number;
+  refused: boolean;
   stopped: boolean;
   readonly stop: () => void;
 };
@@ -88,6 +100,8 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
     waited: createMeter(now),
     silent: createMeter(now),
     busyInARow: 0,
+    tooLong: 0,
+    refused: false,
     stopped: false,
     stop,
   });
@@ -100,6 +114,13 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
     if (of.stopped) return NEVER;
     const done = await of.silent.during(work);
     return of.stopped ? NEVER : done;
+  };
+
+  const refuse = (of: Running, ms: number): void => {
+    if (!of.refused && of !== outside) deps.say.refused(of.kind, ms);
+    of.refused = true;
+    if (ms > WAITS_MS) of.tooLong += 1;
+    if (of.busyInARow >= BUSY_IN_A_ROW || of.tooLong >= TOO_LONG_WAITS) of.stop();
   };
 
   return {
@@ -116,8 +137,8 @@ export const createSourceWaits = (deps: SourceWaitsDeps): SourceWaits => {
     pause: async (ms) => {
       const of = store.getStore() ?? outside;
       const left = WAITS_MS + (now() - of.from) * SHARE_OF_RUN - of.waited.read();
-      if (ms > left) {
-        if (of.busyInARow >= BUSY_IN_A_ROW) of.stop();
+      if (ms > Math.min(left, WAITS_MS)) {
+        refuse(of, ms);
         return goingOn(of, async () => false);
       }
       if (ms >= SAID_FROM_MS && of !== outside) deps.say.wait(of.kind, ms);
