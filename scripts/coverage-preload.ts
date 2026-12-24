@@ -61,6 +61,7 @@ import '../src/composition/pdf-renders.ts';
 import '../src/composition/picker-view.ts';
 import '../src/composition/prune-plan.ts';
 import '../src/composition/run-input.ts';
+import '../src/composition/stopped-line.ts';
 import '../src/composition/watch-sources.ts';
 
 // --- src/presenter/ ---
