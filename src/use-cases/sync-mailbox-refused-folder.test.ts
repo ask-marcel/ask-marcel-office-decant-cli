@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { Change } from '../domain/change-row.ts';
+import type { MailFolder } from '../domain/mail-folder.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -40,23 +41,39 @@ type Mailbox = {
   readonly holds: ReadonlyArray<MailMessage>;
   readonly news?: Readonly<Record<string, ReadonlyArray<MailMessage>>>;
   readonly refuse?: Readonly<Record<string, MailReaderError>>;
+  // The folders inside a folder, and the ones whose list of them is refused.
+  readonly inside?: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly unlisted?: Readonly<Record<string, MailReaderError>>;
+  readonly trash?: string;
 };
 
-type Ran = { readonly outcome: Result<SourceRun, StepError>; readonly rows: ReadonlyArray<Change>; readonly asked: ReadonlyArray<string>; readonly whole: ReadonlyArray<string> };
+type Ran = {
+  readonly outcome: Result<SourceRun, StepError>;
+  readonly rows: ReadonlyArray<Change>;
+  readonly asked: ReadonlyArray<string>;
+  readonly whole: ReadonlyArray<string>;
+  readonly listed: ReadonlyArray<string>;
+};
 
 const FOLDERS = ['Inbox', 'Projects', 'Archive', 'Travel', 'Old'];
 
 const run = async (files: FilesFake, mailbox: Mailbox, folders: ReadonlyArray<string> = FOLDERS.slice(0, 2)): Promise<Ran> => {
   const rows: Change[] = [];
   const asked: string[] = [];
-  const whole: string[] = [];
+  const [whole, listed]: [string[], string[]] = [[], []];
+  const shown = (id: string): MailFolder => ({ id, name: id, childCount: mailbox.inside?.[id]?.length ?? 0, itemCount: 1 });
   const page = (folder: string, messages: ReadonlyArray<MailMessage>): ReturnType<ReturnType<typeof createMailReaderFake>['deltaFrom']> => {
     asked.push(folder);
     const refused = mailbox.refuse?.[folder];
     return Promise.resolve(refused === undefined ? ok({ messages, skipped: 0, deltaLink: folder }) : err(refused));
   };
   const reader = {
-    ...createMailReaderFake({ folders: folders.map((id) => ({ id, name: id, childCount: 0, itemCount: 1 })) }),
+    ...createMailReaderFake({ folders: folders.map(shown), ...(mailbox.trash === undefined ? {} : { wellKnown: { deleteditems: mailbox.trash } }) }),
+    listChildFolders: async (folder: string) => {
+      listed.push(folder);
+      const refused = mailbox.unlisted?.[folder];
+      return refused === undefined ? ok((mailbox.inside?.[folder] ?? []).map(shown)) : err(refused);
+    },
     folderDelta: async (folder: string) => {
       whole.push(folder);
       return page(
@@ -87,7 +104,7 @@ const run = async (files: FilesFake, mailbox: Mailbox, folders: ReadonlyArray<st
     rows.push(...added);
     return ok(undefined);
   };
-  return { outcome: await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: false, recordChanges }), rows, asked, whole };
+  return { outcome: await syncMailbox({ maxBytes: 1024, concurrency: 1, dryRun: false, recordChanges }), rows, asked, whole, listed };
 };
 
 const notesIn = (files: FilesFake): ReadonlyArray<string> =>
@@ -126,6 +143,19 @@ describe('one folder of the mailbox that Microsoft refuses', () => {
     expect(rows.map(({ kind }) => kind)).toEqual(['added']);
     expect(whole).toStrictEqual([]);
     expect(notesIn(files)).toHaveLength(2);
+  });
+
+  it('keeps the count of what its cursor returned, which says when it must be read whole', async () => {
+    const files = createFilesFake();
+    const path = 'kb/Mailbox/.sync-state.json';
+    type Folders = { readonly folders: Record<string, unknown> };
+    const state = (): Folders => JSON.parse(files.written.get(path) ?? '{}') as Folders;
+    await run(files, { holds: [] });
+    await files.writeText(path, JSON.stringify({ ...state(), folders: { ...state().folders, Inbox: { name: 'Inbox', deltaLink: 'Inbox', filtered: 4999 } } }));
+
+    await run(files, { holds: [], refuse: { Inbox: BUSY } });
+
+    expect(state().folders['Inbox']).toEqual({ name: 'Inbox', deltaLink: 'Inbox', filtered: 4999 });
   });
 
   it('a mail that moved into it from a folder that answers is not taken as deleted, and is written one time', async () => {
@@ -172,10 +202,12 @@ describe('several folders of the mailbox that Microsoft refuses', () => {
   const all = (refusal: MailReaderError): Mailbox['refuse'] => Object.fromEntries(FOLDERS.map((folder) => [folder, refusal]));
 
   it('every one of them is a refusal of the mailbox, said one time', async () => {
-    const { outcome, asked } = await run(createFilesFake(), { holds: [], refuse: all(DENIED) }, FOLDERS);
+    const files = createFilesFake();
+    const { outcome, asked } = await run(files, { holds: [], refuse: all(DENIED) }, FOLDERS);
 
     expect(outcome).toEqual(err({ step: 'sweepFolder', cause: 'permanent', message: 'Access denied' }));
     expect(asked).toEqual(FOLDERS);
+    expect(files.written.size).toBe(0);
   });
 
   it('a busy Microsoft is asked for three of them and no more', async () => {
@@ -197,6 +229,71 @@ describe('several folders of the mailbox that Microsoft refuses', () => {
     expect(notesIn(files)).toHaveLength(FOLDERS.length);
   });
 
+  it('the folders that were not asked for are the first ones of the next run, so none is left out for ever', async () => {
+    const files = createFilesFake();
+    const holds = FOLDERS.map((folder) => mail(folder, folder));
+    const refuse = { Projects: BUSY, Archive: BUSY, Travel: BUSY };
+    await run(files, { holds, refuse }, FOLDERS);
+
+    const second = await run(files, { holds, refuse }, FOLDERS);
+
+    expect(second.asked).toEqual(['Old', 'Inbox', 'Projects', 'Archive', 'Travel']);
+    expect(notesIn(files)).toHaveLength(2);
+    expect((await run(files, { holds }, FOLDERS)).asked).toEqual(FOLDERS);
+  });
+
+  it('the first ones of the next run are kept when no folder answered in this one', async () => {
+    const files = createFilesFake();
+    const holds = FOLDERS.map((folder) => mail(folder, folder));
+    const refuse = { Inbox: BUSY, Projects: BUSY, Archive: BUSY };
+    await run(files, { holds, refuse }, FOLDERS);
+
+    const second = await run(files, { holds, refuse }, FOLDERS);
+
+    expect(second.asked).toEqual(['Travel', 'Old', 'Inbox', 'Projects', 'Archive']);
+    expect(notesIn(files)).toHaveLength(2);
+  });
+
+  it('the reason of the first one is given when none answers', async () => {
+    const { outcome } = await run(createFilesFake(), { holds: [], refuse: { Inbox: DENIED, Projects: BUSY } });
+
+    expect(outcome).toMatchObject({ ok: false, error: { message: 'Access denied' } });
+  });
+
+  it('a nested one keeps its place while the folder it sits in is not listed, and leaves when it is gone', async () => {
+    const files = createFilesFake();
+    const inside = { Travel: ['Alpha'] };
+    type Waits = { readonly askFirst?: { readonly mail: ReadonlyArray<string> } };
+    const waits = (): Waits['askFirst'] => (JSON.parse(files.written.get('kb/Mailbox/.sync-state.json') ?? '{}') as Waits).askFirst;
+    await run(files, { holds: [], inside, refuse: { Inbox: BUSY, Projects: BUSY, Archive: BUSY } }, FOLDERS.slice(0, 4));
+    expect(waits()?.mail).toEqual(['Travel', 'Alpha']);
+
+    const unsure = await run(files, { holds: [], inside, unlisted: { Travel: BUSY } }, FOLDERS.slice(0, 4));
+
+    expect(unsure.asked).not.toContain('Alpha');
+    expect(waits()?.mail).toEqual(['Alpha']);
+    await run(files, { holds: [] }, FOLDERS.slice(0, 4));
+    expect(waits()).toBeUndefined();
+  });
+
+  it('one that waits stays ahead of the ones that began to wait after it', async () => {
+    const files = createFilesFake();
+    const busy = (...folders: ReadonlyArray<string>): Mailbox => ({ holds: [], refuse: Object.fromEntries(folders.map((folder) => [folder, BUSY])) });
+    const many = [...FOLDERS, 'Sales', 'Legal', 'Team'];
+    await run(files, busy('Inbox', 'Projects', 'Archive'), many);
+    const second = await run(files, busy('Travel', 'Old', 'Sales'), many);
+    const third = await run(files, busy(), many);
+
+    expect(second.asked).toEqual(['Travel', 'Old', 'Sales']);
+    expect(third.asked).toEqual(['Legal', 'Team', 'Inbox', 'Projects', 'Archive', 'Travel', 'Old', 'Sales']);
+  });
+
+  it('no access to a folder between busy ones is an answer, so the others are asked for', async () => {
+    const { asked } = await run(createFilesFake(), { holds: [], refuse: { Inbox: BUSY, Projects: BUSY, Archive: DENIED, Travel: BUSY } }, FOLDERS);
+
+    expect(asked).toEqual(FOLDERS);
+  });
+
   it('a folder that answers between two busy ones lets the others be asked for', async () => {
     const { asked } = await run(createFilesFake(), { holds: [], refuse: { Inbox: BUSY, Projects: BUSY, Travel: BUSY } }, FOLDERS);
 
@@ -210,5 +307,144 @@ describe('several folders of the mailbox that Microsoft refuses', () => {
     expect(outcome).toEqual(err({ step: 'sweepFolder', cause: 'auth', message: 'sign in again' }));
     expect(asked).toEqual(['Inbox', 'Projects']);
     expect([...files.written.values()].some((text) => text.includes('conv-a'))).toBe(false);
+  });
+});
+
+describe('the folders inside a folder, when Microsoft refuses the list of them', () => {
+  const inside = { Projects: ['Alpha'] };
+  const top = ['Inbox', 'Projects'];
+  const notListed = (folder: string, reason: string): string => `folder ${folder}: the folders inside it were not listed, and the next run asks again: ${reason}`;
+
+  for (const refusal of [BUSY, DENIED]) {
+    it(`${refusal.message}: new mail of a nested folder that is known comes all the same, from where it was read to`, async () => {
+      const files = createFilesFake();
+      const old = mail('a', 'Alpha');
+      await run(files, { holds: [old], inside }, top);
+      const fresh = mail('b', 'Alpha');
+
+      const { outcome, rows, whole, asked } = await run(files, { holds: [old, fresh], news: { Alpha: [fresh] }, inside, unlisted: { Projects: refusal } }, top);
+
+      expect(outcome.ok && outcome.value.notes.failed.map(({ path, reason }) => `${path}: ${reason}`)).toEqual([notListed('Projects', refusal.message)]);
+      expect(asked).toEqual(['Inbox', 'Projects', 'Alpha']);
+      expect(whole).toStrictEqual([]);
+      expect(rows.map(({ kind }) => kind)).toEqual(['added']);
+      expect(notesIn(files)).toHaveLength(2);
+    });
+  }
+
+  it('a nested folder that nobody knows yet comes with the run that gets the list', async () => {
+    const files = createFilesFake();
+    const holds = [mail('a', 'Inbox'), mail('b', 'Alpha')];
+
+    await run(files, { holds, inside, unlisted: { Projects: BUSY } }, top);
+    expect(notesIn(files)).toHaveLength(1);
+    const { outcome } = await run(files, { holds, inside }, top);
+
+    expect(outcome.ok && outcome.value.summary.failed).toBe(0);
+    expect(notesIn(files)).toHaveLength(2);
+  });
+
+  it('a known nested folder that is refused too keeps its place', async () => {
+    const files = createFilesFake();
+    await run(files, { holds: [mail('a', 'Alpha')], inside }, top);
+    const fresh = mail('b', 'Alpha');
+    const refused = await run(files, { holds: [fresh], inside, unlisted: { Projects: BUSY }, refuse: { Alpha: BUSY } }, top);
+    const { whole } = await run(files, { holds: [fresh], news: { Alpha: [fresh] }, inside }, top);
+
+    expect(failedIn(refused)).toEqual([notListed('Projects', 'TooManyRequests'), saying('Alpha', 'TooManyRequests')]);
+    expect(whole).toStrictEqual([]);
+    expect(notesIn(files)).toHaveLength(2);
+  });
+
+  it('a known nested folder that is gone is no failure, and is not asked for again', async () => {
+    const files = createFilesFake();
+    await run(files, { holds: [], inside }, top);
+    const mailbox: Mailbox = { holds: [], inside, unlisted: { Projects: DENIED }, refuse: { Alpha: { kind: 'permanent', status: 404, message: 'not found' } } };
+
+    expect(failedIn(await run(files, mailbox, top))).toEqual([notListed('Projects', 'Access denied')]);
+    expect((await run(files, mailbox, top)).asked).toEqual(top);
+  });
+
+  it('a folder of the list that is gone since is named, as it is not known what became of it', async () => {
+    const files = createFilesFake();
+    const gone: MailReaderError = { kind: 'permanent', status: 404, message: 'not found' };
+
+    expect(failedIn(await run(files, { holds: [], refuse: { Projects: gone } }, top))).toEqual([saying('Projects', 'not found')]);
+  });
+
+  it('a mail in the trash keeps its mark while the list of the trash is refused', async () => {
+    const files = createFilesFake();
+    const trash = 'Projects';
+    const role = (): unknown => (JSON.parse(files.written.get('kb/Mailbox/.sync-state.json') ?? '{}') as { folderRoles?: unknown }).folderRoles;
+    await run(files, { holds: [], inside, trash }, top);
+    const before = role();
+    await run(files, { holds: [], inside, trash, unlisted: { Projects: BUSY } }, top);
+
+    expect(before).toMatchObject({ Projects: 'deleted', Alpha: 'deleted' });
+    expect(role()).toEqual(before);
+  });
+
+  it('a busy Microsoft is asked for three of the lists and no more, and the next run begins with the others', async () => {
+    const files = createFilesFake();
+    const each = Object.fromEntries(FOLDERS.map((folder) => [folder, [`in ${folder}`]]));
+    const unlisted = { Projects: BUSY, Archive: BUSY, Travel: BUSY };
+    const holds = [mail('a', 'in Old')];
+
+    const first = await run(files, { holds, inside: each, unlisted }, FOLDERS);
+    expect(first.listed).toEqual(FOLDERS.slice(0, 4));
+    expect(failedIn(first)).toEqual(FOLDERS.slice(1).map((folder) => notListed(folder, 'TooManyRequests')));
+    const second = await run(files, { holds, inside: each, unlisted }, FOLDERS);
+
+    expect(second.listed).toEqual(['Old', 'Inbox', 'Projects', 'Archive', 'Travel']);
+    expect(notesIn(files)).toHaveLength(1);
+    expect((await run(files, { holds, inside: each }, FOLDERS)).listed).toEqual(FOLDERS);
+  });
+
+  it('a nested folder whose list waits keeps its place while the folder it sits in is not listed', async () => {
+    const files = createFilesFake();
+    const nested = { Inbox: ['in Inbox'], Projects: ['in Projects'], Archive: ['in Archive'], Travel: ['Trips', 'Hotels'], Trips: ['Paris'], Hotels: ['Lisbon'] };
+    const busy = (...folders: ReadonlyArray<string>): Mailbox => ({ holds: [], inside: nested, unlisted: Object.fromEntries(folders.map((folder) => [folder, BUSY])) });
+    const four = ['Travel', 'Inbox', 'Projects', 'Archive'];
+
+    expect((await run(files, busy('Inbox', 'Projects', 'Archive'), four)).listed).toEqual(four);
+    expect((await run(files, busy('Travel', 'Inbox', 'Projects', 'Archive'), four)).listed).toEqual(['Travel', 'Inbox', 'Projects']);
+    const third = await run(files, busy(), four);
+
+    expect(third.listed).toEqual(['Archive', 'Travel', 'Trips', 'Hotels', 'Inbox', 'Projects']);
+    expect((await run(files, busy(), four)).listed).toEqual([...four, 'Trips', 'Hotels']);
+  });
+
+  it('a folder whose list waits and that is gone leaves the line', async () => {
+    const files = createFilesFake();
+    const each = Object.fromEntries(FOLDERS.map((folder) => [folder, [`in ${folder}`]]));
+    const waits = (): boolean => (files.written.get('kb/Mailbox/.sync-state.json') ?? '').includes('askFirst');
+    await run(files, { holds: [], inside: each, unlisted: { Projects: BUSY, Archive: BUSY, Travel: BUSY } }, FOLDERS);
+    expect(waits()).toBe(true);
+    await run(files, { holds: [], inside: each }, FOLDERS.slice(0, 4));
+
+    expect(waits()).toBe(false);
+  });
+
+  it('a folder that the mailbox no longer has is not asked for when every list came', async () => {
+    const files = createFilesFake();
+    await run(files, { holds: [], inside }, top);
+
+    expect((await run(files, { holds: [] }, top)).asked).toEqual(top);
+  });
+
+  it('the outbox is not asked for, also when an earlier version read it', async () => {
+    const files = createFilesFake();
+    const path = 'kb/Mailbox/.sync-state.json';
+    await run(files, { holds: [], inside }, top);
+    const state = JSON.parse(files.written.get(path) ?? '{}') as { folders: Record<string, unknown> };
+    await files.writeText(path, JSON.stringify({ ...state, folders: { ...state.folders, Outbox: { name: 'Outbox', deltaLink: 'Outbox' } } }));
+
+    expect((await run(files, { holds: [], inside, unlisted: { Projects: BUSY } }, [...top, 'Outbox'])).asked).toEqual([...top, 'Alpha']);
+  });
+
+  it('a sign-in that ended stops the mailbox', async () => {
+    const { outcome } = await run(createFilesFake(), { holds: [], inside, unlisted: { Projects: SIGNED_OUT } }, top);
+
+    expect(outcome).toMatchObject({ ok: false, error: { step: 'listFolders', cause: 'auth' } });
   });
 });
