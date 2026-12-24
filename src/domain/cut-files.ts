@@ -3,7 +3,10 @@ import { unpackedArchivesIn } from './carried-mails.ts';
 import { extensionOf } from './conversion-plan.ts';
 import { withoutFrontMatter } from './front-matter.ts';
 import { largeSheets, oldLosses } from './library-hints.ts';
+import { textOfLinked } from './link-card.ts';
 import type { AttachmentRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
+import { holdsRawHtml } from './saved-mail.ts';
+import { textOfStored } from './thread-card.ts';
 
 // The card of a file that a message attached or linked, or that a chat shared. What a zip or a saved mail
 // unpacked into sits in a folder below, and is made whole from the disk, with the card of the zip.
@@ -24,20 +27,24 @@ export const lacksPart = (card: string, text: string, files: ReadonlySet<string>
   return extensionOf(fileOf(card)) === 'eml' || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
 };
 
-// How many files a zip or a saved mail unpacked into the folder that has the name of its card.
-const partsOf = (card: string, held: ReadonlyArray<string>): number => {
+// How many files a saved mail brought, in the folder that has the name of its card. The note of each does not count.
+const broughtBy = (card: string, held: ReadonlyArray<string>): number => {
   const file = fileOf(card);
-  return new Set(held.filter((path) => path.startsWith(`${file.slice(0, file.lastIndexOf('.'))}/`))).size;
+  const folder = `${file.slice(0, file.lastIndexOf('.'))}/`;
+  return new Set(held.filter((path) => path.startsWith(folder) && !path.endsWith('.md') && !path.slice(folder.length).includes('/'))).size;
 };
+
+const showsLoss = (card: string): boolean => oldLosses(card).length > 0 || [textOfStored(card), textOfLinked(card)].some(holdsRawHtml);
 
 export type CardRead = { readonly card: string; readonly before: string; readonly now: string };
 export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: ReadonlyArray<string> };
 
-// A card that a second read made better: its words are other ones or it has more files than before, and it has no part
-// left to open elsewhere.
+// A card that a second read made better: it said that a part was left out, or held raw HTML, and has other words now, or
+// it brought more files than before. It has no part left to open elsewhere. Other words alone are no repair, since this
+// version also names the files of each saved mail.
 export const isRepaired = ({ card, before, now }: CardRead, held: HeldFiles): boolean => {
-  const isOther = withoutFrontMatter(now) !== withoutFrontMatter(before) || partsOf(card, held.now) > partsOf(card, held.before);
-  return isOther && oldLosses(now).length === 0 && largeSheets(now).length === 0;
+  const isBetter = showsLoss(before) && withoutFrontMatter(now) !== withoutFrontMatter(before);
+  return (isBetter || broughtBy(card, held.now) > broughtBy(card, held.before)) && oldLosses(now).length === 0 && largeSheets(now).length === 0;
 };
 
 const ATTACHED = '/_attachments/';

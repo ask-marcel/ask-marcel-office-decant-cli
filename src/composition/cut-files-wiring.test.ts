@@ -238,6 +238,30 @@ describe('the first update of a copy whose files version 0.3.0 cut', () => {
     expect(files.moves).toHaveLength(0);
   });
 
+  it('says nothing of an attached and a linked mail that had lost nothing, also when their cards have other words now', async () => {
+    const [mailbox] = SOURCES;
+    const PART = 'Content-Type: application/pdf; name="Plan.pdf"\r\nContent-Disposition: attachment; filename="Plan.pdf"\r\n\r\n%PDF';
+    const raw = `Subject: Talk\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nYes.\r\n--B\r\n${PART}\r\n--B--`;
+    const world: World = {
+      ...WHOLE,
+      mail: { attachments: { m1: [file('a4', 'Saved.eml')] }, attachmentRaw: { a4: raw }, links: { m1: [{ ...link, name: 'Talk.eml' }] } },
+      drive: { items: { i1: { ...item, name: 'Talk.eml', path: 'Talk.eml' } }, bytes: { i1: new TextEncoder().encode(raw) } },
+    };
+    const files = createFilesFake({ directories: { kb: ['Mailbox'] } });
+    await run(files, { ...mailbox?.ask, command: 'sync' }, world);
+    const state = mailbox?.state ?? '';
+    files.written.set(state, JSON.stringify({ ...JSON.parse(files.written.get(state) ?? ''), cutAsked: undefined }));
+    for (const name of ['Saved.eml', 'Talk.eml']) {
+      const [path, text] = cardOf(files, name);
+      files.written.set(path, text.replace('Yes.', 'Yes, in the words of 0.3.0.'));
+    }
+
+    const ran = await run(files, {}, world);
+
+    for (const name of ['Saved.eml', 'Talk.eml']) expect(cardOf(files, name)[1]).not.toContain('in the words of 0.3.0');
+    expect(ran.shown).not.toContain('copied before');
+  });
+
   it('counts a linked mail that brings a file it had lost, whose card says the same words', async () => {
     const [mailbox] = SOURCES;
     const PART = 'Content-Type: text/plain; name="Plan.txt"\r\nContent-Disposition: attachment; filename="Plan.txt"\r\n\r\nPlan';
