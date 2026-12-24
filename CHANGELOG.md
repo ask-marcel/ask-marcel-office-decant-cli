@@ -89,6 +89,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
   a message of the afternoon did not come after a run in the morning, and a picture that failed one time stayed
   "picture not saved".
+- **The chats follow a knowledge base that you move or copy to another folder.** Before, the list of the chats kept the
+  address of the old folder. `--prune-older-than` then said that it deleted old days, but their notes stayed, and the
+  run ended with exit code 3. A day that changed was written over, with no earlier version in `_archive/`. Now the
+  first run in the new folder corrects the list, also when 0.3.0 ran there before. It never changes the old folder. An
+  old note that a prune of 0.3.0 left in the new folder stays there: delete it by hand if you do not want it.
 - **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
   `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
   goes on.

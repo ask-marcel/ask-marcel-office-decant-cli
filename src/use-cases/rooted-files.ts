@@ -1,3 +1,4 @@
+import { chatPathsIn } from '../domain/chat-paths.ts';
 import { rootedState, withRoot } from '../domain/kb-root.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -19,7 +20,7 @@ export const withKbRoot = (files: Files, kbRoot: string): Files => ({
     const text = await files.readText(path);
     if (!text.ok || !isState(kbRoot, path)) return text;
     const state = parseJson(text.value);
-    return state.ok ? ok(asText(rootedState(state.value, kbRoot))) : text;
+    return state.ok ? ok(asText(chatPathsIn(rootedState(state.value, kbRoot), kbRoot))) : text;
   },
   writeText: async (path, content) => {
     const state = isState(kbRoot, path) ? parseJson(content) : undefined;
