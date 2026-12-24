@@ -133,6 +133,18 @@ describe('a file beside its card that version 0.3.0 left without its pictures', 
     expect(stateOf(files)).not.toHaveProperty('picturesOwed');
   });
 
+  it('is left when it is larger than 20 MB, named one time, and its text is still looked for', async () => {
+    const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [SCAN]: 'raw', [`${SCAN}.md`]: SCAN_CARD });
+    const sizeOf = async (path: string): Promise<number> => 20 * 1024 * 1024 + (path === BOOK ? 1 : 0);
+    const first = passOver(files, { sizeOf });
+    const notes = await first.pass.mailbox(STATE);
+    const later = await passOver(files, { sizeOf }).pass.mailbox(STATE);
+
+    expect(first.read).toEqual([`text:${SCAN}`, `images:${SCAN}`]);
+    expect(notes).toEqual({ skipped: [{ path: BOOK.slice('kb/'.length), reason: 'its pictures were left in the file: larger than the 20 MB cap' }], failed: [], givenUp: [] });
+    expect(later).toStrictEqual({ skipped: [], failed: [], givenUp: [] });
+  });
+
   it('does not make the files that hold no picture be read again', async () => {
     const plain = `${HERE}/_attachments/Plain.xlsx`;
     const files = holding({ [BOOK]: 'raw', [`${BOOK}.md`]: CARD, [plain]: 'raw', [`${plain}.md`]: CARD }, { failWritesMatching: 'Costs.xlsx.md' });
