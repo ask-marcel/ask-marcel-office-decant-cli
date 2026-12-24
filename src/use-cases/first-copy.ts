@@ -125,10 +125,9 @@ const partReason = (kind: SourceKind, refused: RefusedPart): string => `${COULD_
 // The run of a source as it reads once the parts Microsoft refused are weighed: not complete until the
 // third day, then no access one time, then nothing.
 const partTold = (run: SourceRun, before: Part, after: Part, refused: RefusedPart, reason: string): SourceRun => {
-  const cleared = withoutNote(run, before.name);
   const note = { path: before.name, reason, place: before.name };
-  if (hasNoAccess(before)) return cleared;
-  return justLostAccess(before, after) ? withLastRefusal(cleared, note, refused.status, reason) : withFailure(cleared, note);
+  if (hasNoAccess(before)) return run;
+  return justLostAccess(before, after) ? withLastRefusal(run, note, refused.status, reason) : withFailure(run, note);
 };
 
 // No answer to this one thing: the sign-in, a request that took too long, and too many requests.
@@ -145,7 +144,8 @@ type Settling = { readonly today: string; readonly landed: ReadonlySet<string>; 
 const settledParts = (held: ChosenSource, run: SourceRun, settling: Settling): { readonly source: ChosenSource | undefined; readonly run: SourceRun } => {
   if (held.parts === undefined) return { source: held.kind === 'site' || held.kind === 'team' ? held : undefined, run };
   const left = held.parts.filter((part) => !settling.landed.has(part.id));
-  let told = run;
+  // Every row of the run itself goes first, so that of two parts with one name each keeps its own.
+  let told = left.filter((part) => settling.refused.has(part.id)).reduce((before, part) => withoutNote(before, part.name), run);
   const parts = left.map((part) => {
     const refused = settling.refused.get(part.id);
     if (refused === undefined) return part;
