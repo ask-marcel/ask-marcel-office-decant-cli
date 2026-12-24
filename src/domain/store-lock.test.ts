@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'bun:test';
-import { bootMark, isOtherProcess, lockText, parseLock } from './store-lock.ts';
+import type { ProcessMark } from './store-lock.ts';
+import { bootMark, FIRST_NAMESPACE, isOtherProcess, lockText, parseLock, placeMark } from './store-lock.ts';
 
 const at = (time: string): string => `2026-12-23T${time}.000Z`;
 
 describe('the start of the process in a lock', () => {
   it('is kept in the lock, and a lock with none, as 0.3.0 writes it, stays as it was', () => {
     const old = { pid: 7, started: at('09:00:00'), command: 'update' };
-    const record = { ...old, process: at('08:59:59') };
+    const record = { ...old, mark: { process: at('08:59:59'), where: 'computer' } };
 
     expect(parseLock(lockText(record))).toStrictEqual(record);
     expect(lockText(old)).toBe(`{"pid":7,"started":"${at('09:00:00')}","command":"update"}\n`);
     expect(parseLock(lockText(old))).toStrictEqual(old);
   });
 
-  it('is left out when it is no text, and the lock counts all the same', () => {
-    expect(parseLock('{"pid":7,"started":"x","command":"update","process":5}')).toStrictEqual({ pid: 7, started: 'x', command: 'update' });
+  it('is left out when it is not whole, and the lock counts all the same', () => {
+    for (const more of ['"process":5,"where":"a"', '"process":"a","where":5', '"process":"a"', '"where":"a"'])
+      expect(parseLock(`{"pid":7,"started":"x","command":"update",${more}}`)).toStrictEqual({ pid: 7, started: 'x', command: 'update' });
   });
 });
 
@@ -35,6 +37,21 @@ describe('is the process of an id another one than the one in the lock?', () => 
     ['a start that the system does not give', at('09:00:00'), undefined, false],
     ['a lock with no start', undefined, at('11:30:00'), false],
   ])('%s', (_, kept, now, isOther) => {
-    expect(isOtherProcess(kept, now)).toBe(isOther);
+    const where = placeMark('computer', FIRST_NAMESPACE);
+    const markOf = (process: string | undefined): ProcessMark | undefined => (process === undefined ? undefined : { process, where });
+    expect(isOtherProcess(markOf(kept), markOf(now))).toBe(isOther);
+  });
+
+  const box = 'pid:[4026532700]';
+  it.each([
+    ['another container of the computer', [bootMark('a', '100'), placeMark('one', FIRST_NAMESPACE)], [bootMark('a', '101'), placeMark('one', box)], false],
+    ['two containers', [bootMark('a', '100'), placeMark('one', 'pid:[4026532701]')], [bootMark('a', '101'), placeMark('one', box)], false],
+    ['another computer, with a time', [at('09:00:00'), placeMark('one')], [at('11:30:00'), placeMark('two')], false],
+    ['another computer, with a count', [bootMark('a', '100'), placeMark('one', FIRST_NAMESPACE)], [bootMark('b', '100'), placeMark('two', FIRST_NAMESPACE)], false],
+    // The number of a namespace is given again too, and a container knows only its own processes.
+    ['the same container', [bootMark('a', '100'), placeMark('one', box)], [bootMark('a', '101'), placeMark('one', box)], true],
+    ['a container after a restart of the computer', [bootMark('a', '100'), placeMark('one', box)], [bootMark('b', '100'), placeMark('one', box)], false],
+  ] as const)('%s', (_, [kept, there], [now, here], isOther) => {
+    expect(isOtherProcess({ process: kept, where: there }, { process: now, where: here })).toBe(isOther);
   });
 });

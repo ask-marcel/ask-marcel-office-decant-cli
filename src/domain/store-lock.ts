@@ -4,12 +4,14 @@ import { parseJson } from './utilities/parse-json.ts';
 // so a prune never deletes a note that a sync writes at the same time.
 export const LOCK_FILE = '.sync.lock';
 
-// The process, when it took the lock, and the command it runs, which is what a second run names.
-// `process`: the start of the process itself (see `isOtherProcess`). 0.3.0 writes none, and does not
-// look at it.
-export type LockRecord = { readonly pid: number; readonly started: string; readonly command: string; readonly process?: string };
+// Which process has an id: its start, and `where` this id counts (`isOtherProcess`).
+export type ProcessMark = { readonly process: string; readonly where: string };
 
-export const lockText = (record: LockRecord): string => `${JSON.stringify({ pid: record.pid, started: record.started, command: record.command, process: record.process })}\n`;
+// The process, when it took the lock, and the command it runs, which is what a second run names.
+// `mark`: the process itself. 0.3.0 writes none, and does not look at it.
+export type LockRecord = { readonly pid: number; readonly started: string; readonly command: string; readonly mark?: ProcessMark };
+
+export const lockText = ({ pid, started, command, mark }: LockRecord): string => `${JSON.stringify({ pid, started, command, ...mark })}\n`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -19,9 +21,9 @@ const isWhole = (value: unknown): value is number => Number.isInteger(value);
 export const parseLock = (text: string): LockRecord | undefined => {
   const raw = parseJson(text);
   if (!raw.ok || !isRecord(raw.value)) return undefined;
-  const { pid, started, command, process } = raw.value;
+  const { pid, started, command, process, where } = raw.value;
   if (!isWhole(pid) || typeof started !== 'string' || typeof command !== 'string') return undefined;
-  return { pid, started, command, ...(typeof process === 'string' && { process }) };
+  return { pid, started, command, ...(typeof process === 'string' && typeof where === 'string' && { mark: { process, where } }) };
 };
 
 // The start of a process, in one of two forms. Linux counts it from the start of the computer, so no
@@ -29,20 +31,28 @@ export const parseLock = (text: string): LockRecord | undefined => {
 // which the process started, and do not change it when the clock changes.
 const BOOT = 'boot ';
 export const bootMark = (boot: string, count: string): string => `${BOOT}${boot} ${count}`;
+const bootOf = (start: string): string => start.slice(0, start.lastIndexOf(' '));
+
+// Where a process id counts: the computer, and on Linux the namespace too, because each container has its
+// own process 1. The first namespace of a computer has the same number after each start of it. A container gets a new one.
+export const FIRST_NAMESPACE = 'pid:[4026531836]';
+export const placeMark = (computer: string, namespace = ''): string => `${computer} ${namespace}`.trim();
 
 // The program and the system read the same start some milliseconds apart, and the clock can be
 // corrected between the two.
-const ALLOWED_MS = 60_000;
+export const ALLOWED_MS = 60_000;
 
 // A process id is given again after a restart of the computer, so the process that has it now can be
-// another program. True only when the two starts prove that. Any doubt is false.
-export const isOtherProcess = (kept: string | undefined, now: string | undefined): boolean => {
-  if (kept === undefined || now === undefined) return false;
-  const [isKeptCount, isCount] = [kept.startsWith(BOOT), now.startsWith(BOOT)];
+// another program. True only when the two marks prove that. Any doubt is false: another computer or
+// another container that shares the folder has a process with the same id, and the one of the lock can run there.
+export const isOtherProcess = (kept: ProcessMark | undefined, now: ProcessMark | undefined): boolean => {
+  if (kept === undefined || now === undefined || kept.where !== now.where) return false;
+  const [isKeptCount, isCount] = [kept.process.startsWith(BOOT), now.process.startsWith(BOOT)];
+  if (isKeptCount && isCount) return kept.process !== now.process && (bootOf(kept.process) === bootOf(now.process) || now.where.endsWith(FIRST_NAMESPACE));
   // One of each form tells nothing. It must not be read as a time: a date parser can find a year in the count.
-  if (isKeptCount || isCount) return isKeptCount && isCount && kept !== now;
+  if (isKeptCount || isCount) return false;
   // A text that is no time gives no number, and no number is later than another one.
-  return Date.parse(now) > Date.parse(kept) + ALLOWED_MS;
+  return Date.parse(now.process) > Date.parse(kept.process) + ALLOWED_MS;
 };
 
 export const heldMessage = (kbRoot: string, held: LockRecord, file: string = LOCK_FILE): string =>

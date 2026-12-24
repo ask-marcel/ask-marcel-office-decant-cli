@@ -28,7 +28,7 @@ const refusedBy = (deps: HoldStoreDeps, held: LockRecord): Taking => err({ kind:
 // Asked only when a process has the id, since the answer can take a second on Windows.
 const isGone = async (deps: HoldStoreDeps, held: LockRecord): Promise<boolean> => {
   if (!deps.alive(held.pid)) return true;
-  return held.process !== undefined && isOtherProcess(held.process, await deps.start?.of(held.pid));
+  return held.mark !== undefined && isOtherProcess(held.mark, await deps.start?.of(held.pid));
 };
 
 // The text of the file, and its record when it names a process that runs now. A file that is not a
@@ -48,30 +48,33 @@ const create = async (deps: HoldStoreDeps, record: LockRecord): Promise<Result<b
 
 // A lock that holds nothing is taken over: deleted, then made again, one time. Of two processes that
 // both take over, one deletes the text that it read, and the other one finds the new record.
-const take = async (deps: HoldStoreDeps, record: LockRecord, takeover = true): Promise<Taking> => {
+// `failure`: why this run could not delete the old lock, after it tried.
+type Tried = { readonly failure?: string };
+const take = async (deps: HoldStoreDeps, record: LockRecord, tried?: Tried): Promise<Taking> => {
   const made = await create(deps, record);
   if (!made.ok) return made;
   if (made.value) return ok(undefined);
   const { text, holder } = await readHolder(deps);
   if (holder !== undefined) return refusedBy(deps, holder);
-  if (!takeover) return err({ kind: 'held', message: `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
-  await deps.lock.remove(text);
-  return take(deps, record, false);
+  if (tried !== undefined) return err({ kind: 'held', message: tried.failure ?? `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
+  const removed = await deps.lock.remove(text);
+  return take(deps, record, removed.ok ? {} : { failure: `ask-marcel-office-sync cannot take over ${deps.kbRoot}/${LOCK_FILE}: ${removed.error.message}` });
 };
 
-// Only a lock that still names this process goes: a lock that another process took over stays its.
-const release = async (deps: HoldStoreDeps): Promise<void> => {
+// Only the lock that this process wrote goes. A process id is not enough: in another container, another run can have the same one.
+const release = async (deps: HoldStoreDeps, record: LockRecord): Promise<void> => {
   const text = await deps.lock.read();
-  if (text.ok && parseLock(text.value)?.pid === deps.pid) await deps.lock.remove();
+  if (text.ok && text.value === lockText(record)) await deps.lock.remove();
 };
 
 export const createHoldStore =
   (deps: HoldStoreDeps): HoldStore =>
   async (command, work) => {
-    const start = await deps.start?.own();
-    const taken = await take(deps, { pid: deps.pid, started: deps.clock.nowIso(), command, ...(start !== undefined && { process: start }) });
+    const mark = await deps.start?.own();
+    const record: LockRecord = { pid: deps.pid, started: deps.clock.nowIso(), command, ...(mark !== undefined && { mark }) };
+    const taken = await take(deps, record);
     if (!taken.ok) return taken;
     const done = await work();
-    await release(deps);
+    await release(deps, record);
     return ok(done);
   };
