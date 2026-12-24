@@ -50,6 +50,14 @@ describe('reading a file on the disk the way a library file is read', () => {
     expect(recorded[0]?.params).toEqual({ path: DECK, includeMetadata: 'true', inlineImages: 'true' });
   });
 
+  it('what the library leaves out of the text is said in plain words', async () => {
+    const hint = "> _Table omitted: this sheet's used range is ~60,006 cells (10,001 rows × 6 cols), over the `--max-cells` 50,000 render cap._";
+    const { reader } = readerFor({ 'convert-local-file-to-markdown': ok({ text: hint }) });
+
+    const text = '_This sheet is too large for this note: about 60,006 cells (10,001 rows, 6 columns). Open the file itself to read it._';
+    expect(await reader.markdown(REF)).toEqual({ ok: true, value: text });
+  });
+
   it('a refusal of the local command is passed back to the conversion', async () => {
     const { reader } = readerFor({ 'convert-local-file-to-markdown': err({ kind: 'permanent', message: 'the conversion took longer than 1 s and was stopped' }) });
 
