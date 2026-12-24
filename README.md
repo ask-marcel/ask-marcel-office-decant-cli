@@ -1056,6 +1056,16 @@ run names each item that ask-marcel-office-sync gave up on, on each run.
   links, was refused has no card. The first run finds it only when the `problems.jsonl` of that day is still in
   `_runs/`. Else its files come when the thread gets a new message. To get a mail with its files before that,
   use `ask-marcel-office-sync get` with the address of the mail in Outlook on the web.
+- Version 0.3.0 read only the first page of the list of files of a mail, a group inbox post or an event. The first run
+  of a later version repairs this one time. It reads again each thread that has a mail or a post with 10 files or more,
+  with the pictures inside its texts. 10 is the smallest default page that Microsoft documents for mail. The page size
+  of these lists is not documented. For an event, it reads the list again when the copy holds at least one file of the
+  event, and it reads the files only when one is missing. A picture or a `.zip` that is not in the copy is not missing,
+  because an event never keeps one. While Microsoft 365 is busy, one line of the report says how many lists of events
+  are not read yet, and the next run asks for these alone. A list that is refused for another reason is named, and
+  asked for one time a day. Two cases cannot be known from the copy: a list that was cut before the
+  tenth file, and an event whose first page held only pictures and archives. Their files come when the thread or the
+  event changes.
 
 The report names a file of a mail or of a group inbox thread one time when ask-marcel-office-sync gives up on it.
 
