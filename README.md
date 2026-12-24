@@ -1849,6 +1849,9 @@ that you delete in Teams goes to `_archive/` too, and the `_sync-report.md` of t
 When a channel is read whole and a post of the copy is not in it, ask-marcel-office-sync asks Teams for that post, and moves it
 only if Teams says that it was deleted or does not have it. A whole read goes back eight months at most, so
 an older post is not compared.
+If Teams answers that you have no access to the post (HTTP 403), that does not say that it was deleted, and its note stays.
+If a run is stopped by force after it wrote the note of a post or of an event and before it saved its state, and
+the item is deleted before the next run, that note can stay: delete it by hand.
 ask-marcel-office-sync names a post by its subject. Most posts have no subject, and then ask-marcel-office-sync names the post by
 its first line.
 
