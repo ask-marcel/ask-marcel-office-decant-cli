@@ -1,4 +1,4 @@
-import { renderFrontMatter } from './front-matter.ts';
+import { renderFrontMatter, withoutFrontMatter } from './front-matter.ts';
 import { dayIn } from './zoned-day.ts';
 
 // A link is an attachment that happens to live elsewhere, so it gets the same treatment: one
@@ -56,3 +56,10 @@ export const renderLinkCard = (card: LinkCard): string =>
     bodyOf(card),
     '',
   ].join('\n');
+
+// A card with no text has its reason on the line that says when the document was pointed at.
+const HEAD_OF_TEXT = /^\s*# .*\n\nPointed at on [\w-]+\.\n\n/;
+
+// Whether a document of the linked folder holds a text: a card with one, also when a part of the document
+// is missing, or what the converter wrote before its card.
+export const holdsLinkedText = (document: string): boolean => !document.startsWith('---\nlinked_from: ') || HEAD_OF_TEXT.test(withoutFrontMatter(document));

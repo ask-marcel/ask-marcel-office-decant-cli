@@ -116,7 +116,7 @@ const linked = async (
   const reader = createMailReaderFake({
     conversations: { [CONV]: [message()] },
     bodies: LINK_BODIES,
-    links: { m1: [{ url: 'https://contoso.sharepoint.com/x', driveId: 'd1', itemId: 'i1', name: 'Contract.pdf' }] },
+    links: { m1: [{ url: 'https://contoso.sharepoint.com/x', driveId: 'd1', itemId: 'i1', name: current.name }] },
   });
   const deps = { reader, drive, files, clock: createClockFake(), logger: createLoggerFake(), progress: createProgressFake() };
   const done = await createRenderThread({
@@ -167,6 +167,36 @@ describe('a linked PDF whose new version nobody can read', () => {
     expect(files.written.get(ASIDE)).toContain('converted i1');
     expect(files.binary.get(ASIDE.slice(0, -3))).toEqual(pdf);
     expect(files.written.get(CARD)).not.toContain('converted i1');
+  });
+
+  const book = (cTag: string, over: Partial<DriveItem> = {}): DriveItem => item(cTag, { name: 'Costs.xlsx', path: 'Costs.xlsx', ...over });
+  const REFUSED: DriveReaderSeed = { failImages: { kind: 'permanent', status: 403, message: 'accessDenied' } };
+  const BUSY: DriveReaderSeed = { failImages: { kind: 'transient', message: 'busy' } };
+  const NO_ACCESS: DriveReaderSeed = { failItemReads: { i1: { kind: 'permanent', status: 403, message: 'accessDenied' } } };
+
+  it.each([
+    ['its pictures were refused, and the access is lost', [[book('c1'), REFUSED]], book('c1'), NO_ACCESS],
+    ['its pictures were busy, and it is too large now', [[book('c1'), BUSY]], book('c2', { size: 2 * 1024 * 1024 }), {}],
+    [
+      'its pictures were refused in its second version, and a password closes it',
+      [
+        [book('c1'), {}],
+        [book('c2'), REFUSED],
+      ],
+      book('c3'),
+      LOCKED,
+    ],
+  ] as const)('keeps a text that has no pictures in the archive too, when %s', async (_, earlier, current, seed) => {
+    const files = createFilesFake();
+    let good: RenderedThread | undefined;
+    for (const [version, refusal] of earlier) good = (await linked(files, version, refusal, good)).thread;
+    const { thread } = await linked(files, current, seed, good);
+    const cards = [...files.written].filter(([path]) => path.endsWith('/_linked/Contract.pdf.md') || path.endsWith('/_linked/Costs.xlsx.md'));
+
+    expect(good?.filesFailed).toHaveLength(1);
+    expect(thread.filesSkipped[0]?.reason).toEndWith(TO);
+    expect(cards.filter(([path, text]) => path.startsWith('kb/_archive/') && text.includes('converted i1'))).toHaveLength(1);
+    expect(cards.filter(([path, text]) => !path.startsWith('kb/_archive/') && text.includes('converted i1'))).toStrictEqual([]);
   });
 
   it('is put aside one time, not at each later answer', async () => {
