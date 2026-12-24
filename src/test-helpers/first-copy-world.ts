@@ -127,8 +127,16 @@ export type Ran = { readonly exit: number; readonly runs: ReadonlyArray<SourceRu
 
 const RUN: RunSyncInput = { command: 'sync', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, since: 'all' };
 
-export const run = async (world: World, input: Partial<RunSyncInput>, answers: ReadonlyArray<string> = []): Promise<Ran> => {
-  const prompt = createPromptFake(answers);
+export const run = async (world: World, input: Partial<RunSyncInput>, answers: ReadonlyArray<string> = [], screen: string[] = []): Promise<Ran> => {
+  const fake = createPromptFake(answers);
+  // `screen` has the texts of a run that stops, too.
+  const prompt = {
+    ...fake,
+    show: (text: string): void => {
+      screen.push(text);
+      fake.show(text);
+    },
+  };
   const answer = <T>(key: string, value: T): Result<T, DriveReaderError> => {
     world.asked.push(key);
     const refused = world.refused.get(key);
