@@ -3,13 +3,11 @@ import type { ConversionRoute } from '../domain/conversion-plan.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
 import { renderCalendar } from '../domain/icalendar.ts';
 import { shortcutLink } from '../domain/internet-shortcut.ts';
-import type { MimePart } from '../domain/mime.ts';
 import { readMime } from '../domain/mime.ts';
 import { byteString } from '../domain/mime-text.ts';
 import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
-import type { CarriedPart } from '../domain/saved-mail.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
 import {
   NO_TEXT_NOTE,
@@ -33,7 +31,7 @@ import type { Files, FilesError } from './ports/files.ts';
 import type { MailAttachment, MailReaderError, ThreadReader } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import { placeImages } from './place-images.ts';
-import { carriedText } from './carried-text.ts';
+import { writeParts } from './write-parts.ts';
 import { savedMailText } from './saved-mail-text.ts';
 import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
@@ -285,35 +283,6 @@ const asSpreadsheet = async (context: Context): Promise<AttachmentOutcome> => {
 const asVector = async (context: Context): Promise<AttachmentOutcome> =>
   rawAndMarkdown(context, async () => ok({ text: VECTOR_NOTE, stamp: { ...context.input.stamp, image: `./${context.name}` } }));
 
-// Each file a saved email carried, written as it was and read where the library can read it. A kind
-// it refuses keeps the file and loses only the text, the same bargain a picture in a document gets.
-// `convert-local-file-to-markdown` refuses an image outright: "png is an image, read the file
-// directly with a vision-capable model". So a picture is kept and shown, for such a reader to open.
-
-type WrittenParts = { readonly paths: ReadonlyArray<string>; readonly carried: ReadonlyArray<CarriedPart> };
-
-const writeParts = async (context: Context, folder: string, parts: ReadonlyArray<MimePart>): Promise<Result<WrittenParts, FilesError>> => {
-  const paths: string[] = [];
-  const carried: CarriedPart[] = [];
-  for (const part of parts) {
-    const name = fitSegment(folder, safeSegment(part.name), context.deps.pathBudget);
-    const path = `${folder}/${name}`;
-    const wrote = await context.deps.files.writeBytes(path, part.bytes);
-    if (!wrote.ok) return wrote;
-    paths.push(path);
-    const picture = part.contentType.startsWith('image/');
-    const text = await carriedText({ localMarkdown: context.deps.convertLocal, localArchive: context.deps.unpackArchive }, path);
-    if (text.ok) {
-      const wroteText = await context.deps.files.writeText(`${path}.md`, kbDocument({ ...context.input.stamp, original: `./${name}` }, besideTheNote(text.value)));
-      context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
-      if (!wroteText.ok) return wroteText;
-      paths.push(`${path}.md`);
-    }
-    carried.push({ name, opens: text.ok ? `${name}.md` : name, picture });
-  }
-  return ok({ paths, carried });
-};
-
 // A saved email is a folder like an archive is. The library has no parser for one, so the message is
 // read here and every file it carried is taken out of the base64 it travelled in, rather than left
 // sitting in the middle of the text where nothing can read it and everything has to scroll past it.
@@ -324,8 +293,10 @@ const asMessage = async (context: Context): Promise<AttachmentOutcome> => {
   const read = readMime(byteString(raw.value));
   // The parts are written FIRST now, because the document standing for the message has to name them
   // and cannot until it knows which of them the converter managed to read.
-  const carried = await writeParts(context, folder, read.parts);
+  const reader = { localMarkdown: context.deps.convertLocal, localArchive: context.deps.unpackArchive };
+  const carried = await writeParts({ ...context.deps, reader }, { mail: read, folder, stamp: context.input.stamp });
   if (!carried.ok) return failure(carried.error);
+  context.tooLarge.push(...carried.value.tooLarge);
   const message = `${folder}/${context.name}.md`;
   const text = await savedMailText(read, context.deps.htmlToMarkdown);
   const body = text.trim().length === 0 && carried.value.carried.length === 0 ? NO_TEXT_NOTE : savedMailBody(text, carried.value.carried);

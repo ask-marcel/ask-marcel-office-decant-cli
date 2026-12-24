@@ -86,3 +86,40 @@ describe.each([
     expect(await noteOf({ localMarkdown: async () => err({ kind: 'permanent', message: 'no' }) }, other, 'Seats.csv')).toBeUndefined();
   });
 });
+
+describe.each([
+  ['in a library', inLibrary, 'kb/Fwd/Fwd.eml'],
+  ['on a mail', onAMail, 'kb/Fwd'],
+] as const)('the note of a saved mail, %s', (_where, convert, folder) => {
+  const partOf = (name: string, body: string, encoding = '7bit'): string =>
+    `--B\r\nContent-Type: application/x; name="${name}"\r\nContent-Transfer-Encoding: ${encoding}\r\n\r\n${body}\r\n`;
+  const HEAD = 'Subject: Fwd\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n';
+
+  it('names each file that it carried, and says of which there is no text and why', async () => {
+    const words = '--B\r\n\r\nHello.\r\n';
+    const mail = `${HEAD}${words}${['Plan.docx', 'Offer.pdf', 'Old.ppt'].map((name) => partOf(name, 'x')).join('')}${partOf('Empty.txt', '')}${partOf('Cut.pdf', '%%%', 'base64')}--B--`;
+    const localMarkdown: CarriedReader['localMarkdown'] = async (path) => {
+      if (path.endsWith('.docx')) return ok('The plan.');
+      return path.endsWith('.pdf') ? err({ kind: 'protected', message: 'password' }) : err({ kind: 'permanent', message: 'no path' });
+    };
+    const files = await convert({ ...READS, localMarkdown }, mail);
+
+    expect(files.written.get(`${folder}/Fwd.eml.md`)).toEndWith(
+      [
+        '**Subject:** Fwd\n\nHello.\n\n**Carried by this message:**',
+        '- [Plan.docx](Plan.docx.md)',
+        '- [Offer.pdf](Offer.pdf): a password closes it',
+        '- [Old.ppt](Old.ppt): no text could be read from it',
+        '- Empty.txt: it is an empty file',
+        '- Cut.pdf: it did not come whole in the mail, so it is not here\n',
+      ].join('\n')
+    );
+  });
+
+  it('shows a picture that it carried', async () => {
+    const mail = `${HEAD}--B\r\n\r\nSee [cid:a.png]\r\n--B\r\nContent-Type: image/png; name="a.png"\r\n\r\nx\r\n--B--`;
+    const files = await convert({ ...READS, localMarkdown: async () => err({ kind: 'permanent', message: 'png is an image' }) }, mail);
+
+    expect(files.written.get(`${folder}/Fwd.eml.md`)).toEndWith('See ![a.png](a.png)\n');
+  });
+});
