@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { goneItem } from '../domain/drive-item.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
+import type { RetryEntry } from '../domain/retry-policy.ts';
 import type { DriveState } from '../domain/site-state.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
@@ -9,6 +11,7 @@ import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import type { Files } from './ports/files.ts';
+import { err } from '../domain/result.ts';
 import { createConvertFile } from './convert-file.ts';
 import { createSyncSite } from './sync-site.ts';
 import type { SourceRun, SyncSiteInput } from './sync-site.ts';
@@ -19,6 +22,7 @@ const SITE = { id: 's1', name: 'Leads', webUrl: 'https://contoso.sharepoint.com/
 const TABLE = "> _Table omitted: this sheet's used range is ~60,006 cells (10,001 rows × 6 cols), over the `--max-cells` 50,000 render cap._";
 const QUOTED = '_\\[Quoted reply chain removed — pass --keep-quoted true to include it\\]_';
 const DATE = '2026-05-12T09:31:00Z';
+const BUSY = { kind: 'throttled', message: 'slow down' } as const;
 
 const NAMES = { i1: 'Stock.csv', i2: 'Offsite.msg', i3: 'Plan.docx', i4: 'Small.csv' } as const;
 type Id = keyof typeof NAMES;
@@ -111,5 +115,195 @@ describe('a table or a mail of a library whose note lacks a part', () => {
 
     expect((await sync(files)).rows).toStrictEqual([]);
     expect(files.moves).toStrictEqual([]);
+  });
+
+  it('is not read by id when the run lists the whole library, and is written again also when it is older than the first day', async () => {
+    const files = copied();
+    const { run, reader } = await sync(files, { pages: [{ items: [ITEMS.i1, ITEMS.i2, ITEMS.i4], skipped: 0, deltaLink: 'c2' }] }, { since: '2026-08-01' });
+
+    expect(run.summary.converted).toBe(2);
+    expect(reader.calls).not.toContain('item:i1');
+  });
+
+  it('goes to the archive with its note when the sweep says that it is gone', async () => {
+    const files = copied();
+    const { run } = await sync(files, { pages: [{ items: [goneItem('i1')], skipped: 0, deltaLink: 'c2' }] });
+
+    expect(run.summary).toMatchObject({ converted: 1, archived: 1 });
+    expect(files.moves.map((move) => move.from)).toEqual([noteAt('i1')]);
+    expect(driveIn(files).lacking).toStrictEqual([]);
+  });
+
+  it('is not counted when it cannot be opened without a password now', async () => {
+    const { run } = await sync(copied(), { failItems: { i1: { kind: 'protected', message: 'password' } } });
+
+    expect(run.remark).toStartWith('1 file of Leads');
+  });
+
+  it('is only counted by a dry run', async () => {
+    const files = copied();
+    const before = new Map(files.written);
+
+    expect((await sync(files, {}, { dryRun: true })).run.summary.queued).toBe(2);
+    expect(files.written).toEqual(before);
+  });
+
+  it('waits until the queue of a stopped run is done, and is not forgotten', async () => {
+    const files = copied({ pending: [{ kind: 'convert', item: ITEMS.i4 }] });
+    const resumed = await sync(files);
+
+    expect(asked(resumed.reader)).toEqual(['markdown:i4']);
+    expect(driveIn(files).lacking).toBeUndefined();
+    expect((await sync(files)).run.summary.converted).toBe(2);
+  });
+
+  it('is counted by the run that ends it, when the run before was stopped in the middle', async () => {
+    const files = copied({ lacking: ['i1', 'i2'], pending: [{ kind: 'convert', item: ITEMS.i2 }] });
+    files.written.set(noteAt('i1'), 'whole');
+
+    expect((await sync(files)).run.remark).toBe('1 file of Leads, copied before, lacked a part of its text. It was read again.');
+    expect(driveIn(files).lacking).toEqual(['i1']);
+  });
+});
+
+describe('a file that lacks a part and that Microsoft 365 does not give', () => {
+  it('keeps the note it has when it is gone, and is not asked for again', async () => {
+    const files = copied();
+    const before = files.written.get(noteAt('i1'));
+    const { run } = await sync(files, { items: { i2: ITEMS.i2 } });
+
+    expect(files.written.get(noteAt('i1'))).toBe(before ?? '');
+    expect(run.summary).toMatchObject({ converted: 1, failed: 0, archived: 0 });
+    expect(asked((await sync(files)).reader)).toStrictEqual([]);
+  });
+
+  it('is named as failed and asked for in three runs, and then one time a day until it comes', async () => {
+    const files = copied();
+    const refused: DriveReaderSeed = { failItemReads: { i1: { kind: 'permanent', message: 'no access' } } };
+    const first = await sync(files, refused, { now: '2026-12-01T08:00:00Z' });
+    await sync(files, refused, { now: '2026-12-01T09:00:00Z' });
+    await sync(files, refused, { now: '2026-12-01T10:00:00Z' });
+    const sameDay = await sync(files, {}, { now: '2026-12-01T11:00:00Z' });
+    const nextDay = await sync(files, {}, { now: '2026-12-02T08:00:00Z' });
+
+    expect(first.run.notes.failed).toEqual([{ path: 'Stock.csv', reason: 'permanent: no access' }]);
+    expect(first.run.summary).toMatchObject({ converted: 1, failed: 1 });
+    expect(asked(sameDay.reader)).toStrictEqual([]);
+    expect(nextDay.run.summary).toMatchObject({ converted: 1, failed: 0 });
+    expect(files.written.get(noteAt('i1'))).toContain('converted i1');
+    expect(driveIn(files).lacking).toStrictEqual([]);
+  });
+
+  it('leaves the other files for the next run when Microsoft 365 is busy, with no try counted for them', async () => {
+    const files = copied();
+    const { run, reader } = await sync(files, { failItemReads: { i1: BUSY } });
+
+    expect(reader.calls).not.toContain('item:i2');
+    expect(run.summary).toMatchObject({ converted: 0, failed: 1 });
+    expect(driveIn(files).lacking).toEqual(['i1', 'i2']);
+    expect(Object.keys(driveIn(files).unplaced ?? {})).toEqual(['i1']);
+    expect((await sync(files)).run.summary.converted).toBe(2);
+  });
+
+  it('ends the library when the sign-in ended', async () => {
+    expect(sync(copied(), { failItemReads: { i1: { kind: 'auth', message: 'signed out' } } })).rejects.toThrow('auth: signed out');
+  });
+
+  it('keeps its note and gets the ordinary tries when its text is refused', async () => {
+    const files = copied();
+    const before = files.written.get(noteAt('i1'));
+    const { run } = await sync(files, { failItems: { i1: BUSY } });
+
+    expect(files.written.get(noteAt('i1'))).toBe(before ?? '');
+    expect(run.summary).toMatchObject({ converted: 1, failed: 1 });
+    expect(run.remark).toStartWith('1 file of Leads');
+    const next = await sync(files);
+    expect(next.run.remark).toStartWith('1 file of Leads');
+    expect(asked(next.reader)).not.toContain('item:i1');
+    expect(files.written.get(noteAt('i1'))).toContain('converted i1');
+  });
+
+  it('keeps its note when it is larger than the cap now, and is not asked for again', async () => {
+    const files = copied();
+    const before = files.written.get(noteAt('i1'));
+    const { run } = await sync(files, { items: { ...ITEMS, i1: item('i1', { size: 2 * 1024 * 1024 }) } });
+
+    expect(files.written.get(noteAt('i1'))).toBe(before ?? '');
+    expect(run.summary).toMatchObject({ converted: 1, skipped: 0 });
+    expect(driveIn(files).lacking).toStrictEqual([]);
+  });
+});
+
+describe('the look for the notes that lack a part', () => {
+  it('leaves a file that waits for another try to that try', async () => {
+    const waits: RetryEntry = { item: ITEMS.i1, attempts: 3, reason: 'ooxml zip parse failed' };
+    const files = copied({ retry: { i1: waits } });
+
+    expect(asked((await sync(files)).reader)).toEqual(['item:i2', 'markdown:i2']);
+  });
+
+  it('takes a note that the disk does not give now for one to read again, and not one that is gone', async () => {
+    const files = copied();
+    files.written.delete(noteAt('i2'));
+    const locked: Files = { ...files, readText: async (path) => (path === noteAt('i4') ? err({ kind: 'read-failed', path, message: 'locked' }) : files.readText(path)) };
+
+    expect(asked((await sync(locked)).reader)).toEqual(['item:i1', 'item:i4', 'markdown:i1', 'markdown:i4']);
+  });
+
+  it('forgets a file that the library no longer holds', async () => {
+    const files = copied({ lacking: ['i1', 'gone'] });
+    await sync(files, { failItemReads: { i1: BUSY } });
+
+    expect(driveIn(files).lacking).toEqual(['i1']);
+  });
+});
+
+describe('a mail that a saved mail of a library carried', () => {
+  const carriedIn = (library: string): string => `${ROOT}/${library}/Fwd.eml/Offsite.msg`;
+  const library = (name: string): Partial<DriveState> => ({
+    name,
+    deltaLink: 'c1',
+    pending: [],
+    retry: {},
+    folders: {},
+    items: { f1: { path: 'Fwd.eml', cTag: 'c1', modified: DATE, outputs: [carriedIn(name), `${carriedIn(name)}.md`] } },
+  });
+  const TWO = { Documents: 'd1', Archive: 'd2' };
+  const drives = Object.entries(TWO).map(([name, id]) => ({ id, name }));
+  const cut = `---\npath: Fwd.eml\n---\n\n${QUOTED}\n`;
+  const holding = (seed: FilesFakeSeed = {}): FilesFake =>
+    createFilesFake({
+      ...seed,
+      texts: {
+        [STATE]: JSON.stringify({
+          version: 1,
+          source: { kind: 'site', ...SITE },
+          lastRun: '',
+          drives: Object.fromEntries(Object.entries(TWO).map(([name, id]) => [id, library(name)])),
+        }),
+        ...Object.fromEntries(Object.keys(TWO).map((name) => [`${carriedIn(name)}.md`, cut])),
+      },
+    });
+
+  it('is made whole from the disk one time, and the line counts every library', async () => {
+    const files = holding();
+    const first = await sync(files, {}, { drives });
+    files.written.set(`${carriedIn('Documents')}.md`, cut);
+    const second = await sync(files, {}, { drives });
+
+    expect(first.run.remark).toStartWith('2 files of Leads');
+    expect(files.written.get(`${carriedIn('Archive')}.md`)).toContain(`converted ${carriedIn('Archive')}`);
+    expect(first.rows).toStrictEqual([]);
+    expect(second.reader.calls.filter((call) => call.startsWith('localMarkdown:'))).toStrictEqual([]);
+  });
+
+  it('is named as failed while the disk refuses its note, and the next run tries it again', async () => {
+    const files = holding({ failWritesMatching: `${carriedIn('Archive')}.md` });
+    const { run } = await sync(files, {}, { drives });
+    const again = await sync(files, {}, { drives });
+
+    expect(run.notes.failed.map((entry) => entry.path)).toEqual(['SharePoint sites/Leads/Archive/Fwd.eml/Offsite.msg.md', 'Fwd.eml']);
+    expect(again.reader.calls).toContain(`localMarkdown:${carriedIn('Archive')}`);
+    expect(again.reader.calls).not.toContain(`localMarkdown:${carriedIn('Documents')}`);
   });
 });
