@@ -38,6 +38,7 @@ import '../src/infra/process-start.ts';
 import '../src/infra/progress-bar.ts';
 import '../src/infra/prompt-stdin.ts';
 import '../src/infra/prune-disk.ts';
+import '../src/infra/remembered.ts';
 import '../src/infra/remove-file.ts';
 import '../src/infra/source-waits.ts';
 import '../src/infra/team-reader-marcel.ts';
