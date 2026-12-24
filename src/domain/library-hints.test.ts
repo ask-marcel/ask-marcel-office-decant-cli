@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { besideTheNote, inPlainWords, largeSheets, oldLosses, quotedPart } from './library-hints.ts';
+import { besideTheNote, flattenedPage, inPlainWords, isFlattenedNote, largeSheets, oldLosses, quotedPart } from './library-hints.ts';
 
 // The sentences of the library, as version 3.2.0 writes them; `library-words.test.ts` takes them from its commands.
 const large = (cells: string, rows: string, columns: string, cap: string): string =>
@@ -51,6 +51,31 @@ describe('the hints of the library in a note', () => {
     const text = 'The logo is an image — extract it from the archive.\n\n> _Table omitted: ask me for it._\n\nRun it with `--max-cells 9`.';
 
     expect(inPlainWords(text)).toBe(text);
+  });
+});
+
+describe('a web page too large to keep its form', () => {
+  const FLAT = 'This page is 1.2 MB, over the 1 MB cap for a markdown render, so it is flattened to plain text: each table row comes out on one line, its cells separated by |.';
+  const SAID =
+    '_This page is too large to keep its form in this note: the addresses of its links and the texts of its pictures are left out, and each row of a table is one line. Open the file itself to see them._';
+
+  it('is told by what the library says of it, and no other word of the library passes for that', () => {
+    expect(isFlattenedNote(FLAT)).toBe(true);
+    expect(isFlattenedNote('png is an image')).toBe(false);
+    expect(isFlattenedNote('This page is 1.2 MB, over the cap.')).toBe(false);
+    expect(isFlattenedNote(`He wrote: ${FLAT}`)).toBe(false);
+  });
+
+  it('opens with what it lacks, above its text', () => {
+    expect(flattenedPage('Venue | Cost')).toBe(`${SAID}\n\nVenue | Cost`);
+  });
+
+  it('that holds no text stays empty, so that its note says that there was none', () => {
+    expect(flattenedPage(' \n')).toBe(' \n');
+  });
+
+  it('that lies beside its note is named as the place to look', () => {
+    expect(besideTheNote(flattenedPage('Venue'))).toBe(`${SAID.replace('Open the file itself', 'Open the file beside this note')}\n\nVenue`);
   });
 });
 

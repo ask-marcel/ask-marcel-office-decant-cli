@@ -73,8 +73,8 @@ where a file was expected, 404 for a missing local file, 500 for an unexpected e
 
 Since 1.2.0, an answer that lacks a part names it in `missing`: `{ part, reason, name?, count?, read?, error? }`.
 When nothing is missing, the field is not there. This repo reads it for the pictures of a notebook page and for the
-owners and members of a site. For the other gaps it reads what 1.0.0 already gave: the `note` of a channel post, the
-`error` of a link, `truncated` and `partialErrors`.
+owners and members of a site. For the other gaps it reads what 1.0.0 already gave: the `note` of a channel post and
+of a web page over 1 MB (flattened to plain text), the `error` of a link, `truncated` and `partialErrors`.
 
 A Word, PowerPoint or Excel file with a password fails with a message that says `password`, which `translate` turns
 into `protected`. `src/infra/library-words.test.ts` runs the real commands and holds these words and fields, so a new

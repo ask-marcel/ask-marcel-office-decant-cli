@@ -42,11 +42,21 @@ export const largeSheets = (text: string): ReadonlyArray<string> => {
   });
 };
 
+// The library flattens a web page over its limit to plain text, and says so apart from the text.
+const FLATTENED = /^This page is .* so it is flattened to plain text/;
+const FLATTENED_SAID =
+  '_This page is too large to keep its form in this note: the addresses of its links and the texts of its pictures are left out, and each row of a table is one line. Open the file itself to see them._';
+
+export const isFlattenedNote = (note: string): boolean => FLATTENED.test(note);
+
+// A page with no text stays empty: its note says that no text could be read, and nothing else.
+export const flattenedPage = (text: string): string => (text.trim().length === 0 ? text : `${FLATTENED_SAID}\n\n${text}`);
+
 // For a note that has its file beside it.
 export const besideTheNote = (text: string): string =>
   text
     .split('\n')
-    .map((line) => (TOO_LARGE.test(line) ? line.replace('Open the file itself', 'Open the file beside this note') : line))
+    .map((line) => (TOO_LARGE.test(line) || line === FLATTENED_SAID ? line.replace('Open the file itself', 'Open the file beside this note') : line))
     .join('\n');
 
 // A mail that is a file keeps the earlier mails it quotes: no other note has them, where a message of a
