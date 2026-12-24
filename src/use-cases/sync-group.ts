@@ -18,7 +18,7 @@ import type { Change } from '../domain/change-row.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 import type { ThreadSource } from '../domain/mail-changes.ts';
-import { abandonedNow, failedThread, filesOf, isOwed, olderForm, outOfTries, owedFile, storesWithout, threadsLeft } from '../domain/mail-state.ts';
+import { abandonedNow, failedThread, filesOf, isOwed, olderForm, outOfTries, owedFile, spentFiles, storesWithout, threadsLeft } from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { dayOfRun, lastTriesLast } from '../domain/retry-policy.ts';
@@ -251,9 +251,10 @@ const owing = (deps: SyncGroupDeps, state: GroupState, threadId: string, done: R
   const counted = { converted: 1, skipped: done.filesSkipped.length, failed: done.filesFailed.length };
   // The file this thread is still worth coming back for, or nothing: either it carried none, or it has
   // run out of tries on files that no later try can bring.
-  const owed = owedFile(state.retry[threadId], done.filesFailed, dayOfRun(deps.clock.nowIso()));
+  const owed = owedFile(state.retry[threadId], done.filesFailed, dayOfRun(deps.clock.nowIso()), state.threads[threadId]?.spent);
+  const spent = spentFiles(state.threads[threadId]?.spent, done.filesFailed, owed);
   const apply = (carried: GroupState): GroupState => {
-    const recorded = recordThread(carried, threadId, done);
+    const recorded = recordThread(carried, threadId, { ...done, record: { ...done.record, ...spent } });
     if (owed === undefined) return withoutGroupRetry(recorded, threadId);
     return withGroupRetry(recorded, threadId, owed);
   };

@@ -38,6 +38,7 @@ import {
   failedThread,
   outOfTries,
   owedFile,
+  spentFiles,
   threadsLeft,
   withRetry,
   withOwnAddresses,
@@ -721,9 +722,10 @@ const owing = (
   const counted = { converted: 1, skipped: thread.filesSkipped.length, failed: thread.filesFailed.length };
   // The file this thread is still worth coming back for, or nothing: either it carried none, or it has
   // run out of tries on files that no later try can bring.
-  const owed = owedFile(state.retry[threadId], thread.filesFailed, dayOfRun(deps.clock.nowIso()));
+  const owed = owedFile(state.retry[threadId], thread.filesFailed, dayOfRun(deps.clock.nowIso()), state.threads[threadId]?.spent);
+  const spent = spentFiles(state.threads[threadId]?.spent, thread.filesFailed, owed);
   const apply = (carried: MailboxState): MailboxState => {
-    const recorded = recordThread(carried, threadId, thread);
+    const recorded = recordThread(carried, threadId, { ...thread, record: { ...thread.record, ...spent } });
     if (owed === undefined) return withoutRetry(recorded, threadId);
     return withRetry(recorded, threadId, owed);
   };

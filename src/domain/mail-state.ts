@@ -49,6 +49,9 @@ export type ThreadRecord = {
   // that finds the same version at the source keeps those files. Absent from a thread written before
   // these were kept, whose documents are all pulled again once.
   readonly linkedVersions?: Readonly<Record<string, string>>;
+  // The files the source refused for good, once the thread ran out of tries for them. A later write asks for
+  // each one time with the rest, and starts no new tries. Absent when there is none.
+  readonly spent?: ReadonlyArray<string>;
   // What the index pages list a thread by: its subject, when it began, and who wrote last. Absent from
   // a thread written before they were kept, until a new message writes it again.
   readonly subject?: string;
@@ -208,6 +211,7 @@ export const threadOf = (raw: Record<string, unknown>): ThreadRecord => ({
   names: isRecord(raw['names']) ? textsOf(raw['names']) : undefined,
   links: isRecord(raw['links']) ? textsOf(raw['links']) : undefined,
   linkedVersions: isRecord(raw['linkedVersions']) ? textsOf(raw['linkedVersions']) : undefined,
+  ...(Array.isArray(raw['spent']) ? { spent: stringList(raw['spent']) } : {}),
   subject: readString(raw, 'subject'),
   firstMessage: readString(raw, 'firstMessage'),
   lastFrom: readString(raw, 'lastFrom'),
@@ -248,9 +252,22 @@ export const failedThread = (known: RetryRecord | undefined, reason: string, tod
   return { attempts, reason, ...askedOn(attempts, earlier ? undefined : today) };
 };
 
+type FailedFile = { readonly path: string; readonly reason: string };
+
+const isSpent = (spent: ReadonlyArray<string>, file: FailedFile): boolean => spent.includes(file.path) && !canPass(file.reason);
+
+// The files refused for good that the thread asks for no more: those of before that are refused still, and
+// every one once the tries are over.
+export const spentFiles = (before: ReadonlyArray<string> = [], failed: ReadonlyArray<FailedFile>, owed: RetryRecord | undefined): { readonly spent?: ReadonlyArray<string> } => {
+  const over = owed === undefined || outOfTries(owed);
+  const spent = failed.filter((file) => (over ? !canPass(file.reason) : isSpent(before, file))).map((file) => file.path);
+  return spent.length === 0 ? {} : { spent };
+};
+
 // What a thread that landed without a file of its own still owes. When the tries are over, it owes only a
 // file that can still arrive, asked for once a day; for any other the card in its folder says why.
-export const owedFile = (known: RetryRecord | undefined, failed: ReadonlyArray<{ readonly path: string; readonly reason: string }>, today: string): RetryRecord | undefined => {
+export const owedFile = (known: RetryRecord | undefined, all: ReadonlyArray<FailedFile>, today: string, spent: ReadonlyArray<string> = []): RetryRecord | undefined => {
+  const failed = all.filter((file) => !isSpent(spent, file));
   const first = failed[0];
   if (first === undefined) return undefined;
   const record = failedThread(known, `${first.path}: ${first.reason}`, today);
