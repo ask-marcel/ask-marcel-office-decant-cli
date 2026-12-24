@@ -25,6 +25,7 @@ import { moveToNew } from './infra/move-new.ts';
 import { readableReason } from './domain/report.ts';
 import { printLine, printNotice } from './infra/output.ts';
 import { createStderrStatus } from './infra/progress-bar.ts';
+import { createLockGuard } from './use-cases/lock-guard.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
 
 // The exit code of a run that the files under the old name stop, or nothing when the run can go on. Only
@@ -37,13 +38,21 @@ const refusedByOldFiles = async (kbRoot: string): Promise<number | undefined> =>
   return taken.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
 };
 
+type BeforeWrite = () => Promise<void>;
+
 // The settings are read here, after a run that writes gave them their new name.
-const start = async (options: { readonly value: Options }, input: ConfigInput): Promise<number> => {
+const start = async (options: { readonly value: Options }, input: ConfigInput, beforeWrite?: BeforeWrite): Promise<number> => {
   const config = await readKeptConfig(input, createBunFiles());
   const pruning = await preparePrune(options.value, config.kbRoot, createBunFiles(), dayIn(new Date().toISOString(), config.timezone));
-  if (pruning.ok) return work(options, config, pruning.value);
+  if (pruning.ok) return work(options, config, pruning.value, beforeWrite);
   printLine(pruning.error);
   return EXIT_BAD_OPTIONS;
+};
+
+// Another run works in the knowledge base now, so this one ends as a run that finds it held.
+const stopAsHeld = (message: string): void => {
+  printLine(message);
+  process.exit(EXIT_LOCKED);
 };
 
 const run = async (): Promise<number> => {
@@ -84,16 +93,19 @@ const run = async (): Promise<number> => {
   // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
   const lockPath = `${kbRoot}/${LOCK_FILE}`;
   const signs = { alive: processAlive, start: createProcessStart(), beat: createLockBeat(lockPath) };
-  const hold = createHoldStore({ ...signs, lock: createLockFileAt(lockPath), show: createStderrStatus(), pid: process.pid, clock: createSystemClock(), kbRoot });
-  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input));
+  const lock = createLockFileAt(lockPath);
+  const guard = createLockGuard({ lock, now: () => Date.now(), stop: stopAsHeld, kbRoot });
+  const hold = createHoldStore({ ...signs, lock, guard, show: createStderrStatus(), pid: process.pid, clock: createSystemClock(), kbRoot });
+  const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input, guard.beforeWrite));
   if (held.ok) return held.value;
   printLine(held.error.message);
   return held.error.kind === 'held' ? EXIT_LOCKED : EXIT_STOPPED;
 };
 
 // The prune number a run keeps or removes, kept while the run holds the knowledge base.
-const keepPrune = async (deps: BuiltDeps, pruning: PreparedPrune): Promise<void> => {
+const keepPrune = async (deps: BuiltDeps, pruning: PreparedPrune, beforeWrite?: BeforeWrite): Promise<void> => {
   if (pruning.settings === undefined) return;
+  await beforeWrite?.();
   const kept = await createBunFiles().writeText(pruning.settings.path, pruning.settings.text);
   if (!kept.ok) deps.logger.warn('prune.unkept', { cause: kept.error.kind });
 };
@@ -107,9 +119,9 @@ const prune = async (deps: BuiltDeps, options: Options, pruning: PreparedPrune):
 };
 
 // Takes the parsed options as `run` holds them, so the lines below read as they did before the lock.
-const work = async (options: { readonly value: Options }, config: Config, pruning: PreparedPrune): Promise<number> => {
-  const deps = buildDeps(config);
-  await keepPrune(deps, pruning);
+const work = async (options: { readonly value: Options }, config: Config, pruning: PreparedPrune, beforeWrite?: BeforeWrite): Promise<number> => {
+  const deps = buildDeps(config, { ...(beforeWrite !== undefined && { beforeWrite }) });
+  await keepPrune(deps, pruning, beforeWrite);
   if (options.value.command === 'prune') return prune(deps, options.value, pruning);
   // One thing fetched: the path of its note is the whole answer, alone on stdout for a caller to read.
   if (options.value.command === 'get' && options.value.target !== undefined) {

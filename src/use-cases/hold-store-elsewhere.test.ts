@@ -137,6 +137,32 @@ describe('a lock from here, or from 0.3.0', () => {
   });
 });
 
+describe('the guard of a run', () => {
+  it('knows the lock during the work, looks in front of each move of the time, and lets go after the last one', async () => {
+    const lock = createLockFileFake();
+    const events: string[] = [];
+    const guard = {
+      keep: (text: string) => events.push(`keep ${text === lock.text}`),
+      free: () => events.push('free'),
+      look: async () => {
+        events.push('look');
+      },
+      beforeWrite: async () => undefined,
+    };
+    const beat: LockBeat = {
+      start: (before) => async () => {
+        await before?.();
+        events.push('stop');
+      },
+      look: async () => 0,
+      pause: async () => undefined,
+    };
+    await createHoldStore({ lock, guard, beat, alive: () => false, pid: 1, clock: createClockFake(), kbRoot: 'C:/kb' })('prune', async () => events.push('work'));
+
+    expect(events).toEqual(['keep true', 'work', 'look', 'stop', 'free']);
+  });
+});
+
 describe('the sign of life of a run', () => {
   it('starts before the work and stops before the lock goes', async () => {
     expect((await runOn({ text: lockAt(HERE) })).events).toEqual(['start', 'work', 'stop']);
