@@ -58,6 +58,9 @@ import { isSiteListPart } from '../domain/site-list-part.ts';
 import { isResting, notebookOf, planOf, siteOf, withAsked, withSource, withoutAsked } from '../domain/chosen-sources.ts';
 import type { Asked, Chosen as ChosenFile, ChosenSource, Part } from '../domain/chosen-sources.ts';
 
+// `queued` says that a run stopped before it had written every document that it had listed of the library.
+export type SavedDrive = DriveSummary & { readonly queued?: true };
+
 export type RunSyncDeps = {
   readonly reader: DriveReader;
   readonly prompt: Prompt;
@@ -67,7 +70,7 @@ export type RunSyncDeps = {
   readonly syncSite: SyncSite;
   readonly listSyncedSources: ListSyncedSources;
   // The libraries a previous run chose for this site, so `update` repeats them without asking.
-  readonly savedDrives: (site: SiteRef) => Promise<ReadonlyArray<DriveSummary>>;
+  readonly savedDrives: (site: SiteRef) => Promise<ReadonlyArray<SavedDrive>>;
   // What the last run listed, so this one draws its picker at once instead of waiting on Graph.
   readonly cachedSites: () => Promise<SiteCache | undefined>;
   readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>) => Promise<void>;
@@ -293,9 +296,14 @@ const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
 
 const siteItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
   const site = siteOf(source);
-  const saved = async (): Promise<ReadonlyArray<Part>> => deps.savedDrives(site);
-  const holder: Holder = { source, saved, list: async () => librariesFor(deps, site, [], false), sync: async (parts) => syncOne(deps, input, site, parts) };
-  return { source, step: async () => refreshHolder(deps, copy, holder), landed: async () => idsOf(await saved()) };
+  const holder: Holder = {
+    source,
+    saved: async () => deps.savedDrives(site),
+    list: async () => librariesFor(deps, site, [], false),
+    sync: async (parts) => syncOne(deps, input, site, parts),
+  };
+  const landed = async (): Promise<ReadonlyArray<string>> => idsOf((await deps.savedDrives(site)).filter((drive) => drive.queued !== true));
+  return { source, step: async () => refreshHolder(deps, copy, holder), landed };
 };
 
 const teamItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
