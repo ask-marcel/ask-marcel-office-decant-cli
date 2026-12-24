@@ -476,7 +476,10 @@ const answer = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, a
   const refresh = input.refresh === true || asked.of?.some(isSiteListPart) === true;
   const asking: RunSyncInput = { ...input, ...NAMES_NOTHING, ...asked.ask, refresh };
   const [looking] = lookupsOf(asking);
-  const found = looking === undefined ? failed('readChosen', 'bad-choice', `nothing is asked for by ${asked.name}`) : await looking.lookup(deps, asking);
+  // The run that read the list first told how many sites were not found.
+  const listSites: DriveReader['listSites'] = async (refused, notFound) => deps.reader.listSites(refused, asked.of === undefined ? notFound : undefined);
+  const lookingWith = { ...deps, reader: { ...deps.reader, listSites } };
+  const found = looking === undefined ? failed('readChosen', 'bad-choice', `nothing is asked for by ${asked.name}`) : await looking.lookup(lookingWith, asking);
   if (!found.ok) return refusedAsk(copy, asked, found.error, held === undefined);
   const refused = (found.value.refused ?? []).map(({ part, step, error }) => ({ part, step, status: { status: undefined, ...error }.status, message: error.message }));
   const of = refusedParts(asked, refused, deps.today());
@@ -716,7 +719,10 @@ const listedSites = async (deps: RunSyncDeps, input: RunSyncInput, need: Need): 
   const cached = input.refresh === true ? undefined : await deps.cachedSites();
   if (canAnswer(cached, need)) return ok({ sites: cached.sites, fromCache: true, short: (cached.short ?? []).map((part) => ({ part, step: 'listSites', error: STORED_SHORT })) });
   const short: RefusedOne[] = [];
-  const fresh = await deps.reader.listSites((part, error) => short.push({ part, step: 'listSites', error }));
+  const fresh = await deps.reader.listSites(
+    (part, error) => short.push({ part, step: 'listSites', error }),
+    (count) => deps.prompt.show(deps.view.sitesNotFound(count))
+  );
   if (!fresh.ok) return refusedStep('listSites', fresh.error);
   await deps.rememberSites(
     fresh.value,
@@ -1225,14 +1231,23 @@ const askSince = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<
 // Microsoft one time, and what it lacked is told each time.
 const listingOnce = (reader: DriveReader): DriveReader => {
   let asked: Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> | undefined;
+  let unfound = 0;
   const ask = async (): Promise<{ readonly listed: Awaited<ReturnType<DriveReader['listSites']>>; readonly short: ReadonlyArray<RefusedOne> }> => {
     const short: RefusedOne[] = [];
-    const listed = await reader.listSites((part, error) => short.push({ part, step: 'listSites', error }));
+    const listed = await reader.listSites(
+      (part, error) => short.push({ part, step: 'listSites', error }),
+      (count) => {
+        unfound = count;
+      }
+    );
     return { listed, short };
   };
-  const listSites: DriveReader['listSites'] = async (refused) => {
+  const listSites: DriveReader['listSites'] = async (refused, notFound) => {
     asked ??= ask();
     const { listed, short } = await asked;
+    // The number is told one time in a run, whatever is found through the list.
+    if (unfound > 0) notFound?.(unfound);
+    unfound = 0;
     for (const { part, error } of short) refused?.(part, error);
     return listed;
   };

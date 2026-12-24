@@ -89,6 +89,12 @@ export const renderPeopleNotTaken = (why: PeopleNotTaken): string => `${NOT_TAKE
 // A fixed start, so a caller finds the line. Each update goes on with what is named here.
 export const renderNotComplete = (names: ReadonlyArray<string>): string => `the first copy is not complete: ${names.join(', ')}`;
 
+// The names of these sites do not come with the answer. Most of them are deleted sites.
+export const renderSitesNotFound = (count: number): string => {
+  const sites = count === 1 ? '1 site' : `${count} sites`;
+  return `Microsoft 365 named ${sites} that it then did not find (HTTP 404), without the name. If you miss a site, give its address: ask-marcel-office-sync --site-url <address>`;
+};
+
 const LISTS: Readonly<Partial<Record<SourceKind, string>>> = {
   site: 'sites',
   lists: 'sites',

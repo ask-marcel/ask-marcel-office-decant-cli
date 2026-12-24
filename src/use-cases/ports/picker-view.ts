@@ -16,6 +16,8 @@ export type PickerView = {
   readonly notComplete: (names: ReadonlyArray<string>) => string;
   // Said under the picker when Microsoft refused one of its lists.
   readonly listsRefused: (kinds: ReadonlyArray<SourceKind>) => string;
+  // Said when the search of Microsoft 365 named sites that it then did not find.
+  readonly sitesNotFound: (count: number) => string;
   readonly sourceFailed: (name: string, step: string, message: string) => string;
   // Said one time by an update that leaves out the people directory the knowledge base holds.
   readonly peopleByOrder: () => string;
