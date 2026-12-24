@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'bun:test';
-import { BUSY, OTHER, SITE, nothingLeft, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
+import type { World } from '../test-helpers/first-copy-world.ts';
+import { BUSY, OTHER, SITE, liveFiles, nothingLeft, run, update, worldOf } from '../test-helpers/first-copy-world.ts';
 import { EXIT_DONE } from './exit-code.ts';
 
 const PLACE = 'Budget (library)';
 const LEFT_OUT = { places: [{ id: 'sites:/groups/t1/drive', name: PLACE }], archived: 3 };
 const VENUES = { id: 'sites:/drives/d9', name: 'https://tenant.example/sites/Venues' };
 const EVERY = { every: ['site', 'loop', 'lists', 'notebook'] } as const;
+
+const stop = async (): Promise<never> => {
+  await Bun.sleep(20);
+  throw new Error('the computer stopped');
+};
+const stored = (world: World): Readonly<Record<string, unknown>> => JSON.parse(world.files.written.get('kb/.sites.json') ?? '{}');
 
 const naming = (ran: { readonly shown: ReadonlyArray<string> }): ReadonlyArray<string> => ran.shown.filter((text) => text.includes(PLACE));
 
@@ -77,6 +84,32 @@ describe('what a new list of the sites does not have and no later run asks for',
     }
 
     expect(named).toEqual([1, 0, 1, 0, 0]);
+  });
+
+  it('is not kept as told when the run is stopped before it said it', async () => {
+    const old = JSON.stringify({ version: 1, listedAt: '2026-10-01T08:00:00Z', sites: [SITE] });
+    const files = liveFiles();
+    files.written.set('kb/.sites.json', old);
+    const stopping = { ...files, writeText: async (path: string, text: string) => (path.endsWith('.sync-state.json') ? stop() : files.writeText(path, text)) };
+    const world = worldOf(stopping);
+    world.leftOut = LEFT_OUT;
+
+    await expect(run(world, {}, ['1', '1'])).rejects.toThrow('the computer stopped');
+
+    expect(files.written.get('kb/.sites.json')).toBe(old);
+    expect(naming(await run({ ...world, files }, EVERY))).toHaveLength(1);
+  });
+
+  it('a list that came in part and is shorter changes only what was told in the stored one', async () => {
+    const world = worldOf();
+    await run(world, EVERY);
+    const before = stored(world);
+    expect(before['sites']).toHaveLength(2);
+
+    [world.day, world.short, world.leftOut] = ['2026-10-13', BUSY, LEFT_OUT];
+    await run(world, {}, ['1', '1']);
+
+    expect(stored(world)).toEqual({ ...before, told: { ids: ['sites:/groups/t1/drive'], archived: 3 } });
   });
 
   it('is said at the end of a picker run that lists the sites again beside its work', async () => {
