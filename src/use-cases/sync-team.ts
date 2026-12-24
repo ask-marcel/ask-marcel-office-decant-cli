@@ -426,7 +426,12 @@ const askedInVain = (deps: SyncTeamDeps, state: TeamState, channel: ChannelSumma
 // What the read of a channel brought, whether it was read from its start, and whether that read was refused.
 type PostsRead = { readonly delta: PostsDelta; readonly whole: boolean; readonly refused?: true };
 
-const joined = (drained: PostsDelta, whole: PostsDelta): PostsRead => ({ delta: { ...whole, posts: latestById([...drained.posts, ...whole.posts]) }, whole: true });
+// One cut short, made for a post given up (not `owed`), says nothing of that post: the cursor stays, and a
+// later day asks again.
+const joined = (drained: PostsDelta, whole: PostsDelta, owed: boolean): PostsRead => {
+  const posts = latestById([...drained.posts, ...whole.posts]);
+  return whole.deltaLink === undefined && !owed ? { delta: { ...drained, posts }, whole: false, refused: true } : { delta: { ...whole, posts }, whole: true };
+};
 
 // The channel when its read from the start was refused. A read it owes fails it; one for a post given up
 // does not, but for a sign-in that ended.
@@ -461,7 +466,7 @@ const postsFor = async (
     true
   );
   if (whole === undefined) return ok(onCursor);
-  return whole.ok ? ok(joined(drained.value, whole.value)) : withoutWhole(deps, channel, onCursor, whole.error, owed);
+  return whole.ok ? ok(joined(drained.value, whole.value, owed)) : withoutWhole(deps, channel, onCursor, whole.error, owed);
 };
 
 // A cursor from before the rows was taken without the replies of each post, and every page it reads
@@ -552,11 +557,14 @@ const settleOne = async (context: ChannelContext, state: TeamState, { id, record
   return { doubt: notAnswered(context, known, { id, record }, version, answer.error.message) };
 };
 
+// Only a read of the channel from its start that went on to its closing cursor says that a post is not there.
+const readToTheEnd = ({ delta, whole }: PostsRead): boolean => whole && delta.deltaLink !== undefined;
+
 // The posts in the copy that a whole read of the channel, followed to the cursor that closes it, did not
 // name. That alone does not say that a post is gone, so each is asked for by its id before it moves.
-const settleUnnamed = async (context: ChannelContext, state: TeamState, { delta, whole }: PostsRead): Promise<ReadonlyArray<Settled>> => {
+const settleUnnamed = async (context: ChannelContext, state: TeamState, delta: PostsDelta, whole: boolean): Promise<ReadonlyArray<Settled>> => {
   const { deps, channel, input } = context;
-  if (!whole || delta.deltaLink === undefined) return [];
+  if (!whole) return [];
   const settled: Settled[] = [];
   for (const post of unnamedPosts(state, channel.id, delta.posts, deps.clock.nowIso(), input.since)) settled.push(await settleOne(context, state, post));
   return settled;
@@ -572,7 +580,8 @@ const broughtNoMore = (own: ReadonlyArray<string>, write: ReadonlyArray<ChannelP
 // What the read of the channel brought, on disk and in the state. `due` are the posts asked for again.
 const filePosts = async (context: ChannelContext, carried: Progressing, read: PostsRead, due: DuePosts): Promise<Result<Progressing, StepError>> => {
   const { deps, input, channel } = context;
-  const { delta, whole } = read;
+  const { delta } = read;
+  const whole = readToTheEnd(read);
   const work = channelWork(carried.state, channel.id, delta.posts, input.since, dayOfRun(deps.clock.nowIso()));
   if (input.dryRun) return ok({ ...carried, summary: { ...carried.summary, queued: carried.summary.queued + work.write.length } });
   deps.progress.start(work.write.length, `${input.team.name} / ${channel.name}`);
@@ -580,7 +589,7 @@ const filePosts = async (context: ChannelContext, carried: Progressing, read: Po
   const written = await writePosts(context, carried, planPostFiles(context.roots.root, posts, carried.state, channel.id, context.deps.pathBudget, context.deps.timezone));
   deps.progress.done();
   if (!written.ok) return written;
-  const settled = await settleUnnamed(context, carried.state, read);
+  const settled = await settleUnnamed(context, carried.state, delta, whole);
   const doubts = settled.flatMap(({ doubt }) => doubt ?? []);
   const missed = settled.flatMap(({ gone }) => gone ?? []);
   const deleted = [...work.archive.map((entry) => ({ ...entry, when: delta.posts.find((post) => post.id === entry.id)?.lastModified })), ...missed];
