@@ -120,6 +120,33 @@ describe('the wired update of a knowledge base that version 0.3.0 wrote', () => 
     expect(states.map((state) => state.picturesBrought)).toEqual([true, true, true]);
   });
 
+  it('names a file that no report has yet in the report of the run, one time, and a dry run leaves it to the next one', async () => {
+    const path = 'kb/Mailbox/.sync-state.json';
+    const large = { path: 'Mailbox/threads/t/_linked/Costs.xlsx', reason: 'its pictures were left in the file' };
+    const files = holding();
+    await files.writeText(path, JSON.stringify({ ...STATES[path], picturesBrought: true, picturesToName: { skipped: [large], givenUp: [] } }));
+
+    await update(files, true);
+    expect(files.written.get(path)).toContain('picturesToName');
+    await update(files);
+    expect(files.written.get('kb/_sync-report.md')).toContain(large.reason);
+    expect(files.written.get(path)).not.toContain('picturesToName');
+    await update(files);
+    expect(files.written.get('kb/_sync-report.md')).not.toContain(large.reason);
+  });
+
+  it('keeps the name of a file when the report of the run could not be written', async () => {
+    const path = 'kb/Mailbox/.sync-state.json';
+    const picturesToName = { skipped: [{ path: 'Mailbox/threads/t/_linked/Costs.xlsx', reason: 'large' }], givenUp: [] };
+    const state = JSON.stringify({ ...STATES[path], picturesBrought: true, picturesToName });
+    const files = createFilesFake({ directories: { kb: ['Mailbox'] }, texts: { [path]: state }, failWritesMatching: 'kb/_sync-report.md' });
+
+    await update(files);
+
+    expect(files.written.has('kb/_sync-report.md')).toBe(false);
+    expect(JSON.parse(files.written.get(path) ?? '')).toMatchObject({ picturesToName });
+  });
+
   it('writes nothing and reads no file in a dry run', async () => {
     const files = holding();
 
