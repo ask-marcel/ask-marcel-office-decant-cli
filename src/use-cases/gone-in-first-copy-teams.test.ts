@@ -40,10 +40,17 @@ const post = (id: string, lastModified = CHANGED): ChannelPost => ({
   preview: '',
 });
 
-type PostTurn = { readonly now: string; readonly seed: TeamReaderSeed; readonly since?: string; readonly lastTries?: LastTries };
+type PostTurn = { readonly now: string; readonly seed: TeamReaderSeed; readonly since?: string; readonly lastTries?: LastTries; readonly cutWhole?: boolean };
 
 const teamRun = async (files: FilesFake, turn: PostTurn): Promise<Ran> => {
-  const reader = createTeamReaderFake(turn.seed);
+  const fake = createTeamReaderFake(turn.seed);
+  const reader: typeof fake = {
+    ...fake,
+    postsDelta: async (team, channel, cursor, since) => {
+      const answer = await fake.postsDelta(team, channel, cursor, since);
+      return answer.ok && cursor === undefined && turn.cutWhole === true ? ok({ posts: answer.value.posts }) : answer;
+    },
+  };
   const rows: string[] = [];
   const recordChanges: RecordChanges = async (changes) => {
     rows.push(...changes.map((change) => change.kind));
@@ -186,5 +193,40 @@ describe('a post deleted before its channel has its first cursor', () => {
 
     expect(ran.calls).not.toContain('postDeleted:a');
     expect(ledger(files, TEAM)).toStrictEqual(before);
+  });
+});
+
+describe('a post out of tries that never landed, when the read made for it is cut short', () => {
+  // A read from the start gives one page and no cursor; a read on from the cursor gives nothing new.
+  const cut: TeamReaderSeed = { posts: { c1: [post('b')] }, postsFrom: { one: [] }, deltaLinks: { c1: 'one' } };
+  const cutRun = async (files: FilesFake, now: string): Promise<Ran> => teamRun(files, { now, seed: cut, cutWhole: true });
+
+  it('is not forgotten: it is asked for one time a day, and lands when a read goes to its end', async () => {
+    const files = createFilesFake();
+    const named = { posts: { c1: [post('a'), post('b')] }, deltaLinks: { c1: 'one' } };
+    for (const hour of ['10', '11', '12', '13']) await teamRun(files, { now: `2026-09-10T${hour}:00:00Z`, seed: { ...named, failPosts: ['a'] } });
+
+    const first = await cutRun(files, '2026-09-11T10:00:00Z');
+    const sameDay = await cutRun(files, '2026-09-11T11:00:00Z');
+    const whole = await teamRun(files, { now: '2026-09-12T10:00:00Z', seed: { ...named, postsFrom: { one: [] } } });
+
+    expect([first, sameDay, whole].map(({ calls }) => calls.filter((call) => call === 'postsDelta:c1:fresh').length)).toEqual([1, 0, 1]);
+    expect(whole.calls).toContain('postsDelta:c1:one');
+    expect(noteAt(files, 'Post a.md')).toBeDefined();
+    expect(ledger(files, TEAM)).toStrictEqual({});
+  });
+});
+
+describe('a channel read again for an earlier day, when that read is cut short', () => {
+  it('is read for that day once more in the next run, so no post of the days between is missed', async () => {
+    const files = createFilesFake();
+    const both = { posts: { c1: [post('a'), post('b')] }, postsFrom: { one: [] }, deltaLinks: { c1: 'one' } };
+    await teamRun(files, { now: '2026-09-10T10:00:00Z', since: '2026-09-09', seed: both });
+    expect(noteAt(files, 'Post a.md')).toBeUndefined();
+
+    await teamRun(files, { now: '2026-09-11T10:00:00Z', since: '2026-09-01', seed: { ...both, posts: { c1: [post('b')] } }, cutWhole: true });
+    await teamRun(files, { now: '2026-09-11T11:00:00Z', since: '2026-09-01', seed: both });
+
+    expect(noteAt(files, 'Post a.md')).toBeDefined();
   });
 });
