@@ -40,6 +40,15 @@ export const withUnresolved = <T extends { readonly unresolved?: UnresolvedMail 
   unresolved: { ...state.unresolved, [conversationId]: entry },
 });
 
+// Two entries of one conversation as one: the messages of both, `earlier` first. Neither knows all of them,
+// so what one says of a flag or of the last day stands, whatever the other says.
+export const joinedUnresolved = (earlier: Unresolved, kept: Unresolved): Unresolved => ({
+  ...kept,
+  messageIds: [...new Set([...earlier.messageIds, ...kept.messageIds])],
+  last: kept.last < earlier.last ? earlier.last : kept.last,
+  live: kept.live || earlier.live,
+});
+
 // Named in each run until its thread is found, under the subject the reader knows it by.
 export const unresolvedNotes = (unresolved: UnresolvedMail | undefined): ReadonlyArray<ReportEntry> =>
   Object.values(unresolved ?? {}).map((entry) => {

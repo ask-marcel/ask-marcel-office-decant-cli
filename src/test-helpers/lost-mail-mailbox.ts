@@ -19,6 +19,7 @@ const STATE = 'kb/Mailbox/.sync-state.json';
 const PAGE = 100;
 export const BUSY: MailReaderError = { kind: 'throttled', message: 'TooManyRequests' };
 export const EXPIRED: MailReaderError = { kind: 'permanent', status: 410, message: 'SyncStateNotFound' };
+export const GONE: MailReaderError = { kind: 'permanent', status: 404, message: 'ErrorItemNotFound' };
 export const SAID = 'Mailbox: looked one time for mail that version 0.3.0 did not copy.';
 
 export const message = (id: string, over: Partial<MailMessage> = {}): MailMessage => ({
@@ -66,7 +67,7 @@ type Mailbox = { readonly [folder: string]: ReadonlyArray<MailMessage> };
 
 type Seed = {
   readonly mailbox: Mailbox;
-  readonly refuse?: Readonly<Record<string, MailReaderError>>;
+  readonly refuse?: Readonly<Record<string, MailReaderError | undefined>>;
   readonly headers?: Readonly<Record<string, MailReaderError>>;
   readonly news?: ReadonlyArray<MailMessage>;
   readonly since?: string;
