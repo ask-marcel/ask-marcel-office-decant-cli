@@ -1,4 +1,5 @@
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
+import { quotedPart } from '../domain/library-hints.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { formatError } from '../domain/utilities/format-error.ts';
@@ -24,7 +25,7 @@ export const createDiskFileReader = (call: MarcelCall, path: string): ConvertRea
     return raw.ok ? ok(convertedText(raw.value)) : raw;
   };
   return {
-    markdown: async (_ref, options) => textOf({ path, includeMetadata: 'true', ...(options?.pictures === true ? { inlineImages: 'true' } : {}) }),
+    markdown: async (_ref, options) => textOf({ path, includeMetadata: 'true', ...quotedPart(path), ...(options?.pictures === true ? { inlineImages: 'true' } : {}) }),
     pdf: async () => err(NO_RENDER),
     bytes: async () => {
       try {
@@ -37,9 +38,9 @@ export const createDiskFileReader = (call: MarcelCall, path: string): ConvertRea
       const raw = await call('extract-local-file-images', { path }, true);
       return raw.ok ? ok(mediaOf(raw.value)) : raw;
     },
-    localMarkdown: async (member) => textOf({ path: member }),
+    localMarkdown: async (member) => textOf({ path: member, ...quotedPart(member) }),
     localArchive: async (archive) => {
-      const raw = await call('convert-local-file-to-markdown', { path: archive }, true);
+      const raw = await call('convert-local-file-to-markdown', { path: archive, ...quotedPart(archive) }, true);
       return raw.ok ? ok(toArchiveEntries(raw.value)) : raw;
     },
   };
