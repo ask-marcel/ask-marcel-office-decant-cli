@@ -19,6 +19,7 @@ import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
 import { createBunFiles } from './infra/files-bun.ts';
 import { createLockFileAt, processAlive } from './infra/lock-file.ts';
+import { createProcessStart } from './infra/process-start.ts';
 import { moveToNew } from './infra/move-new.ts';
 import { printLine } from './infra/output.ts';
 import { createHoldStore } from './use-cases/hold-store.ts';
@@ -79,7 +80,7 @@ const run = async (): Promise<number> => {
   if (command === undefined) return start(options, input);
   // One ask-marcel-office-sync process on one knowledge base: a run that writes holds it until its end.
   const lock = createLockFileAt(`${kbRoot}/${LOCK_FILE}`);
-  const hold = createHoldStore({ lock, alive: processAlive, pid: process.pid, clock: createSystemClock(), kbRoot });
+  const hold = createHoldStore({ lock, alive: processAlive, start: createProcessStart(), pid: process.pid, clock: createSystemClock(), kbRoot });
   const held = await hold(command, async () => (await refusedByOldFiles(kbRoot)) ?? start(options, input));
   if (held.ok) return held.value;
   printLine(held.error.message);
