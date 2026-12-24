@@ -202,6 +202,29 @@ describe('a linked PDF whose new version nobody can read', () => {
     expect(files.written.get(ASIDE.replace('Contract.pdf', 'Costs.xlsx'))).toContain('converted i1');
   });
 
+  it('puts nothing aside when a text that has no pictures has no card on the disk any more', async () => {
+    const files = createFilesFake();
+    const good = await linked(files, book('c1'), REFUSED);
+    files.written.delete(CARD.replace('Contract.pdf', 'Costs.xlsx'));
+    const { thread } = await linked(files, book('c2'), LOCKED, good.thread);
+
+    expect(thread.filesSkipped).toHaveLength(1);
+    expect(thread.filesSkipped[0]?.reason).not.toContain('_archive');
+    expect(files.moves).toStrictEqual([]);
+  });
+
+  it('keeps a PDF that came whole in the archive, also when its text could not be put on its card', async () => {
+    const files = createFilesFake();
+    const readText: FilesFake['readText'] = async (path) => (path === CARD ? { ok: false, error: { kind: 'read-failed', path, message: 'EBUSY' } } : files.readText(path));
+    const good = await linked({ ...files, readText }, item('c1'));
+    const pdf = files.binary.get(CARD.slice(0, -3));
+    const { thread } = await linked(files, item('c2'), LOCKED, good.thread);
+
+    expect(pdf).toBeDefined();
+    expect(reasonsOf(thread.filesSkipped)).toEqual([`${LOCKED_REASON}. ${TO}`]);
+    expect(files.binary.get(ASIDE.slice(0, -3))).toEqual(pdf);
+  });
+
   it('is put aside one time, not at each later answer', async () => {
     const files = createFilesFake();
     const large = item('c2', { size: 2 * 1024 * 1024 });
