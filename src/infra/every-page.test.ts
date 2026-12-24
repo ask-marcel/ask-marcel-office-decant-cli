@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { postRef, threadRef } from '../domain/group-thread.ts';
 import { err, ok } from '../domain/result.ts';
+import { unreadPartOf } from '../domain/unread-part.ts';
 import type { Result } from '../domain/result.ts';
 import type { DriveReaderError } from '../use-cases/ports/drive-reader.ts';
 import { createCalendarReaderFromCall } from './calendar-reader-marcel.ts';
@@ -96,6 +97,96 @@ describe('reading a list of Graph to its last page', () => {
     const read = await everyEntry(call, LISTED, (entry) => entry as { replies: unknown });
 
     expect(read.ok && read.value[0]?.replies).toEqual([{ id: 'r1' }]);
+  });
+});
+
+describe('a refused page of a list inside an entry, where it costs its entry only', () => {
+  const COSTS_ITSELF = { ...LISTED, innerRefusal: 'entry' } as const;
+  const long = (id: string): Record<string, unknown> => ({ id, replies: [{ id: 'r1' }], 'replies@odata.nextLink': `${GRAPH}/r-${id}` });
+  const REFUSED = { reason: 'gone', busy: false };
+  const NOT_FOUND = err<DriveReaderError>({ kind: 'permanent', status: 404, message: 'gone' });
+
+  it('names it beside the entry, and the others come whole', async () => {
+    const { call } = graphOf({ value: [long('a'), long('b'), { id: 'c' }] }, { [`${GRAPH}/r-a`]: NOT_FOUND, [`${GRAPH}/r-b`]: ok({ value: [{ id: 'r2' }] }) });
+
+    const read = await everyEntry(call, COSTS_ITSELF, (entry) => ({ id: idOf(entry), unread: unreadPartOf(entry), replies: (entry as { replies?: unknown }).replies }));
+
+    expect(read).toEqual({
+      ok: true,
+      value: [
+        { id: 'a', unread: REFUSED, replies: [{ id: 'r1' }] },
+        { id: 'b', unread: undefined, replies: [{ id: 'r1' }, { id: 'r2' }] },
+        { id: 'c', unread: undefined, replies: undefined },
+      ],
+    });
+  });
+
+  it('a busy service is asked for three in a row and no more, over the pages, and each one is named', async () => {
+    const entries = ['a', 'b', 'c', 'd', 'e'].map(long);
+    const { call, asked } = graphOf({ value: entries.slice(0, 2), '@odata.nextLink': `${GRAPH}/page2` }, { [`${GRAPH}/page2`]: ok({ value: [...entries.slice(2), { id: 'f' }] }) });
+
+    const read = await everyEntry(call, COSTS_ITSELF, (entry) => unreadPartOf(entry) ?? 'whole');
+
+    const busy = { reason: 'Graph is busy', busy: true };
+    expect(read).toEqual({ ok: true, value: [busy, busy, busy, busy, busy, 'whole'] });
+    expect(asked.filter(({ params }) => params['url']?.includes('/r-'))).toHaveLength(3);
+  });
+
+  it('an answer between two busy ones, a refusal too, lets the next ones be asked for', async () => {
+    const { call, asked } = graphOf({ value: ['a', 'b', 'c', 'd', 'e'].map(long) }, { [`${GRAPH}/r-c`]: NOT_FOUND });
+
+    await everyEntry(call, COSTS_ITSELF, idOf);
+
+    expect(asked).toHaveLength(6);
+  });
+
+  it('a sign-in that ended refuses the read', async () => {
+    const ended = err<DriveReaderError>({ kind: 'auth', message: 'sign in again' });
+
+    expect(await everyEntry(graphOf({ value: [long('a')] }, { [`${GRAPH}/r-a`]: ended }).call, COSTS_ITSELF, idOf)).toEqual(ended);
+  });
+});
+
+describe('what a refused page of an inner list costs in each source', () => {
+  const inner = (key: string, id: string): Record<string, unknown> => ({ id, [`${key}@odata.nextLink`]: `${GRAPH}/r-${id}` });
+  const refused = { reason: 'Graph is busy', busy: true };
+
+  it('the posts of a channel: the post alone, from the start and from a cursor', async () => {
+    const page = {
+      value: [
+        { ...inner('replies', 'a'), messageType: 'message', replies: [] },
+        { id: 'b', messageType: 'message' },
+      ],
+    };
+    for (const cursor of [undefined, `${GRAPH}/cursor`]) {
+      const read = await createTeamReaderFromCall(graphOf(page, { [`${GRAPH}/cursor`]: ok(page) }).call).postsDelta('t', 'c', cursor);
+
+      expect(read.ok && read.value.posts.map(({ id, unread, messages }) => [id, unread, messages])).toEqual([
+        ['a', refused, undefined],
+        ['b', undefined, undefined],
+      ]);
+    }
+  });
+
+  it('the tasks of a list: the task alone', async () => {
+    const read = await createTodoReaderFromCall(graphOf({ value: [inner('checklistItems', 'a'), { id: 'b' }] }, {}).call).tasks('l');
+
+    expect(read.ok && read.value.map(({ id, unread }) => [id, unread])).toEqual([
+      ['a', refused],
+      ['b', undefined],
+    ]);
+  });
+
+  it('the rows of a SharePoint list: the list, since its table is one document', async () => {
+    const { call } = graphOf({ value: [{ ...inner('fields', '1'), fields: { Title: 'Falcon' } }] }, {});
+
+    expect(await createListReaderFromCall(call).rows('s', 'l')).toEqual(BUSY);
+  });
+
+  it('the agenda: the read, since a meeting that is not in it would be put aside', async () => {
+    const meeting = { ...inner('attendees', '1'), type: 'singleInstance', start: { dateTime: '2026-09-10T08:00:00' }, end: { dateTime: '2026-09-10T09:00:00' } };
+
+    expect((await createCalendarReaderFromCall(graphOf({ value: [meeting] }, {}).call).occurrences('2026-09-10', '2026-09-11')).ok).toBe(false);
   });
 });
 
@@ -251,9 +342,17 @@ describe('who can open a site', () => {
     expect(asked).toEqual(['list-sharepoint-site-members', GRANTS, `${GRAPH}/grants2`]);
   });
 
+  it('a group of 999 people or fewer has its people from the library, and only the grants are asked for', async () => {
+    const { members, asked } = await membersOf(scanned(GROUP));
+
+    expect(members.ok && members.value.owners.map((owner) => owner.name)).toEqual(['cut']);
+    expect(asked).toEqual(['list-sharepoint-site-members', GRANTS, `${GRAPH}/grants2`]);
+  });
+
   it('a page that is refused refuses the whole read', async () => {
+    const long = { ...scanned(GROUP), note: `${NOTE} The group has more than 999 members; the first 999 are listed.` };
     for (const page of ['owners2', 'members2', 'grants2']) {
-      expect((await membersOf(scanned(GROUP), `${GRAPH}/${page}`)).members).toEqual({ ok: false, error: { kind: 'permanent', status: 403, message: 'refused' } });
+      expect((await membersOf(long, `${GRAPH}/${page}`)).members).toEqual({ ok: false, error: { kind: 'permanent', status: 403, message: 'refused' } });
     }
   });
 });

@@ -1,5 +1,7 @@
 import { canonicalCursor } from './utilities/graph-cursor.ts';
 import { compareText } from './utilities/compare-text.ts';
+import { unreadPartOf } from './unread-part.ts';
+import type { UnreadPart } from './unread-part.ts';
 
 // One message of a post, the root or a reply, as the rows of the change file compare it: when Graph
 // last changed it, when its text was last edited (empty when never), whether it was deleted, and who
@@ -30,6 +32,9 @@ export type ChannelPost = {
   readonly preview: string;
   // The root and then each reply, oldest first. Absent when the delta was read without the replies.
   readonly messages?: ReadonlyArray<PostMessage>;
+  // Why some of its replies could not be read. The post then has no `messages`: a part of them would read
+  // as replies that are gone.
+  readonly unread?: UnreadPart;
 };
 
 export type PostsDeltaPage = { readonly posts: ReadonlyArray<ChannelPost>; readonly nextLink?: string; readonly deltaLink?: string };
@@ -92,7 +97,9 @@ const replyOf = (raw: unknown): ReadonlyArray<PostMessage> => {
 
 // Graph inlines the replies of a post when the delta is read with them, in an order it does not
 // promise, and leaves the field out when it is not.
-const messagesOf = (raw: Record<string, unknown>, id: string): Pick<ChannelPost, 'messages'> => {
+const messagesOf = (raw: Record<string, unknown>, id: string): Pick<ChannelPost, 'messages' | 'unread'> => {
+  const unread = unreadPartOf(raw);
+  if (unread !== undefined) return { unread };
   const replies = raw['replies'];
   if (!Array.isArray(replies)) return {};
   const oldestFirst = replies.toSorted((left: unknown, right: unknown) => compareText(readString(left, 'createdDateTime') ?? '', readString(right, 'createdDateTime') ?? ''));

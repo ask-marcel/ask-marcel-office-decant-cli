@@ -49,8 +49,8 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
       const pages = await everyPage(
         call,
         cursor === undefined
-          ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, expand: 'replies', ...changedFrom(since) } }
-          : { name: 'next-page', params: { url: cursor } },
+          ? { name: 'list-team-channel-messages-delta', params: { teamId, channelId, top: PAGE_SIZE, expand: 'replies', ...changedFrom(since) }, innerRefusal: 'entry' }
+          : { name: 'next-page', params: { url: cursor }, innerRefusal: 'entry' },
         parsePostsDelta
       );
       if (!pages.ok) return pages;

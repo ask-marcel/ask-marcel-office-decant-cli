@@ -1,3 +1,5 @@
+import { unreadPartOf } from './unread-part.ts';
+import type { UnreadPart } from './unread-part.ts';
 import { markedDayIn } from './zoned-day.ts';
 
 // One task in a Microsoft To Do list, as the task listing answers for it with its steps and its
@@ -25,6 +27,8 @@ export type TodoTask = {
   readonly links: ReadonlyArray<TodoLink>;
   // True for a task with a rule to come again. Absent from a task done once.
   readonly repeats?: true;
+  // Why some of its steps or links could not be read. A note made now would lack them.
+  readonly unread?: UnreadPart;
 };
 
 const DAY_LENGTH = 10;
@@ -74,6 +78,11 @@ const NORMAL = 'normal';
 
 const repeatsOf = (raw: Record<string, unknown>): Pick<TodoTask, 'repeats'> => (isRecord(raw['recurrence']) ? { repeats: true } : {});
 
+const unreadOf = (raw: unknown): Pick<TodoTask, 'unread'> => {
+  const unread = unreadPartOf(raw);
+  return unread === undefined ? {} : { unread };
+};
+
 // `zone` is the one the run counts its days in. Left out, days are counted in UTC.
 export const parseTodoTask = (raw: unknown, zone: string = UTC): TodoTask | undefined => {
   const id = readString(raw, 'id');
@@ -92,5 +101,6 @@ export const parseTodoTask = (raw: unknown, zone: string = UTC): TodoTask | unde
     steps: stepsOf(raw['checklistItems']),
     links: linksOf(raw['linkedResources']),
     ...repeatsOf(raw),
+    ...unreadOf(raw),
   };
 };
