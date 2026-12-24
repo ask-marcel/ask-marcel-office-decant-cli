@@ -95,6 +95,15 @@ describe('the report of a run whose source stopped part way', () => {
     expect(reported[0]?.notes).toMatchObject({ skipped: [REFUSED], failed: [{ path: 'People', reason: 'failed at saveState: disk full' }], givenUp: [GIVEN_UP] });
   });
 
+  it('names an item one time when the source has it in both of its lists', async () => {
+    const { reported } = await run(async ({ recordProblems }) => {
+      await recordProblems?.({ kind: 'people', source: 'People', notes: { ...NOTES, givenUp: [{ ...GIVEN_UP, reason: 'older' }, { ...GIVEN_UP }] } });
+      return err(FULL);
+    });
+
+    expect(reported[0]?.notes.givenUp).toEqual([{ ...GIVEN_UP, reason: 'older' }, GIVEN_UP]);
+  });
+
   it('names nothing that the disk refused to take', async () => {
     const { reported } = await run(stopsPartWay, { recordProblems: async () => err(FULL) });
 

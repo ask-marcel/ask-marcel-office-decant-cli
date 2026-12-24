@@ -8,7 +8,9 @@ import type { SourceRun } from './sync-site.ts';
 const savedRun = ({ kind, source, notes }: ProblemSource): SourceRun => {
   const gaveUp = notes.gaveUp ?? [];
   const summary = { converted: 0, moved: 0, archived: notes.archived.length, skipped: notes.skipped.length, failed: notes.failed.length + gaveUp.length, queued: 0 };
-  return { id: `stopped:${source}`, kind, source, summary, notes: { ...notes, givenUp: [...notes.givenUp, ...gaveUp] } };
+  // Some sources have their new ones in `givenUp` already.
+  const added = gaveUp.filter((entry) => !notes.givenUp.some(({ path, reason }) => path === entry.path && reason === entry.reason));
+  return { id: `stopped:${source}`, kind, source, summary, notes: { ...notes, givenUp: [...notes.givenUp, ...added] } };
 };
 
 // The run of a source that failed, with what it saved before that in front of the failure.
