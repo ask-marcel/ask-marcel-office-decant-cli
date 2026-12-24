@@ -503,4 +503,14 @@ describe('the one search for lost mail while the folders inside a folder are ref
     expect(ran.outcome.ok && ran.outcome.value.notes.failed.map((note) => note.path)).toEqual(['folder Projects']);
     expect(JSON.parse(files.written.get(STATE) ?? '{}')).toMatchObject({ lostMailSearched: true });
   });
+
+  it('is not at its end when a folder that a list of this run named is not found', async () => {
+    const files = await owedCopy();
+    const gone: MailReaderError = { kind: 'permanent', status: 404, message: 'not found' };
+
+    const ran = await run(files, { holds: [mail('m1', 'Inbox')], news: {}, inside, refuse: { Alpha: gone } }, top);
+
+    expect(ran.outcome.ok && ran.outcome.value.notes.failed.map((note) => note.path)).toContain('folder Alpha');
+    expect(JSON.parse(files.written.get(STATE) ?? '{}').lostMailSearched).toBeUndefined();
+  });
 });
