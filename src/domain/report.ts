@@ -63,6 +63,15 @@ export const OTHER_ORGANIZATION_REASON = 'it is in another organization, whose f
 // The file a link led to is no longer there: deleted, moved, or no longer shared by that link.
 export const GONE_REASON = 'the link leads to no file: it was deleted or moved at the source, or the link was withdrawn';
 
+// A refused file that came before keeps its text, and nobody may take that for the text of today.
+export const withLastRead = (reason: string): string => `${reason}. A copy that came before stays, and it can be older than the file`;
+
+// The same when the link itself was refused: nobody knows which file it leads to, so also not if a copy came.
+export const withPerhapsLastRead = (reason: string): string => `${reason}. If a copy came before, it stays, and it can be older than the file`;
+
+// Whether a reason says no access, with or without a word on the copy that stays.
+export const saysNoAccess = (reason: string): boolean => reason.startsWith(NO_ACCESS_REASON);
+
 // The library reads the first members of a larger archive and leaves the rest in it; no run reads
 // more, so the archive is said once, with what it left, rather than tried again.
 export const cutArchiveReason = (read: number, total: number): string =>
