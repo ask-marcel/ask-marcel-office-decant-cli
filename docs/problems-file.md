@@ -115,7 +115,8 @@ it.
   runs. `item` is the chat, and `message` is the first cause.
 - The Teams channels fill `place` (the channel), `team_id` and `channel_id` for a full channel that
   you cannot open, and `item` is the channel. For a full channel whose posts could not be listed,
-  they fill only `team_id` and `channel_id`, and `item` is the channel.
+  they fill only `team_id` and `channel_id`, and `item` is the channel. A channel that you chose and
+  that is not in the copy yet fills `place` in both cases.
 - A post of a channel that failed has no `team_id` and no `channel_id`: `item` is the channel and
   the title of the post.
 - The mailbox and the group inboxes fill `place` (the thread note) for an attachment and a linked
