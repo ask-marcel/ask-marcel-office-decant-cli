@@ -237,4 +237,26 @@ describe('the first update of a copy whose files version 0.3.0 cut', () => {
     expect(ran.shown).toContain('2 files of Mailbox, copied before');
     expect(files.moves).toHaveLength(0);
   });
+
+  it('counts a linked mail that brings a file it had lost, whose card says the same words', async () => {
+    const [mailbox] = SOURCES;
+    const PART = 'Content-Type: text/plain; name="Plan.txt"\r\nContent-Disposition: attachment; filename="Plan.txt"\r\n\r\nPlan';
+    const raw = `Subject: Talk\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nYes.\r\n--B\r\n${PART}\r\n--B--`;
+    const world: World = {
+      ...WHOLE,
+      mail: { attachments: {}, links: { m1: [{ ...link, name: 'Talk.EML' }] } },
+      drive: { items: { i1: { ...item, name: 'Talk.EML', path: 'Talk.EML' } }, bytes: { i1: new TextEncoder().encode(raw) } },
+    };
+    const files = createFilesFake({ directories: { kb: ['Mailbox'] } });
+    await run(files, { ...mailbox?.ask, command: 'sync' }, world);
+    const state = mailbox?.state ?? '';
+    const isPlan = (path: unknown): boolean => String(path).includes('/_linked/Talk/Plan');
+    const lost = JSON.parse(files.written.get(state) ?? '', (_, value: unknown) => (Array.isArray(value) ? value.filter((path) => !isPlan(path)) : value));
+    files.written.set(state, JSON.stringify({ ...lost, cutAsked: undefined }));
+
+    const ran = await run(files, {}, world);
+
+    expect(files.written.get(state)).toContain('/_linked/Talk/Plan');
+    expect(ran.shown).toContain('1 file of Mailbox, copied before');
+  });
 });

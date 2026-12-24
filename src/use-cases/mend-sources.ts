@@ -37,24 +37,35 @@ const carriedPass = async <S extends CarriedMark>(deps: MendSourcesDeps, state: 
   return { state: done.refused.length > 0 ? state : { ...state, ...CARRIED_MENDED }, done };
 };
 
+// The state of a source, when there is one that can be read.
+const stateAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<S | undefined> => {
+  const text = await deps.files.readText(path);
+  const raw = text.ok ? parseJson(text.value) : undefined;
+  const state = raw?.ok === true ? kept.parse(raw.value) : undefined;
+  return state?.ok === true ? state.value : undefined;
+};
+
 // What the disk cannot make whole is asked for by the sync that follows, one time.
-const cutPass = async <S extends CarriedMark>(deps: MendSourcesDeps, { state, done }: Pass<S>, kept: Kept<S>): Promise<Pass<S>> => {
+const cutPass = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, { state, done }: Pass<S>, kept: Kept<S>): Promise<Pass<S>> => {
   if (state.cutAsked === true) return { state, done };
-  const cards = await findCutCards(deps.files, kept.filesOf(state));
+  const before = kept.filesOf(state);
+  const cards = await findCutCards(deps.files, before);
   const marked = { ...state, ...CUT_ASKED };
   if (cards.size === 0) return { state: marked, done };
-  return { state: kept.askedAgain(marked, new Set(cards.keys())), done: { ...done, later: async () => countRepairedCards(deps.files, cards) } };
+  const later = async (): Promise<number> => {
+    const synced = await stateAt(deps, path, kept);
+    return countRepairedCards(deps.files, cards, { before, now: synced === undefined ? before : kept.filesOf(synced) });
+  };
+  return { state: kept.askedAgain(marked, new Set(cards.keys())), done: { ...done, later } };
 };
 
 // One time for a source, before its sync, and again while the disk refuses a note. A source with no state, or with
 // one that cannot be read, is left to its sync.
 const mend = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<MendedFirst> => {
-  const text = await deps.files.readText(path);
-  const raw = text.ok ? parseJson(text.value) : undefined;
-  const state = raw?.ok === true ? kept.parse(raw.value) : undefined;
-  if (state?.ok !== true) return NOTHING;
-  const { state: next, done } = await cutPass(deps, await carriedPass(deps, state.value, kept), kept);
-  if (next === state.value) return done;
+  const state = await stateAt(deps, path, kept);
+  if (state === undefined) return NOTHING;
+  const { state: next, done } = await cutPass(deps, path, await carriedPass(deps, state, kept), kept);
+  if (next === state) return done;
   const saved = await deps.files.writeText(path, kept.serialize(next));
   if (!saved.ok) deps.logger.warn('mend.unsaved', { path, cause: saved.error.kind });
   return done;

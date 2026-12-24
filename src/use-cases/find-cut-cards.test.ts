@@ -24,6 +24,7 @@ describe('the cards that version 0.3.0 cut', () => {
   it('are counted when their words are better now, not when the disk does not give them or they are still cut', async () => {
     const cards = new Map([card('Cut.msg'), card('Whole.msg'), card('Locked.msg'), card('Gone.msg')].map((path) => [path, CUT] as const));
 
-    expect(await countRepairedCards(holding(), cards)).toBe(1);
+    expect(await countRepairedCards(holding(), cards, { before: [], now: [] })).toBe(1);
+    expect(await countRepairedCards(holding(), new Map([[card('Whole.msg'), undefined]]), { before: [], now: [] })).toBe(0);
   });
 });

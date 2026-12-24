@@ -1,5 +1,6 @@
 import type { ChatsState } from './chat-state.ts';
 import { unpackedArchivesIn } from './carried-mails.ts';
+import { extensionOf } from './conversion-plan.ts';
 import { withoutFrontMatter } from './front-matter.ts';
 import { largeSheets, oldLosses } from './library-hints.ts';
 import type { AttachmentRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
@@ -20,12 +21,24 @@ const fileOf = (card: string): string => card.slice(0, -'.md'.length);
 // text files, and no card shows that, so each one counts.
 export const lacksPart = (card: string, text: string, files: ReadonlySet<string>): boolean => {
   const losses = oldLosses(text);
-  return card.endsWith('.eml.md') || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
+  return extensionOf(fileOf(card)) === 'eml' || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
 };
 
-// A card that a second read made better: its words are other ones, and it has no part left to open elsewhere.
-export const isRepaired = (before: string | undefined, now: string): boolean =>
-  withoutFrontMatter(now) !== withoutFrontMatter(before ?? '') && oldLosses(now).length === 0 && largeSheets(now).length === 0;
+// How many files a zip or a saved mail unpacked into the folder that has the name of its card.
+const partsOf = (card: string, held: ReadonlyArray<string>): number => {
+  const file = fileOf(card);
+  return new Set(held.filter((path) => path.startsWith(`${file.slice(0, file.lastIndexOf('.'))}/`))).size;
+};
+
+export type CardRead = { readonly card: string; readonly before: string; readonly now: string };
+export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: ReadonlyArray<string> };
+
+// A card that a second read made better: its words are other ones or it has more files than before, and it has no part
+// left to open elsewhere.
+export const isRepaired = ({ card, before, now }: CardRead, held: HeldFiles): boolean => {
+  const isOther = withoutFrontMatter(now) !== withoutFrontMatter(before) || partsOf(card, held.now) > partsOf(card, held.before);
+  return isOther && oldLosses(now).length === 0 && largeSheets(now).length === 0;
+};
 
 const ATTACHED = '/_attachments/';
 
