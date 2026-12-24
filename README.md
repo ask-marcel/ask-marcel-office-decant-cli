@@ -109,6 +109,7 @@ group or a private channel of yours is asked for again by the next `update`. Aft
 refusal that lasts, ask-marcel-office-sync asks one time a day. A place that is locked, or that you know only from a shared
 or recently used file, is named one time and not asked for again: give its address with `--site-url` if you can open
 it. It is possible that such a place is in the list by another way.
+A subsite that Microsoft 365 refuses is not named when its parent site is in the list.
 
 Several sites can be taken at once: `1,3` for those two, or `all` for every source on the list. `all`
 also takes your mailbox, your calendar and your Teams chats, after the

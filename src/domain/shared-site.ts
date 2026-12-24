@@ -49,19 +49,32 @@ const comparable = (url: string): string => {
 // The first word of the path of a site; the next one is its name. A link to a file can have more before them.
 const SITE_ROOTS: ReadonlySet<string> = new Set(['sites', 'teams', 'personal']);
 
-const siteUrlOfFile = (url: string): string => {
-  const address = addressOf(url);
+// A name can hold a colon too, and `new URL` takes such a name.
+const isAddress = (name: string): boolean => /^https?:\/\//i.test(name);
+
+// A name that is no address, or no address in a site, stays as it came.
+export const siteUrlOfFile = (url: string): string => {
+  const address = isAddress(url) ? addressOf(url) : undefined;
   const root = address?.segments.findIndex((segment) => SITE_ROOTS.has(segment.toLowerCase())) ?? -1;
   const site = root === -1 ? [] : (address?.segments.slice(root, root + SITE_SEGMENTS) ?? []);
   return site.length < SITE_SEGMENTS ? url : `${address?.origin}/${site.join('/')}`;
 };
 
-// Places that were refused, by a name or by the address of a file in them: each one time, by the address of
-// its site, and none that the list has.
-export const unlistedPlaces = (places: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {
+type Named = { readonly name: string };
+
+// Places that were refused, by a name or by the address of their site, without those whose site the list has.
+export const unlistedPlaces = <Place extends Named>(places: ReadonlyArray<Place>, known: ReadonlyArray<string>): ReadonlyArray<Place> => {
   const listed = new Set(known.map(comparable));
-  const bySite = new Map(places.map(siteUrlOfFile).map((place) => [comparable(place), place]));
-  return [...bySite].filter(([key]) => !listed.has(key)).map(([, place]) => place);
+  return places.filter(({ name }) => !listed.has(comparable(name)));
+};
+
+// Each address one time. Two places can have one name, and then their number tells it.
+export const placeNames = (places: ReadonlyArray<Named>): ReadonlyArray<string> => {
+  const groups = Map.groupBy(places, ({ name }) => (isAddress(name) ? comparable(name) : name));
+  return [...groups.values()].map((same) => {
+    const name = same[0]?.name ?? '';
+    return same.length === 1 || isAddress(name) ? name : `${name} (${same.length} places)`;
+  });
 };
 
 export const unlistedSiteUrls = (libraryUrls: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {

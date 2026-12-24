@@ -1,5 +1,6 @@
 import { flattenedPage, inPlainWords, isFlattenedNote, quotedPart } from '../domain/library-hints.ts';
-import { driveLeftOut, refusedSource, siteListPart } from '../domain/site-list-part.ts';
+import { driveLeftOut, isNothing, refusedSource, siteListPart } from '../domain/site-list-part.ts';
+import type { SiteListPart } from '../domain/site-list-part.ts';
 import { parseDriveDelta, parseItem } from '../domain/drive-item.ts';
 import type { DriveDeltaPage } from '../domain/drive-item.ts';
 import type { Result } from '../domain/result.ts';
@@ -309,7 +310,7 @@ const tellMissing = (answers: ReadonlyArray<unknown>, refused: Refused): DriveRe
 
 // The libraries that Microsoft refused, which the library names beside the list. Those that can still come are
 // parts of the list that are missing; the others are handed back by name.
-const tellRefusedDrives = (answer: unknown, refused: Refused): ReadonlyArray<string> =>
+const tellRefusedDrives = (answer: unknown, refused: Refused): ReadonlyArray<SiteListPart> =>
   partsOf(answer, 'missing').flatMap((one) => {
     const [source, name] = [readString(one, 'source'), readString(one, 'name')];
     if (!isRecord(one) || one['part'] !== 'drive' || source === undefined) return [];
@@ -323,12 +324,13 @@ const tellRefusedDrives = (answer: unknown, refused: Refused): ReadonlyArray<str
 
 type LeftOut = Parameters<DriveReader['listSites']>[2];
 
-const tellLeftOut = (found: { readonly closed: ReadonlyArray<string>; readonly archived: number; readonly sites: ReadonlyArray<SiteSummary> }, leftOut: LeftOut): void => {
+const tellLeftOut = (found: { readonly closed: ReadonlyArray<SiteListPart>; readonly archived: number; readonly sites: ReadonlyArray<SiteSummary> }, leftOut: LeftOut): void => {
   const places = unlistedPlaces(
     found.closed,
     found.sites.map((site) => site.webUrl)
   );
-  if (places.length + found.archived > 0) leftOut?.({ places, archived: found.archived });
+  const left = { places, archived: found.archived };
+  if (!isNothing(left)) leftOut?.(left);
 };
 
 const addressName = (url: string): string => url.split('/').findLast((segment) => segment.length > 0) ?? url;

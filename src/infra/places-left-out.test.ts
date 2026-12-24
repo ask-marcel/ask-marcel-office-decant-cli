@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { SitesLeftOut } from '../domain/site-list-part.ts';
 import { ok } from '../domain/result.ts';
+import { placeNames } from '../domain/shared-site.ts';
 import { createDriveReaderFromApi } from './drive-reader-marcel.ts';
 
 const HOST = 'https://tenant.example';
@@ -20,7 +21,10 @@ const entry = (source: string, foundBy: ReadonlyArray<string>, status: number, n
 const told = async (
   missing: unknown,
   search: Entry = {}
-): Promise<{ readonly refused: ReadonlyArray<readonly [string, string, number | undefined]>; readonly left: ReadonlyArray<SitesLeftOut> }> => {
+): Promise<{
+  readonly refused: ReadonlyArray<readonly [string, string, number | undefined]>;
+  readonly left: ReadonlyArray<{ readonly places: ReadonlyArray<string>; readonly archived: number }>;
+}> => {
   const answers: Readonly<Record<string, unknown>> = {
     'search-all-accessible-sites': { value: [{ id: 'site-1', displayName: 'Offsite', webUrl: `${HOST}/sites/Offsite` }], ...search },
     'search-all-files': { value: [] },
@@ -34,13 +38,17 @@ const told = async (
   });
   const refused: Array<readonly [string, string, number | undefined]> = [];
   const left: SitesLeftOut[] = [];
+
   const found = await reader.listSites(
     (part, error) => refused.push([part.id, part.name, 'status' in error ? error.status : undefined]),
     undefined,
-    (one) => left.push(one)
+    (one) => {
+      left.push(one);
+      return undefined;
+    }
   );
   expect(found.ok && found.value.map((site) => site.name)).toEqual(['Offsite']);
-  return { refused, left };
+  return { refused, left: left.map(({ places, archived }) => ({ places: placeNames(places), archived })) };
 };
 
 describe('a library that Microsoft refused while the sites were listed', () => {
@@ -51,6 +59,7 @@ describe('a library that Microsoft refused while the sites were listed', () => {
       entry('/teams/t1/channels', ['channel'], 403, 'Budget'),
       entry('/teams/t1/channels/c1/filesFolder', ['channel'], 403, 'Budget / Board'),
       entry('/drives/d1', ['sharedWithMe', 'channel'], 403, 'Budget / Venues'),
+      entry('/drives/d2', ['sharedWithMe', 'channel'], 403, `${HOST}/sites/Venues/Documents/Menu%202026.docx`),
     ]);
 
     expect(refused).toEqual([
@@ -59,6 +68,7 @@ describe('a library that Microsoft refused while the sites were listed', () => {
       ['sites:/teams/t1/channels', 'Budget (private channels)', 403],
       ['sites:/teams/t1/channels/c1/filesFolder', 'Budget / Board (library)', 403],
       ['sites:/drives/d1', 'Budget / Venues (library)', 403],
+      ['sites:/drives/d2', `${HOST}/sites/Venues (library)`, 403],
     ]);
     expect(left).toStrictEqual([]);
   });
@@ -73,7 +83,18 @@ describe('a library that Microsoft refused while the sites were listed', () => {
     ]);
 
     expect(refused).toStrictEqual([]);
-    expect(left).toEqual([{ places: ['Budget (library)', `${HOST}/Sites/venues`, `${HOST}/personal/alex_martin`, 'a shared library'], archived: 0 }]);
+    expect(left).toEqual([{ places: ['Budget (library)', `${HOST}/sites/Venues`, `${HOST}/personal/alex_martin`, 'a shared library'], archived: 0 }]);
+  });
+
+  it('a name with a colon is no address, and two places with one name are counted', async () => {
+    const { left } = await told([
+      entry('/groups/t1/drive', ['joinedTeam'], 423, 'HR: Files'),
+      entry('/groups/t2/drive', ['joinedTeam'], 423, 'IT: Files'),
+      entry('/groups/t3/drive', ['joinedTeam'], 423, 'Budget: a/sites/b'),
+      entry('/groups/t4/drive', ['joinedTeam'], 423, 'HR: Files'),
+    ]);
+
+    expect(left).toEqual([{ places: ['HR: Files (library) (2 places)', 'IT: Files (library)', 'Budget: a/sites/b (library)'], archived: 0 }]);
   });
 
   it('is not named when the list has its site, when only a list of recent files is refused, or when it is no library', async () => {

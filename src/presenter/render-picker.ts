@@ -1,4 +1,5 @@
 import type { SitesLeftOut } from '../domain/site-list-part.ts';
+import { placeNames } from '../domain/shared-site.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 import type { PickerRow, StandingRows } from '../domain/picker.ts';
 import type { AddressKind } from '../domain/address-kind.ts';
@@ -103,8 +104,9 @@ const PLACES_REFUSED = 'Microsoft 365 refused these places, so they can be missi
 const BY_ADDRESS = 'To copy a site that you can open, give its address: ask-marcel-office-sync --site-url <address>';
 
 export const renderSitesLeftOut = ({ places, archived }: SitesLeftOut): string => {
-  const more = places.length > PLACES_SHOWN ? `, and ${places.length - PLACES_SHOWN} more` : '';
-  const refused = `${PLACES_REFUSED}: ${places.slice(0, PLACES_SHOWN).join(', ')}${more}. ${BY_ADDRESS}`;
+  const names = placeNames(places);
+  const more = names.length > PLACES_SHOWN ? `, and ${names.length - PLACES_SHOWN} more` : '';
+  const refused = `${PLACES_REFUSED}: ${names.slice(0, PLACES_SHOWN).join(', ')}${more}. ${BY_ADDRESS}`;
   const sites = archived === 1 ? '1 site that is' : `${archived} sites that are`;
   const closed = `The list of sites does not have ${sites} locked or archived.`;
   return [...(places.length > 0 ? [refused] : []), ...(archived > 0 ? [closed] : [])].join('\n');
