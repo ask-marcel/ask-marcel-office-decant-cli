@@ -95,6 +95,14 @@ const stampLinesOf = (document: string): ReadonlyArray<string> => {
 export const isStampedWith = (document: string, field: FrontMatterField): boolean =>
   stampLinesOf(document).includes(renderFrontMatter([field]).split('\n').slice(1, -1).join('\n'));
 
+// A document with other words at its end, and every line before them as it was. One that does not end with the old words
+// is not one to change: none.
+export const withEnd = (document: string, old: string, next: string): string | undefined => {
+  const [text, end] = [document.trimEnd(), old.trim()];
+  if (end.length === 0 || !text.endsWith(end)) return undefined;
+  return `${text.slice(0, text.length - end.length)}${next.trim()}${document.slice(text.length)}`;
+};
+
 // A document with another body below the stamp it has. One with no whole stamp is not one to change: none.
 export const withBody = (document: string, body: string): string | undefined => {
   const stamp = stampLinesOf(document);
