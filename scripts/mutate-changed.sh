@@ -93,7 +93,8 @@ fi
 #
 # git writes a name with a sign outside ASCII in quotes, which no pattern below would match.
 names() { git -c core.quotePath=false "$@"; }
-changed=$( {
+# bash turns `set -e` off inside `$( )`. Without it here, only the last question to git could fail the run.
+changed=$( set -e; {
   if [ -n "$first_push" ]; then names diff --name-only --diff-filter=ACMR "$BASE" HEAD
   else names diff --name-only --diff-filter=ACMR "$BASE"...HEAD; fi
   names diff --name-only --diff-filter=ACMR HEAD
