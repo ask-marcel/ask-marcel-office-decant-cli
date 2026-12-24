@@ -30,6 +30,7 @@ import {
   serializeSiteState,
   withDrive,
 } from '../domain/site-state.ts';
+import { CARRIED_MENDED, mendedBetween, mendedRemark } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
 import { tried } from './last-tries.ts';
@@ -59,6 +60,9 @@ import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
+import { askAgain, lackingNotes } from './lacking-notes.ts';
+import type { AskedAgain } from './lacking-notes.ts';
+import { mendCarried, unmended } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
 import { saveStateWith } from './paced-states.ts';
@@ -220,9 +224,9 @@ const unread = (
   deps: SyncSiteDeps,
   drive: DriveSummary,
   error: StepError
-): Result<{ readonly state?: SiteState; readonly summary: RunSummary; readonly notes: Partial<RunNotes> }, StepError> => {
+): Result<{ readonly state?: SiteState; readonly summary: RunSummary; readonly notes: Partial<RunNotes>; readonly mended: number }, StepError> => {
   deps.logger.warn('sync.library-unread', { driveId: drive.id, cause: error.cause });
-  return ok({ summary: { ...EMPTY, failed: 1 }, notes: { failed: [{ path: drive.name, reason: `its documents could not be listed: ${error.message}` }] } });
+  return ok({ mended: 0, summary: { ...EMPTY, failed: 1 }, notes: { failed: [{ path: drive.name, reason: `its documents could not be listed: ${error.message}` }] } });
 };
 
 // A run that reaches further back than the cursor of one of its libraries reads it whole and gets the old
@@ -240,6 +244,7 @@ export const createSyncSite =
     let state = reachedBack(resolved.state, input);
     let summary = EMPTY;
     let notes = NO_NOTES;
+    let mended = 0;
     const refusedParts: RefusedPart[] = [];
     for (const drive of input.drives) {
       // The libraries come in the same order in each run: one whose documents never answer would else keep
@@ -252,6 +257,7 @@ export const createSyncSite =
       state = outcome.value.state ?? state;
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
+      mended += outcome.value.mended;
       await writeLibraryIndex(deps, input, drive, state);
     }
     const finished = { ...state, lastRun: deps.clock.nowIso() };
@@ -259,8 +265,21 @@ export const createSyncSite =
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
-    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...(refusedParts.length === 0 ? {} : { refusedParts }) });
+    return ok({
+      id: input.site.id,
+      kind: 'site',
+      source: input.site.name,
+      summary,
+      notes,
+      ...remarkOf(mended, input.site.name),
+      ...(refusedParts.length === 0 ? {} : { refusedParts }),
+    });
   };
+
+const remarkOf = (mended: number, site: string): Pick<SourceRun, 'remark'> => {
+  const remark = mendedRemark(mended, site);
+  return remark === undefined ? {} : { remark };
+};
 
 export const REPORT_FILE_NAME = '_sync-report.md';
 
@@ -338,17 +357,22 @@ const save = async (deps: SavesState, path: string, state: SiteState, dryRun: bo
 
 type DriveOutcome = { readonly state: SiteState; readonly summary: RunSummary; readonly notes: RunNotes };
 
-const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveOutcome, StepError>> => {
+// `mended` is how many files of an older version got a part of their text that they lacked.
+type DriveSynced = DriveOutcome & { readonly mended: number };
+
+const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveSynced, StepError>> => {
   const queued = await queueWork(deps, input, drive, state, statePath);
   if (!queued.ok) return queued;
-  if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES });
+  if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
   const done = await processQueue(deps, input, drive, queued.value.state, statePath);
   if (!done.ok) return done;
-  const stamped = await stampDrive(deps, drive.id, done.value);
+  const carried = await mendDrive(deps, drive.id, done.value);
+  const stamped = await stampDrive(deps, drive.id, carried.outcome);
   const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
   const { unplaced } = queued.value;
   return ok({
     state: stamped.state,
+    mended: carried.mended + mendedBetween(queued.value.state.drives[drive.id], after),
     summary: add(stamped.summary, { failed: unplaced.tried }),
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,
@@ -356,6 +380,19 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
       gaveUp: [...gaveUpNotes(before, after), ...gaveUpAttempts(before?.unplaced, after?.unplaced)],
     }),
   });
+};
+
+// The mails that a zip or a saved mail of the library unpacked, made whole one time from the disk. A note that the
+// disk refuses keeps the library owed for the next run.
+const mendDrive = async (deps: SyncSiteDeps, driveId: string, done: DriveOutcome): Promise<{ readonly outcome: DriveOutcome; readonly mended: number }> => {
+  const held = done.state.drives[driveId];
+  if (held === undefined || held.carriedMended === true) return { outcome: done, mended: 0 };
+  const { mended, refused } = await mendCarried(
+    deps,
+    Object.values(held.items).flatMap((entry) => entry.outputs)
+  );
+  if (refused.length === 0) return { outcome: { ...done, state: withDrive(done.state, driveId, { ...held, ...CARRIED_MENDED }) }, mended };
+  return { outcome: { ...done, summary: add(done.summary, { failed: refused.length }), notes: mergeNotes(done.notes, { failed: unmended(deps.kbRoot, refused) }) }, mended };
 };
 
 // The notes a library holds from before ask-marcel-office-sync kept the ids get them one time, after its queue, from
@@ -454,6 +491,24 @@ const unsettled = (items: Manifest, again: ReadonlyArray<DriveItem>): Manifest =
   ...Object.fromEntries(again.map((item) => [item.id, { path: item.path, cTag: '', outputs: [] }])),
 });
 
+const logMoves = (deps: SyncSiteDeps, driveId: string, moves: ReadonlyArray<FolderMove>, followed: Followed): void => {
+  if (moves.length > 0) deps.logger.info('sync.folders-moved', { driveId, folders: moves.length, documents: followed.found.length });
+};
+
+// What an older version left without its note or without a part of it, which this run converts one more time.
+const onceMore = async (
+  deps: SyncSiteDeps,
+  input: ResolvedInput,
+  drive: DriveSummary,
+  known: DriveState,
+  items: ReadonlyArray<DriveItem>
+): Promise<Result<AskedAgain, DriveReaderError>> => {
+  const locked = await lockedPdfs(deps, input, drive, known);
+  const lacking = await lackingNotes(deps.files, known);
+  const asked = await askAgain(deps, { driveId: drive.id, concurrency: input.concurrency, maxBytes: input.maxBytes, known, lacking, items });
+  return asked.ok ? ok({ ...asked.value, again: [...locked, ...asked.value.again] }) : asked;
+};
+
 const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<Queued, StepError>> => {
   const held: DriveState = state.drives[drive.id] ?? { name: drive.name, pending: [], items: {}, retry: {} };
   const known = queueUnder(held, input.since);
@@ -465,19 +520,22 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   const today = dayOfRun(deps.clock.nowIso());
   const followed = await followMoves(deps, { driveId: drive.id, concurrency: input.concurrency, today }, known, swept.value.items, folders.moves);
   if (!followed.ok) return refusedStep('enumerate', followed.error);
-  if (folders.moves.length > 0) deps.logger.info('sync.folders-moved', { driveId: drive.id, folders: folders.moves.length, documents: followed.value.found.length });
+  logMoves(deps, drive.id, folders.moves, followed.value);
   const items = listedItems(known, swept.value, followed.value.found);
-  const locked = await lockedPdfs(deps, input, drive, known);
+  const asked = await onceMore(deps, input, drive, known, items);
+  if (!asked.ok) return refusedStep('enumerate', asked.error);
+  const { again, refused, lacking } = asked.value;
   const listed = new Set(items.map((item) => item.id));
-  const unplaced = triedReads(stillHeld(known, items), [], followed.value.refused, today);
+  const unplaced = triedReads(stillHeld(known, items), [], [...followed.value.refused, ...refused], today);
   const queued = {
     ...known,
     name: drive.name,
     deltaLink: swept.value.deltaLink,
     since: input.since,
-    pending: buildWorklist([...items, ...locked.filter((item) => !listed.has(item.id))], unsettled(known.items, locked), known.retry, input.since, state.prunedBefore, today),
+    pending: buildWorklist([...items, ...again.filter((item) => !listed.has(item.id))], unsettled(known.items, again), known.retry, input.since, state.prunedBefore, today),
     retry: forgetSwept(known.retry, items),
     unplaced: unplaced.retry,
+    lacking,
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
   const next = withDrive(state, drive.id, queued);
