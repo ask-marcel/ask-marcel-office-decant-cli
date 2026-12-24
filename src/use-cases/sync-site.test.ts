@@ -2153,6 +2153,19 @@ describe('an archive the library read in part', () => {
   });
 });
 
+describe('a CSV whose table is too large for its note', () => {
+  const TEXT = '_This sheet is too large for this note: about 60,006 cells (10,001 rows, 6 columns). Open the file itself to read it._';
+
+  it('is named once in the report, is no failure, and is not tried again', async () => {
+    const csv = item({ name: 'Seats.csv', path: 'Projets/Seats.csv' });
+    const done = await run({ reader: { pages: [{ items: [csv], skipped: 0, deltaLink: 'cursor-1' }], markdown: { [csv.id]: TEXT } } });
+
+    expect(done.summary).toMatchObject({ converted: 1, skipped: 1, failed: 0 });
+    expect(done.notes?.skipped).toEqual([{ path: 'Projets/Seats.csv, the table (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' }]);
+    expect(stateAfter(done.files).drives['b!one']?.retry).toEqual({});
+  });
+});
+
 // A run stopped part way keeps its queue, and the next run goes on with it. Under a later day the
 // queue would otherwise bring in every file the earlier, wider day had reached.
 describe('a queue resumed under a later day', () => {

@@ -25,6 +25,30 @@ export const inPlainWords = (text: string): string =>
     .replaceAll(NESTED_SCAN, `This PDF has no text layer: its pages are pictures. ${WHERE_IT_IS}`)
     .replaceAll(NESTED_OLD_DECK, `The text of an old PowerPoint file (ppt) cannot be read here. ${WHERE_IT_IS}`);
 
+// The same sentence, as `inPlainWords` writes it. It stands under the name of its sheet, and a table with no
+// sheets, a CSV, has none.
+const TOO_LARGE = /^_This sheet is too large for this note(?:: about ([^(]+) cells \([^)]+\))?\. Open the file itself to read it\._$/;
+const SHEET_NAME = /^## (.+)$/;
+
+// The sheets that a note leaves out, each as a report names it.
+export const largeSheets = (text: string): ReadonlyArray<string> => {
+  const lines = text.split('\n').filter((line) => line.trim().length > 0);
+  return lines.flatMap((line, at) => {
+    const found = TOO_LARGE.exec(line);
+    if (found === null) return [];
+    const name = SHEET_NAME.exec(lines[at - 1] ?? '')?.[1];
+    const sheet = name === undefined ? 'the table' : `the sheet ${name}`;
+    return [found[1] === undefined ? sheet : `${sheet} (about ${found[1]} cells)`];
+  });
+};
+
+// For a note that has its file beside it.
+export const besideTheNote = (text: string): string =>
+  text
+    .split('\n')
+    .map((line) => (TOO_LARGE.test(line) ? line.replace('Open the file itself', 'Open the file beside this note') : line))
+    .join('\n');
+
 // A mail that is a file keeps the earlier mails it quotes: no other note has them, where a message of a
 // thread is beside the ones it answers. The converter leaves them out unless it is asked, and a zip can hold
 // such a mail. Any other kind of file has no such part.

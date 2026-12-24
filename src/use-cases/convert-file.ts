@@ -20,6 +20,7 @@ import {
 } from '../domain/kb-document.ts';
 import { fitSegment, safeRelPath, safeSegment } from '../domain/kb-path.ts';
 import type { ArchiveCut, SkipReason, Unread } from '../domain/report.ts';
+import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
 import { linkMembers, placeMembers } from '../domain/archive-members.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import type { Result } from '../domain/result.ts';
@@ -72,6 +73,7 @@ export type ConvertFileInput = {
 // keeps what landed. `leftOut` says how much of an archive the library read when it read it in part,
 // which no run reads more of. `primary` names what stands for the whole file when no note does: the
 // folder an archive unpacked into, since each note in it stands for one member only.
+// `tooLarge` names the sheets that are too large for a note, which no run writes.
 // `unread` says that the document is a PDF kept with a note in place of its text, and why.
 export type ConvertOutcome =
   | {
@@ -81,6 +83,7 @@ export type ConvertOutcome =
       readonly lost?: string;
       readonly leftOut?: ArchiveCut;
       readonly unread?: Unread;
+      readonly tooLarge?: ReadonlyArray<string>;
     }
   | { readonly kind: 'skipped'; readonly reason: SkipReason }
   | { readonly kind: 'failed'; readonly reason: string };
@@ -93,6 +96,8 @@ type Context = {
   readonly stamp: DocumentStamp;
   // Each part the conversion had to go without, said once in the outcome.
   readonly lost: string[];
+  // Each sheet that a note leaves out, said once in the outcome too.
+  readonly tooLarge: string[];
 };
 
 // Reported under the item's path, which is the label the counter names it by: a step drawn against
@@ -162,8 +167,23 @@ const convertDocument = async (context: Context): Promise<ConvertOutcome> => {
   const converted = await context.deps.reader.markdown(ref, { pictures: picturesInText(context.name) });
   if (!converted.ok) return failure(converted.error);
   const body = converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value;
+  const kept = largeSheets(body).length === 0 ? undefined : await context.deps.reader.bytes(ref);
+  if (kept?.ok === true) return writeBesideRaw(context, kept.value, body);
+  if (kept !== undefined) context.lost.push(`the file could not be kept: ${kept.error.kind}: ${kept.error.message}`);
+  context.tooLarge.push(...largeSheets(body));
   const written = await writeMarkdown(context, `${context.name}.md`, context.stamp, body);
   return written.ok ? { kind: 'converted', outputs: written.value } : failure(written.error);
+};
+
+// The file as it came, and the note of its text beside it: a workbook, and a CSV whose table is too large
+// for a note, which is nowhere else then.
+const writeBesideRaw = async (context: Context, raw: Uint8Array, body: string): Promise<ConvertOutcome> => {
+  context.tooLarge.push(...largeSheets(body));
+  const rawPath = `${context.dir}/${context.name}`;
+  const wroteRaw = await context.deps.files.writeBytes(rawPath, raw);
+  if (!wroteRaw.ok) return failure(wroteRaw.error);
+  const written = await writeMarkdown(context, `${context.name}.md`, { ...context.stamp, original: `./${context.name}` }, besideTheNote(body));
+  return written.ok ? { kind: 'converted', outputs: [rawPath, ...written.value] } : failure(written.error);
 };
 
 // A deck the source will not render is not a deck we cannot read: the text comes from elsewhere and
@@ -176,12 +196,7 @@ const convertSpreadsheet = async (context: Context): Promise<ConvertOutcome> => 
   if (!converted.ok) return failure(converted.error);
   const raw = await context.deps.reader.bytes(ref);
   if (!raw.ok) return failure(raw.error);
-  const rawPath = `${context.dir}/${context.name}`;
-  const wroteRaw = await context.deps.files.writeBytes(rawPath, raw.value);
-  if (!wroteRaw.ok) return failure(wroteRaw.error);
-  const stamp = { ...context.stamp, original: `./${context.name}` };
-  const written = await writeMarkdown(context, `${context.name}.md`, stamp, converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value);
-  return written.ok ? { kind: 'converted', outputs: [rawPath, ...written.value] } : failure(written.error);
+  return writeBesideRaw(context, raw.value, converted.value.trim().length === 0 ? NO_TEXT_NOTE : converted.value);
 };
 
 // The same reading a mail attachment gets: the library passes an `.ics` through as text, and what a
@@ -313,7 +328,8 @@ const writeParts = async (context: Context, folder: string, parts: ReadonlyArray
     written.push(`${folder}/${name}`);
     const text = await context.deps.reader.localMarkdown(`${folder}/${name}`);
     if (!text.ok) continue;
-    const wroteText = await context.deps.files.writeText(`${folder}/${name}.md`, kbDocument({ ...context.stamp, original: `./${name}` }, text.value));
+    const wroteText = await context.deps.files.writeText(`${folder}/${name}.md`, kbDocument({ ...context.stamp, original: `./${name}` }, besideTheNote(text.value)));
+    context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
     if (!wroteText.ok) return wroteText;
     written.push(`${folder}/${name}.md`);
   }
@@ -362,6 +378,7 @@ const writeArchiveEntries = async (context: Context, folder: string, archivePath
   const files = new Map(placed.map((member) => [member.entry.path, member.file]));
   for (const { entry, file } of placed) {
     const stamp = { ...context.stamp, zipEntry: entry.path };
+    context.tooLarge.push(...largeSheets(entry.text ?? '').map((sheet) => `${entry.path}: ${sheet}`));
     // A page someone saved out of Outlook and zipped keeps each link Outlook wrapped, and the wrapper
     // comes off as it does in mail. A link to another member leads to the file written for it.
     const written = await context.deps.files.writeText(file, kbDocument(stamp, linkMembers(unwrapSafelinks(entry.text ?? entry.note ?? NO_TEXT_NOTE), entry.path, files)));
@@ -394,8 +411,10 @@ export const createConvertFile =
     if (decision.kind === 'skip') return { kind: 'skipped', reason: decision.reason };
     const dir = targetDir(input);
     const lost: string[] = [];
+    const tooLarge: string[] = [];
     const name = fitSegment(dir, safeSegment(input.asName ?? input.item.name), deps.pathBudget, nameCopies(decision.route));
-    const context = { deps, input, dir, name, stamp: stampFor(input, deps.clock), lost };
+    const context = { deps, input, dir, name, stamp: stampFor(input, deps.clock), lost, tooLarge };
     const outcome = await CONVERTERS[decision.route](context);
-    return outcome.kind === 'converted' && lost.length > 0 ? { ...outcome, lost: lost.join('; ') } : outcome;
+    if (outcome.kind !== 'converted') return outcome;
+    return { ...outcome, ...(lost.length > 0 ? { lost: lost.join('; ') } : {}), ...(tooLarge.length > 0 ? { tooLarge } : {}) };
   };

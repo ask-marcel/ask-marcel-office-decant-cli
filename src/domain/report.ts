@@ -90,6 +90,18 @@ export const cutArchiveEntry = (path: string, cut: ArchiveCut): ReportEntry => (
   reason: `the converter reads the first ${cut.read} files of an archive`,
 });
 
+// The report line of a file whose note leaves out a sheet, named the same way: by the sheets.
+const largeSheetsEntry = (path: string, sheets: ReadonlyArray<string>): ReportEntry => ({
+  path: `${path}, ${sheets.join(', ')}`,
+  reason: 'too large for a note, open the file itself to read it',
+});
+
+// The lines of a file that was read, for the parts of it that no note holds.
+export const partEntries = (path: string, parts: { readonly leftOut?: ArchiveCut; readonly tooLarge?: ReadonlyArray<string> }): ReadonlyArray<ReportEntry> => [
+  ...(parts.leftOut === undefined ? [] : [cutArchiveEntry(path, parts.leftOut)]),
+  ...(parts.tooLarge === undefined ? [] : [largeSheetsEntry(path, parts.tooLarge)]),
+];
+
 export const DAMAGED_PDF_REASON = 'the PDF seems to be damaged: it was kept, and nothing could be read out of it';
 
 // Why a PDF that was kept has a note in place of its text.
