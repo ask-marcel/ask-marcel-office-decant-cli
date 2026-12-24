@@ -93,7 +93,7 @@ export const cutArchiveEntry = (path: string, cut: ArchiveCut): ReportEntry => (
 // The report line of a file whose note leaves out a sheet, named the same way: by the sheets.
 const largeSheetsEntry = (path: string, sheets: ReadonlyArray<string>): ReportEntry => ({
   path: `${path}, ${sheets.join(', ')}`,
-  reason: 'too large for a note, open the file itself to read it',
+  reason: 'its note was written without it, since it is too large: open the file itself to read it',
 });
 
 // The lines of a file that was read, for the parts of it that no note holds.
