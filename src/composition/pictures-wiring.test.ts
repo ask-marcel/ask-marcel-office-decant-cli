@@ -64,7 +64,7 @@ const holding = (): FilesFake => {
   return createFilesFake({ directories: { kb: ['Mailbox', 'Group inboxes', 'Chats'], 'kb/Group inboxes': ['Leads'] }, texts: { ...states, ...cards } });
 };
 
-const update = async (files: FilesFake, dryRun = false): Promise<ReadonlyArray<string>> => {
+const update = async (files: FilesFake, dryRun = false, over: Partial<RunSyncInput> = {}): Promise<ReadonlyArray<string>> => {
   const read: string[] = [];
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files,
@@ -74,7 +74,7 @@ const update = async (files: FilesFake, dryRun = false): Promise<ReadonlyArray<s
     clock: createClockFake(),
     reader: createDriveReaderFake(),
     mail: createMailReaderFake(),
-    group: createGroupReaderFake(),
+    group: createGroupReaderFake({ groups: [{ id: 'g1', name: 'Leads', mail: 'leads@example.com' }] }),
     todo: createTodoReaderFake(),
     team: createTeamReaderFake(),
     people: createPeopleReaderFake(),
@@ -98,7 +98,7 @@ const update = async (files: FilesFake, dryRun = false): Promise<ReadonlyArray<s
       },
     },
   });
-  await deps.runSync({ ...RUN, dryRun });
+  await deps.runSync({ ...RUN, dryRun, ...over });
   return read;
 };
 
@@ -109,6 +109,15 @@ describe('the wired update of a knowledge base that version 0.3.0 wrote', () => 
     expect([...(await update(files))].toSorted((left, right) => left.length - right.length)).toEqual([MAIL_FILE, CHAT_FILE, GROUP_FILE]);
     for (const file of [MAIL_FILE, CHAT_FILE]) expect(files.written.get(`${file}.md`)).toContain('![image-01.png](./Costs.xlsx.media/image-01.png)');
     expect(await update(files)).toStrictEqual([]);
+  });
+
+  it('looks at no file of a copy that this version writes from its start', async () => {
+    const files = createFilesFake();
+    await update(files, false, { command: 'sync', mailbox: true, chats: true });
+    await update(files, false, { command: 'sync', groupId: 'g1' });
+    const states = Object.keys(STATES).map((path) => JSON.parse(files.written.get(path) ?? '{}'));
+
+    expect(states.map((state) => state.picturesBrought)).toEqual([true, true, true]);
   });
 
   it('writes nothing and reads no file in a dry run', async () => {

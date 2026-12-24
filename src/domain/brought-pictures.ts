@@ -54,8 +54,20 @@ export const chatsWithBrought = (state: ChatsState, brought: Brought): ChatsStat
   })),
 });
 
-// True once the pictures were looked for, which is one time for a source. Absent from a state of an
-// older version. Additive, so the version of a state stays.
-export type PicturesMark = { readonly picturesBrought?: boolean };
+// `picturesBrought` is true once the pictures were looked for, which is one time for a source, and from
+// the start for a source that this version writes first. Until then `picturesOwed` names the cards left to
+// look at, once a run began, and how many runs tried them. Both are absent from a state of an older
+// version. Additive, so the version of a state stays.
+export type PicturesMark = { readonly picturesBrought?: boolean; readonly picturesOwed?: { readonly tries: number; readonly cards: ReadonlyArray<string> } };
 
-export const picturesMarkOf = (raw: Readonly<Record<string, unknown>>): PicturesMark => (raw['picturesBrought'] === true ? { picturesBrought: true } : {});
+export const PICTURES_BROUGHT: PicturesMark = { picturesBrought: true };
+
+const owedOf = (raw: unknown): PicturesMark => {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const tries: unknown = Reflect.get(raw, 'tries');
+  const cards: unknown = Reflect.get(raw, 'cards');
+  if (typeof tries !== 'number' || !Array.isArray(cards)) return {};
+  return { picturesOwed: { tries, cards: cards.filter((card): card is string => typeof card === 'string') } };
+};
+
+export const picturesMarkOf = (raw: Readonly<Record<string, unknown>>): PicturesMark => (raw['picturesBrought'] === true ? PICTURES_BROUGHT : owedOf(raw['picturesOwed']));
