@@ -187,6 +187,7 @@ const realWaits = (prompt: Prompt, clock: Clock, interactive: boolean, sleep: (m
     say: {
       wait: (kind, ms) => prompt.show(renderSourceWait(clock.nowIso(), kind, ms)),
       refused: (kind, ms) => prompt.show(renderWaitRefused(clock.nowIso(), kind, ms)),
+      alive: () => {},
       stop: (kind) => prompt.show(renderSourceStop(clock.nowIso(), kind)),
     },
   });
