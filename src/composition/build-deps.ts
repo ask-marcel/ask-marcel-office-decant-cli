@@ -40,10 +40,9 @@ import type { ChannelSummary, TeamReader, TeamSummary } from '../use-cases/ports
 import { createMailReaderFromCall } from '../infra/mail-reader-marcel.ts';
 import type { ChildConversion } from '../infra/convert-in-child.ts';
 import { createBunSpawn, createChildConversion } from '../infra/convert-in-child.ts';
-import { appendTextAt, createBunFiles, removeFolderAt } from '../infra/files-bun.ts';
+import { createDisk } from '../infra/disk.ts';
 import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-reader.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
-import { createRemoveFileWithin } from '../infra/remove-file.ts';
 import { createPruneDisk } from '../infra/prune-disk.ts';
 import { renderPruneLine, renderPruneSource, renderPruneTotal } from '../presenter/render-prune.ts';
 import { createPrune } from '../use-cases/prune.ts';
@@ -154,7 +153,11 @@ export type DepOverrides = {
   // built here gives both, so it asks nothing of Microsoft and starts no process.
   readonly api?: MarcelApi;
   readonly child?: ChildConversion;
+  // Goes in front of each change on the disk (`lock-guard.ts`).
+  readonly beforeWrite?: () => Promise<void>;
 };
+
+const NO_LOOK = async (): Promise<void> => undefined;
 
 // Every conversion of a file on disk, a zip, a part of a saved email, the text of a rendered deck,
 // runs in a child process with the time limit, the way a downloaded file does.
@@ -329,11 +332,17 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // moved again before each run, and named in the report of the run. Each state names the folder it
   // was written in, and reads with its paths in this one. Under them all, no file outside the knowledge
   // base is read, written or moved.
-  const onDisk = given(overrides.files, () => createBunFiles());
-  const disk = withinKb(onDisk, config.kbRoot);
+  const real = createDisk(
+    given(overrides.beforeWrite, () => NO_LOOK),
+    config.kbRoot
+  );
+  const disk = withinKb(
+    given(overrides.files, () => real.files),
+    config.kbRoot
+  );
   const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger))), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
-  const removeFile = removableWithinKb(createRemoveFileWithin(config.kbRoot), config.kbRoot);
+  const removeFile = removableWithinKb(real.removeFile, config.kbRoot);
   const states = createPacedStates(kept, () => performance.now());
   const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
@@ -578,7 +587,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     seconds.show();
     return ran;
   };
-  const runFolders = given(overrides.runFolders, () => ({ appendText: appendTextAt, removeFolder: removeFolderAt }));
+  const runFolders = given(overrides.runFolders, () => ({ appendText: real.appendText, removeFolder: real.removeFolder }));
   const openChangeLog = createOpenChangeLog({
     ...runFolders,
     appendText: async (path, text) => waits.onDisk(async () => runFolders.appendText(path, text)),

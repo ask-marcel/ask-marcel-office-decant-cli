@@ -71,6 +71,15 @@ export type Renaming = { readonly rename: (from: string, to: string) => Promise<
 
 const ON_DISK: Renaming = { rename, sleep: async (ms) => Bun.sleep(ms) };
 
+// The same, with a look in front of each rename: a write and a move put their file in its place by a rename.
+export const renamingAfter = (before: () => Promise<void>): Renaming => ({
+  ...ON_DISK,
+  rename: async (from, to) => {
+    await before();
+    await rename(from, to);
+  },
+});
+
 const renameOver = async (io: Renaming, from: string, to: string, tries: number): Promise<void> => {
   try {
     await io.rename(from, to);
