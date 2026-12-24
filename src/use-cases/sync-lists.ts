@@ -22,8 +22,8 @@ import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, nextA
 import { withGaveUp } from '../domain/report.ts';
 import { letGo, setAside } from './put-aside.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { stampIds } from './stamp-ids.ts';
 
 export const LISTS_STATE_FILE = '.sync-state.json';
@@ -44,11 +44,10 @@ export type SyncListsDeps = {
 };
 
 // `recordChanges` takes the rows of the lists, before each save of the state; absent, no row is kept.
-export type SyncListsInput = {
+export type SyncListsInput = RunFiles & {
   readonly site: { readonly id: string; readonly name: string };
   readonly dryRun: boolean;
   readonly concurrency: number;
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncLists = (input: SyncListsInput) => Promise<Result<SourceRun, StepError>>;
@@ -192,17 +191,26 @@ const noted = (notes: RunNotes, results: ReadonlyArray<Done>): RunNotes => ({
 
 // `rows` wait for the next state save, which hands them over first: a row is on disk before the state
 // that stops the next run from giving it again.
-type Progressing = { readonly summary: RunSummary; readonly notes: RunNotes; readonly state: ListsState; readonly rows: ReadonlyArray<Change> };
+type Progressing = {
+  readonly summary: RunSummary;
+  readonly notes: RunNotes;
+  readonly state: ListsState;
+  // The ledger as the run found it: an item out of tries since then is one this run gave up on.
+  readonly before: ListsState['retry'];
+  readonly rows: ReadonlyArray<Change>;
+};
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
   rows: [...carried.rows, ...results.flatMap((done) => done.rows ?? [])],
 });
 
 const save = async (deps: SyncListsDeps, input: SyncListsInput, roots: Roots, progressing: Progressing): Promise<Result<Progressing, StepError>> => {
-  const recorded = await recordRows(input.recordChanges, progressing.rows);
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, progressing.rows, { kind: 'lists', source: sourceLabel({ kind: 'lists', name: input.site.name }), notes });
   if (!recorded.ok) return recorded;
   const written = await deps.files.writeText(`${roots.root}/${LISTS_STATE_FILE}`, serializeListsState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok({ ...progressing, rows: [] }) : failed('saveState', written.error.kind, written.error.message);
@@ -307,7 +315,13 @@ export const createSyncLists =
       unread
     );
     deps.progress.start(work.length, input.site.name);
-    const opening = { summary: { ...EMPTY, failed: tried.tried }, notes: { ...NO_NOTES, failed: tried.failed }, state: { ...state, retry: tried.retry }, rows: [] };
+    const opening = {
+      summary: { ...EMPTY, failed: tried.tried },
+      notes: { ...NO_NOTES, failed: tried.failed },
+      state: { ...state, retry: tried.retry },
+      before: state.retry,
+      rows: [],
+    };
     const written = await writeTables(deps, input, roots, opening, work);
     deps.progress.done();
     if (!written.ok) return written;
