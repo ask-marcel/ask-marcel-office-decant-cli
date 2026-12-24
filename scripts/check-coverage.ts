@@ -104,10 +104,42 @@ const parseRow = (line: string): FileRow | undefined => {
 const runTestsWithCoverage = async (): Promise<{ readonly status: number; readonly output: string }> => {
   const proc = Bun.spawn(['bun', 'test', '--coverage', '--preload', './scripts/coverage-preload.ts'], { stdout: 'pipe', stderr: 'pipe' });
   const [stdoutText, stderrText] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-  process.stdout.write(stdoutText);
-  process.stderr.write(stderrText);
+  // Each one to its end: a pipe takes a long text in parts, and what waits in this process at its exit is lost.
+  // An empty text would empty a file that takes the output.
+  if (stdoutText !== '') await Bun.write(Bun.stdout, stdoutText);
+  if (stderrText !== '') await Bun.write(Bun.stderr, stderrText);
   const status = await proc.exited;
   return { status, output: `${stdoutText}\n${stderrText}` };
+};
+
+// What Bun prints for a failed test: its reason, its `(fail)` line, and for a time limit one more line. A result, the name of
+// a file or such a line ends what belongs to the test before.
+const TIME_LIMIT = /^\s+\^ this test timed out/;
+const isEnd = (line: string): boolean => /^(?:\(\w+\) |\S+\.test\.tsx?:$)/.test(line) || TIME_LIMIT.test(line);
+// An error outside of a test stands between two lines of dashes.
+const OUTSIDE = '# Unhandled error between tests';
+const isDashes = (line: string): boolean => /^-{10,}$/.test(line);
+
+const failuresIn = (output: string): ReadonlyArray<string> => {
+  const all = output.split('\n').filter((line) => !line.startsWith('::error'));
+  // After a long run, Bun names each failed test once more, with no reason.
+  const again = all.findLastIndex((line) => /^\d+ tests? failed:$/.test(line));
+  const lines = again === -1 ? all : all.slice(0, again);
+  return lines.flatMap((line, at) => {
+    if (line === OUTSIDE) return [lines.slice(at, lines.findIndex((one, index) => index > at + 1 && isDashes(one)) + 1).join('\n')];
+    if (!line.startsWith('(fail)')) return [];
+    const start = lines.slice(0, at).findLastIndex((one) => isEnd(one)) + 1;
+    return [lines.slice(start, TIME_LIMIT.test(lines[at + 1] ?? '') ? at + 2 : at + 1).join('\n')];
+  });
+};
+
+// The log of a red run has thousands of lines, so what failed stands at its end. A run can also fail with no failed test,
+// as when a file cannot be loaded: then the end of the output says why.
+const LAST_LINES = 40;
+const printFailures = (output: string): void => {
+  const failures = failuresIn(output);
+  if (failures.length === 0) console.error(`\ncoverage: no test failed. The last lines of the output:\n${output.trimEnd().split('\n').slice(-LAST_LINES).join('\n')}`);
+  else console.error(`\ncoverage: ${failures.length} failed:\n${failures.join('\n')}`);
 };
 
 const worstBy = (rows: ReadonlyArray<FileRow>, metric: 'funcs' | 'lines'): FileRow | undefined => {
@@ -161,6 +193,7 @@ const printViolations = (violations: ReadonlyArray<Violation>): void => {
 const main = async (): Promise<number> => {
   const { status, output } = await runTestsWithCoverage();
   if (status !== 0) {
+    printFailures(output);
     console.error('\ncoverage: `bun test --coverage` exited non-zero; fix test failures first.');
     return status;
   }
@@ -182,4 +215,5 @@ const main = async (): Promise<number> => {
   return 1;
 };
 
-process.exit(await main());
+// No `process.exit`: it does not wait for a pipe.
+process.exitCode = await main();
