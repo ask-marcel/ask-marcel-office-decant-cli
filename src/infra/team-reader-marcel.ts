@@ -85,6 +85,11 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
       const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
       return ok(deltaLink === undefined ? { posts } : { posts, deltaLink });
     },
+    postDeleted: async (teamId, channelId, postId) => {
+      const raw = await call('get-team-channel-message', { teamId, channelId, messageId: postId, select: 'id,deletedDateTime' });
+      if (!raw.ok) return raw;
+      return readString(raw.value, 'id') === postId ? ok(readString(raw.value, 'deletedDateTime')) : err({ kind: 'permanent', message: `Graph returned no post for ${postId}` });
+    },
     // Refused replies are asked for by themselves, one of them: the call waits out a busy Graph, and its
     // error tells a refusal that can pass from one that cannot, which the note of the library does not.
     postMarkdown: async (teamId, channelId, postId) => {
