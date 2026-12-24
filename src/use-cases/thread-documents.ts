@@ -1,6 +1,6 @@
 import { join as pathUnder, relative as pathBetween } from 'node:path/posix';
 import { unwrapSafelinks } from '../domain/safelink.ts';
-import { isDamagedPdf, saidDamaged, saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
+import { saidText, saidWhyUnread, saysNoTextLayer, showsPages } from '../domain/kb-document.ts';
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
 import { isCard, renderThreadCard, textOfStored } from '../domain/thread-card.ts';
@@ -104,12 +104,10 @@ export const rewriteBodies = (here: string, cards: string, parts: ReadonlyArray<
 // lies, and its text, or the true sentence, takes the place of the wrong one.
 const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undefined): Promise<string> => {
   const body = unwrapSafelinks(textOfStored(stored));
-  if (raw === undefined || !isCard(stored) || !saysNoTextLayer(body)) return body;
+  if (raw === undefined || !isCard(stored) || !(saysNoTextLayer(body) || showsPages(body))) return body;
   const read = await deps.drive.localMarkdown(raw);
-  if (read.ok && read.value.trim().length > 0) return unwrapSafelinks(read.value);
-  if (read.ok) return body;
-  if (read.error.kind === 'protected') return saidProtected(body);
-  return isDamagedPdf(read.error.message) ? saidDamaged(body) : body;
+  if (!read.ok) return saidWhyUnread(body, read.error);
+  return read.value.trim().length > 0 ? saidText(body, unwrapSafelinks(read.value)) : body;
 };
 
 // The card's path, or nothing when it could not be written, which is logged.
