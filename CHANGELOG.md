@@ -63,6 +63,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   written again for this.
 - A picture in the text of a mail or a post is shown by its whole name, also when Microsoft 365 did not give the names
   to the converter. Before, `pic.png` could be shown as `pic`.
+- **A day of a chat that the disk refused is no longer lost.** Before, when the note of one day could not be written
+  (for example, the file was open in another program) and a later day of the same chat was, no run wrote the
+  first one any more, and only the first run named it. Now each run names the chat until the day is written. A day
+  that 0.3.0 lost this way does not come back by itself.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

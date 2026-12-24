@@ -50,6 +50,9 @@ export type ChatRecord = {
   // The changes of the zone since the chat was first filed, absent when there was none.
   readonly cuts?: ReadonlyArray<ZoneCut>;
   readonly days: Readonly<Record<string, DayRecord>>;
+  // The days whose note the disk refused in the last read, whether they had a note before or not: the
+  // next run reads the chat back to them. Absent when there is none.
+  readonly owed?: ReadonlyArray<string>;
 };
 
 // Every chat, or the chats named one by one, by id.
@@ -111,6 +114,7 @@ const kindOf = (raw: string | undefined): ChatKind => KINDS.find((kind) => kind 
 const chatOf = (entry: Record<string, unknown>): ChatRecord => {
   const since = readString(entry, 'since');
   const cuts = parseCuts(entry['cuts']);
+  const owed = stringsOf(entry['owed']);
   return {
     name: readString(entry, 'name') ?? '',
     folder: readString(entry, 'folder') ?? '',
@@ -119,6 +123,7 @@ const chatOf = (entry: Record<string, unknown>): ChatRecord => {
     ...(since === undefined ? {} : { since }),
     ...(cuts.length === 0 ? {} : { cuts }),
     days: recordsOf(entry['days'], dayOf),
+    ...(owed.length === 0 ? {} : { owed }),
   };
 };
 
@@ -174,12 +179,16 @@ const laterOf = (left: string | undefined, right: string | undefined): string | 
   return left > right ? left : right;
 };
 
-// The day a chat is read from when it has something new: the first day that still waits for a file or
-// a picture, else the last day filed. The read starts a day earlier, since a day of the knowledge base
+// Whether a day has to be made again: it waits for a file or a picture, or the disk refused its note.
+const isOpen = (record: ChatRecord, day: string): boolean => record.days[day]?.hash === '' || record.owed?.includes(day) === true;
+
+// The day a chat is read from when it has something new: the first day that has to be made again, or
+// the last day filed when that is earlier. The read starts a day earlier, since a day of the knowledge base
 // can open up to a day before the same day in UTC, which is what the source counts in.
 const openDay = (record: ChatRecord): string | undefined => {
-  const days = Object.keys(record.days).toSorted(compareText);
-  return days.find((day) => record.days[day]?.hash === '') ?? days.at(-1);
+  const last = Object.keys(record.days).toSorted(compareText).at(-1);
+  const days = [...Object.keys(record.days), ...(record.owed ?? [])].toSorted(compareText);
+  return days.find((day) => day === last || isOpen(record, day));
 };
 
 const readFrom = (record: ChatRecord, since: string | undefined): string | undefined => {
@@ -273,8 +282,8 @@ export const dayWork = (record: ChatRecord | undefined, readFromDay: string | un
 // a part of does not: Teams handed it over late, with its own, earlier time. That is the first day of the
 // read, and west of UTC also the day before it. The read then starts one day before the late day. A day
 // filed before ask-marcel-office-sync kept the ids of its messages cannot say what it holds, and is read
-// again. The last day filed and a day that waits for a file or a picture are read again too when the kept
-// day cut them: the read that starts on the kept day never holds such a day whole, so a new message, the
+// again. The last day filed and a day that has to be made again are read again too when the kept day cut
+// them: the read that starts on the kept day never holds such a day whole, so a new message, the
 // picture or a deletion would never reach its note.
 const holdsLate = (filed: DayRecord, part: DayMessages): boolean => {
   const known = filed.ids;
@@ -282,8 +291,9 @@ const holdsLate = (filed: DayRecord, part: DayMessages): boolean => {
 };
 
 const daysCut = (record: ChatRecord | undefined, from: string | undefined): ReadonlyArray<string> => {
-  const days = Object.keys(record?.days ?? {}).toSorted(compareText);
-  const open = days.filter((day, at) => record?.days[day]?.hash === '' || at === days.length - 1);
+  if (record === undefined) return [];
+  const days = Object.keys(record.days).toSorted(compareText);
+  const open = days.filter((day, at) => isOpen(record, day) || at === days.length - 1);
   return open.filter((day) => !isWhole(day, from)).flatMap((day) => dayBefore(day) ?? []);
 };
 
@@ -322,6 +332,10 @@ export const chatRecord = (read: ChatRead, before: ChatRecord | undefined, since
 });
 
 export const withDay = (record: ChatRecord, day: string, filed: DayRecord): ChatRecord => ({ ...record, days: { ...record.days, [day]: filed } });
+
+// A read that ends goes back to each day that was owed and that is in reach, so only the days it was
+// refused itself are owed after it.
+export const withOwed = (record: ChatRecord, owed: ReadonlyArray<string>): ChatRecord => (owed.length === 0 ? record : { ...record, owed });
 
 export const withoutDay = (record: ChatRecord, day: string): ChatRecord => ({ ...record, days: Object.fromEntries(Object.entries(record.days).filter(([held]) => held !== day)) });
 

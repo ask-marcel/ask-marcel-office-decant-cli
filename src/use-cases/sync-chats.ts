@@ -24,6 +24,7 @@ import {
   unknownChatZones,
   withChat,
   withDay,
+  withOwed,
   withoutDay,
 } from '../domain/chat-state.ts';
 import type { ChatRead, ChatRecord, ChatsState, DayRecord, Follow } from '../domain/chat-state.ts';
@@ -218,11 +219,15 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     archived: [],
     changes: [],
   };
+  const owed: string[] = [];
   for (const day of work.write) {
     const filed = await writeDay(deps, place, day, before?.days[day.day]);
     done.failed.push(...filed.failed);
     done.skipped.push(...filed.skipped);
-    if (filed.record === undefined) continue;
+    if (filed.record === undefined) {
+      owed.push(day.day);
+      continue;
+    }
     const of: DayOf = { chatId: read.chat.id, day: day.day, kbRoot: deps.kbRoot };
     const change = dayWritten({ of, before: before?.days[day.day], after: filed.record, messages: day.messages, archived: filed.archived });
     if (change !== undefined) done.changes.push(change);
@@ -235,7 +240,7 @@ const readChat = async (deps: SyncChatsDeps, input: SyncChatsInput, state: Chats
     done.changes.push(gone.change);
     record = withoutDay(record, day);
   }
-  return { record, ...done, busy: done.failed.some((entry) => isBusy(entry.reason)) };
+  return { record: withOwed(record, owed), ...done, busy: done.failed.some((entry) => isBusy(entry.reason)) };
 };
 
 // A chat out of tries, for a file or a picture, has its one try a day, which the run can leave for the
