@@ -480,7 +480,9 @@ A unit of the keep list stays. These units also stay, because ask-marcel-office-
 - A series whose rule ends after a number of occurrences.
 - A unit that a sync must try again: a mail thread, a thread of a group inbox, a post, an event, a task, a
   OneNote page or a file of a library. A new mail or a new reply can wait for that try. It stays until a
-  sync writes it. A mail thread or a file of a library that is in the queue of its sync also stays.
+  sync writes it or removes it. An event goes by its age all the same when only a file of it could not be
+  read three times. An event that Microsoft 365 refuses itself stays also after three tries, because it can
+  have been moved to a later day. A mail thread or a file of a library that is in the queue of its sync also stays.
 - Each file of a library, when the state of the mailbox, of a group inbox or of the chats is there
   and ask-marcel-office-sync cannot read it (`links not known`).
 - An event or a task that no sync wrote since this version. Each sync of To Do and Planner keeps

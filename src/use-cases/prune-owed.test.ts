@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import { emptyCalendarState, serializeCalendarState } from '../domain/calendar-state.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
 import { emptyPlanState, serializePlanState } from '../domain/plan-state.ts';
 import { err, ok } from '../domain/result.ts';
 import { emptyTodoState, serializeTodoState } from '../domain/todo-state.ts';
+import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
@@ -13,6 +15,7 @@ import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createPruneDiskFake } from '../test-helpers/prune-disk-fake.ts';
 import { createPrune } from './prune.ts';
 import type { RenderThread } from './render-thread.ts';
+import { createSyncCalendar } from './sync-calendar.ts';
 import { createSyncMailbox } from './sync-mailbox.ts';
 
 const prune = async (files: FilesFake): Promise<void> => {
@@ -105,6 +108,32 @@ describe('a prune in the run that could not write the news of an old mail thread
     await prune(files);
 
     expect(heldIn(files)).toStrictEqual([]);
+  });
+});
+
+describe('a prune of an old event with a file that could never be read', () => {
+  it('deletes the event, and no later run asks for it or names it', async () => {
+    const event = { file: 'kb/Calendar/2026-09-01/Budget.md', outputs: [], lastModified: '2026-09-01T09:00:00Z', subject: 'Budget' };
+    const out = { attempts: 3, version: event.lastModified, name: 'Budget/Costs.xlsx', reason: 'cannot be read', asked: '2026-09-04' };
+    const state = { ...emptyCalendarState(), events: { e1: event }, ages: { e1: { end: '2026-09-01T10:00:00Z' } }, retry: { e1: out }, deltaLink: 'cursor' };
+    const files = createFilesFake({ texts: { 'kb/Calendar/.sync-state.json': serializeCalendarState(state), [event.file]: '# Budget' } });
+
+    await prune(files);
+    const reader = createCalendarReaderFake({ changes: [], deltaLink: 'cursor' });
+    const sync = createSyncCalendar({
+      reader,
+      files,
+      logger: createLoggerFake(),
+      progress: createProgressFake(),
+      clock: createClockFake('2026-12-03T10:00:00Z'),
+      kbRoot: 'kb',
+      timezone: 'UTC',
+    });
+    const after = await sync({ concurrency: 1, dryRun: false });
+
+    expect(files.written.has(event.file)).toBe(false);
+    expect(after.ok && [...after.value.notes.failed, ...after.value.notes.givenUp]).toStrictEqual([]);
+    expect(reader.calls.filter((call) => call.includes('e1'))).toStrictEqual([]);
   });
 });
 

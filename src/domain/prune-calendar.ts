@@ -6,6 +6,7 @@ import type { PruneUnit } from './prune-mail.ts';
 import type { ItemAge } from './prune-mark.ts';
 import { keepKey } from './prune-rule.ts';
 import type { UnitFacts } from './prune-rule.ts';
+import { isGivenUp } from './retry-ledger.ts';
 
 const DAY = 86_400_000;
 
@@ -29,13 +30,20 @@ const seriesFacts = (key: string, record: EventRecord, seriesEnd: string): UnitF
   return after === undefined ? { key, unknown: 'date not known' } : { key, age: after };
 };
 
+// Whether an event waits for a write. One out of tries at the version of its record waits for a file of
+// it alone, so its record knows its end.
+const isOwed = (state: CalendarState, id: string, record: EventRecord): boolean => {
+  const attempt = state.retry?.[id];
+  return attempt !== undefined && !isGivenUp(attempt, record.lastModified);
+};
+
 // A series master is aged by the end of its rule, an exception and a single event by their own end.
 // An exception of a live series with an old end goes: the table of the specification ages it by its
 // own end alone. An event owed another try can have a new end that its record does not know, so it stays.
 const factsOf = (state: CalendarState, id: string, record: EventRecord): UnitFacts => {
   const key = keepKey('calendar', CALENDAR_NAME, id);
   const age = state.ages?.[id];
-  if (state.retry?.[id] !== undefined) return { key, unknown: 'state not known' };
+  if (isOwed(state, id, record)) return { key, unknown: 'state not known' };
   if (age?.seriesEnd !== undefined) return seriesFacts(key, record, age.seriesEnd);
   if (record.series?.exceptions !== undefined) return { key, unknown: 'date not known' };
   const end = endOf(record, age);
