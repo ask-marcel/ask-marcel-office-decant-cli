@@ -59,7 +59,7 @@ import { createConvertFile } from '../use-cases/convert-file.ts';
 import { createLastTries } from '../use-cases/last-tries.ts';
 import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
 import type { Clock } from '../use-cases/ports/clock.ts';
-import type { DriveReader, DriveSummary, SiteSummary } from '../use-cases/ports/drive-reader.ts';
+import type { DriveReader, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { MailReader } from '../use-cases/ports/mail-reader.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
@@ -104,7 +104,7 @@ import {
 } from '../domain/sync-window.ts';
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
-import type { RunSyncDeps } from '../use-cases/run-sync.ts';
+import type { RunSyncDeps, SavedDrive } from '../use-cases/run-sync.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
 import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
@@ -169,9 +169,9 @@ const realApi = (child: ChildConversion, logger: Logger, interactive: boolean): 
 // name alone would hand the second site the first one's libraries to refresh.
 const createSavedDrives =
   (files: Files, logger: Logger, kbRoot: string) =>
-  async (site: SiteRef): Promise<ReadonlyArray<DriveSummary>> => {
+  async (site: SiteRef): Promise<ReadonlyArray<SavedDrive>> => {
     const { state } = await resolveSite({ files, logger, kbRoot }, site);
-    return Object.entries(state.drives).map(([id, drive]) => ({ id, name: drive.name }));
+    return Object.entries(state.drives).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
   };
 
 // The channels the earlier run recorded for this team, read off its own state file, the way a

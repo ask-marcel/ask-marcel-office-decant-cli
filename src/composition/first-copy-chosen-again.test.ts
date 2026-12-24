@@ -144,6 +144,19 @@ describe('a site chosen again', () => {
     SLOW
   );
 
+  it('still misses a library whose documents a killed run had listed and not written', async () => {
+    const world = worldOf();
+    const document = { id: 'item-drive-2', name: 'Note.docx', kind: 'file', size: 10, path: 'Note.docx', lastModified: '2026-09-08T16:20:11Z', cTag: 'c1', webUrl: '' };
+    const drives = { [PLANS.id]: { name: PLANS.name, pending: [{ kind: 'convert', item: document }], items: {}, retry: {} } };
+    const state = { version: 1, source: { kind: 'site', ...SITE }, lastRun: '', drives };
+    world.files.written.set('kb/SharePoint sites/Projects/.sync-state.json', JSON.stringify(state));
+    world.files.written.set('kb/.chosen-sources.json', JSON.stringify({ version: 1, sources: [{ kind: 'site', ...SITE, parts: [PLANS] }], asked: [] }));
+
+    expect(missing(await run(world, { siteUrl: SITE.webUrl, driveIds: [DOCS.id] }))).toBe(`${NOT_COMPLETE} Projects (Drawings)`);
+
+    await comes(world, 'Projects/Drawings');
+  });
+
   it('gets its named library on a day on which its list rests', async () => {
     const world = worldOf();
     const refusal = { refused: ['2026-10-10', '2026-10-11', '2026-10-12'], asked: '2026-10-12' };
