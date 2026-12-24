@@ -31,6 +31,8 @@ import type { Files, FilesError } from './ports/files.ts';
 import { placeDataPictures, placeImages } from './place-images.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import { savedMailText } from './saved-mail-text.ts';
+import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
 // What a conversion reads of one file: a library file through Graph, or a file of the disk with no
 // Graph call at all (`ask-marcel-office-sync get <path>`).
@@ -44,6 +46,8 @@ export type ConvertFileDeps = {
   readonly progress: Progress;
   // How long a path may be as ask-marcel-office-sync writes it. Absent, names are not cut for length.
   readonly pathBudget?: number;
+  // Reads the body of a saved mail written in HTML alone. Absent, its HTML is kept as it came.
+  readonly htmlToMarkdown?: HtmlToMarkdown;
 };
 
 // Where the file goes, one way or the other. A sweep files a library under the day each document
@@ -349,8 +353,7 @@ const convertMessage = async (context: Context): Promise<ConvertOutcome> => {
   const folder = unpackFolder(context);
   const read = readMime(byteString(raw.value));
   const message = `${folder}/${context.name}.md`;
-  // Outlook's wrapper comes off each link, as it does for the same email attached to a mail.
-  const text = unwrapSafelinks(read.text);
+  const text = await savedMailText(read, context.deps.htmlToMarkdown);
   const wrote = await context.deps.files.writeText(message, kbDocument(context.stamp, text.trim().length === 0 ? NO_TEXT_NOTE : text));
   if (!wrote.ok) return failure(wrote.error);
   const carried = await writeParts(context, folder, read.parts);

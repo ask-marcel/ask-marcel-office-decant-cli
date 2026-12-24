@@ -25,6 +25,7 @@ import '../src/infra/drive-reader-marcel.ts';
 import '../src/infra/every-page.ts';
 import '../src/infra/files-bun.ts';
 import '../src/infra/group-reader-marcel.ts';
+import '../src/infra/html-to-markdown.ts';
 import '../src/infra/list-reader-marcel.ts';
 import '../src/infra/local-file-reader.ts';
 import '../src/infra/lock-beat.ts';
