@@ -59,8 +59,10 @@ const FULL_DISK = /\b(?:ENOSPC|EDQUOT|EROFS)\b/;
 
 export const stopsTheRun = (error: StepError): boolean => error.cause === SIGNED_OUT || (error.cause === 'write-failed' && FULL_DISK.test(error.message));
 
-// The answer of the person to which libraries or channels to take is no choice.
+// The answer of the person to which libraries or channels to take is no choice. Only a site or a team that is the
+// one thing chosen is asked about.
 const NO_CHOICE = 'bad-choice';
+const QUESTIONS = new Set(['pickLibraries', 'pickChannels']);
 
 // The list came, and it holds nothing of what was chosen.
 const NOTHING_THERE = new Set(['no-library', 'no-channel']);
@@ -250,8 +252,10 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, StepError>> => {
     const key = sourceKey(source);
     const failed: SettledRun = { run: failedRun(source, sourceLabel(source), errorText(error)), error };
-    // A typing error leaves what was chosen as it was before this run.
-    if (error.cause === NO_CHOICE) return told(() => atFirst, failed);
+    // A wrong answer leaves what was chosen as it was before this run.
+    if (error.cause === NO_CHOICE && QUESTIONS.has(error.step)) return told(() => atFirst, failed);
+    // The whole list of the chats came, and the name is no chat in it: it is said, and only the name goes.
+    if (error.cause === NO_CHOICE) return told((now) => withoutSource(now, key), failed);
     if (NOTHING_THERE.has(error.cause)) return told((now) => withoutDone(now, key), failed);
     const before = sourceOfKey(chosen, key);
     if (before === undefined) return ok(failed);

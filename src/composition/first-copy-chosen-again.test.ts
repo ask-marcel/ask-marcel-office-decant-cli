@@ -255,3 +255,35 @@ describe('a plan chosen again on a day on which no list names it', () => {
     nothingLeft(world);
   });
 });
+
+describe('the name of a chat that nobody has', () => {
+  const beside = { chat: 'Nobody', siteUrl: SITE.webUrl, driveIds: [DOCS.id] };
+
+  it('takes no refused source that was chosen with it out of the file', async () => {
+    const world = worldOf();
+    world.refused.set(LIBRARIES, BUSY);
+
+    const first = await run(world, beside);
+
+    expect(first.exit).toBe(EXIT_DONE_WITH_FAILURES);
+    expect(first.shown.some((line) => line.includes('no chat of yours is named Nobody'))).toBe(true);
+    expect(missing(first)).toBe(`${NOT_COMPLETE} Projects`);
+    await comes(world, 'Projects/Documents');
+  });
+
+  it('goes when the list of the chats comes, after a day on which it was refused', async () => {
+    const world = worldOf();
+    world.refused.set('chats', BUSY);
+    world.refused.set(LIBRARIES, BUSY);
+    await run(world, beside);
+    expect(chosen(world).sources).toHaveLength(2);
+
+    world.refused.clear();
+    const said = await update(world);
+    expect(said.exit).toBe(EXIT_DONE_WITH_FAILURES);
+    expect(said.shown.some((line) => line.includes('no chat of yours is named Nobody'))).toBe(true);
+    expect(pathsUnder(world, 'Projects/Documents')).not.toHaveLength(0);
+    nothingLeft(world);
+    expect((await update(world)).exit).toBe(EXIT_DONE);
+  });
+});
