@@ -5,6 +5,8 @@ import { THREAD_FORM, attachmentOf, linkedOf, mapOf, retryOf, threadOf } from '.
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
 import { picturesMarkOf } from './brought-pictures.ts';
 import type { PicturesMark } from './brought-pictures.ts';
+import { carriedMarkOf } from './mended-notes.ts';
+import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -42,7 +44,8 @@ export type GroupState = {
   // reaching further back than this looks below the watermark too. Additive, like the ledger.
   readonly since?: string;
 } & PruneMark &
-  PicturesMark;
+  PicturesMark &
+  CarriedMark;
 
 export type GroupStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -81,6 +84,7 @@ export const parseGroupState = (raw: unknown): Result<GroupState, GroupStateErro
     since: readString(raw, 'since'),
     ...pruneMarkOf(raw),
     ...picturesMarkOf(raw),
+    ...carriedMarkOf(raw),
   });
 };
 
