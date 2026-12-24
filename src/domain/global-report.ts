@@ -1,3 +1,5 @@
+import type { NewSource, NewSources, SeenSource } from './new-sources.ts';
+import { oneLine } from './utilities/one-line.ts';
 import type { ReportEntry, ReportNotes } from './report.ts';
 import { renderNoteLists } from './report.ts';
 
@@ -23,6 +25,7 @@ export type GlobalRun = {
   // Why the ledger of those files would not read, when it would not: then `stuck` holds only what this
   // run let go.
   readonly stuckUnread?: string;
+  readonly newSources?: NewSources;
 };
 
 export const GLOBAL_REPORT_HEADING = '# What did not reach the knowledge base';
@@ -65,11 +68,74 @@ const stuckSection = (stuck: ReadonlyArray<ReportEntry>, unread: string | undefi
   return [STUCK_HEADING, '', unread === undefined ? STUCK_NOTE : unreadNote(unread, lines.length > 0), '', ...(lines.length === 0 ? [] : [...lines, ''])];
 };
 
+const NEW_HEADING = '## New, not copied';
+
+const WAIT_NOTE = 'You can open these too. Each one waits for the next look, because Microsoft did not say yet which site it has.';
+
+const NEW_NOTE = 'You can open these since the first look for new sources, and nothing of them is copied.';
+
+const KIND_WORDS: Readonly<Record<NewSource['kind'], string>> = {
+  team: 'Team',
+  group: 'Group inbox',
+  site: 'Site',
+  channel: 'Channel',
+  plan: 'Plan',
+  library: 'Library',
+  notebook: 'Notebook',
+};
+
+// Other people write the names.
+const seenLine = ({ kind, name }: SeenSource): string => `- ${KIND_WORDS[kind]}: ${oneLine(name)}`;
+
+const newLine = (source: NewSource): string => {
+  const above = source.parent === undefined ? '' : ` (${oneLine(source.parent.name)})`;
+  return `${seenLine(source)}${source.siteUrl === undefined || source.kind === 'site' ? '' : ', with its site'}${above}`;
+};
+
+// Said until the second look, so for a day, and no source of it is named: most were left out on purpose.
+const firstLookLine = ({ lookedAt, firstLook, failed }: NewSources): ReadonlyArray<string> => {
+  if (lookedAt !== firstLook.at || firstLook.notCopied === 0) return [];
+  const uncounted = failed.length === 0 ? '' : ` Microsoft gave no full list for: ${failed.join(', ')}.`;
+  const counted = firstLook.notCopied === 1 ? '1 source that you can open is' : `${firstLook.notCopied} sources that you can open are`;
+  return [`${counted} not copied. Each source that is new from now on gets a line here.${uncounted}`, ''];
+};
+
+const newSection = (sources: NewSources | undefined): ReadonlyArray<string> => {
+  if (sources === undefined) return [];
+  const listed = sources.new.length === 0 ? [] : [NEW_NOTE, '', ...sources.new.map(newLine), ''];
+  const waiting = sources.waiting.length === 0 ? [] : [WAIT_NOTE, '', ...sources.waiting.map(seenLine), ''];
+  const lines = [...firstLookLine(sources), ...listed, ...waiting];
+  return lines.length === 0 ? [] : [NEW_HEADING, '', ...lines];
+};
+
+// The report of a run with what a look found after it. The look ends after the run, so its section comes in later, at the
+// place that it has in a report written in one go.
+export const withNewSources = (report: string, sources: NewSources): string => {
+  const parts = report
+    .split(/\n(?=## )/)
+    .map((part) => part.trimEnd())
+    .filter((part) => !part.startsWith(`${NEW_HEADING}\n`));
+  const section = newSection(sources).join('\n').trimEnd();
+  const stale = parts.findIndex((part) => part.startsWith(`${STALE_HEADING}\n`));
+  const at = stale === -1 ? parts.length : stale;
+  return `${[...parts.slice(0, at), ...(section === '' ? [] : [section]), ...parts.slice(at)].join('\n\n')}\n`;
+};
+
 // Rewritten whole on every run rather than appended to, so it is always the current view. The history
 // of any one source is in that source's own `_sync-report.md`, which is still appended to.
 export const renderGlobalReport = (run: GlobalRun): string => {
   const opening = run.stopped === undefined ? [] : [stoppedLine(run.stopped), ''];
-  return [GLOBAL_REPORT_HEADING, '', `Written ${run.at}.`, '', ...opening, ...run.ran.flatMap(section), ...stuckSection(run.stuck ?? [], run.stuckUnread), ...staleTail(run.stale)]
+  return [
+    GLOBAL_REPORT_HEADING,
+    '',
+    `Written ${run.at}.`,
+    '',
+    ...opening,
+    ...run.ran.flatMap(section),
+    ...stuckSection(run.stuck ?? [], run.stuckUnread),
+    ...newSection(run.newSources),
+    ...staleTail(run.stale),
+  ]
     .join('\n')
     .trimEnd()
     .concat('\n');

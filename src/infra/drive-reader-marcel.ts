@@ -387,7 +387,7 @@ const CONTAINER_PATH = '/contentstorage/';
 
 const siteName = (name: string, webUrl: string): string => (webUrl.includes(CONTAINER_PATH) ? `${WORKSPACE_PREFIX}${name}` : name);
 
-const toSite = (value: unknown): ReadonlyArray<SiteSummary> => {
+export const toSite = (value: unknown): ReadonlyArray<SiteSummary> => {
   const id = readString(value, 'id');
   const name = readString(value, 'displayName') ?? readString(value, 'name');
   const webUrl = readString(value, 'webUrl') ?? '';

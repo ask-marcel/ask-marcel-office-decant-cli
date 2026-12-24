@@ -40,19 +40,19 @@ export const siteUrlOfLibrary = (libraryUrl: string): string | undefined => {
 // Two spellings of one address must not become two rows: Graph percent-encodes its paths, case
 // varies by source, and a trailing slash is optional. Comparison folds all three away. What is
 // handed back is the address as it was given, since that is the form that gets resolved.
-const comparable = (url: string): string => {
+export const comparableUrl = (url: string): string => {
   const address = addressOf(url);
   const rebuilt = address === undefined ? url : `${address.origin}/${address.segments.join('/')}`;
   return decoded(rebuilt).toLowerCase();
 };
 
 export const unlistedSiteUrls = (libraryUrls: ReadonlyArray<string>, known: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const seen = new Set(known.map(comparable));
+  const seen = new Set(known.map(comparableUrl));
   const found: string[] = [];
   for (const libraryUrl of libraryUrls) {
     const site = siteUrlOfLibrary(libraryUrl);
     if (site === undefined) continue;
-    const key = comparable(site);
+    const key = comparableUrl(site);
     if (seen.has(key)) continue;
     seen.add(key);
     found.push(site);

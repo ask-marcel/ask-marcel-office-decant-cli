@@ -64,6 +64,12 @@ import type { Files } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
+import { createLookForNew, readNewSources } from '../use-cases/look-for-new.ts';
+import { createTellNew } from '../use-cases/tell-new.ts';
+import type { TellNew } from '../use-cases/tell-new.ts';
+import type { Wait } from '../use-cases/ports/wait.ts';
+import type { OpenSourcesReader } from '../use-cases/ports/open-sources-reader.ts';
+import { createOpenSourcesFromCall } from '../infra/open-sources-marcel.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
 import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
@@ -82,7 +88,7 @@ import { createSyncTeam, teamRoot } from '../use-cases/sync-team.ts';
 import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { createSyncMailbox } from '../use-cases/sync-mailbox.ts';
-import { createWriteGlobalReport } from '../use-cases/write-global-report.ts';
+import { createReportNew, createWriteGlobalReport } from '../use-cases/write-global-report.ts';
 import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
 import type { SiteCache } from '../domain/site-cache.ts';
@@ -106,6 +112,8 @@ export type BuiltDeps = {
   readonly runSync: UpdateWhenStale;
   readonly runPrune: RunPrune;
   readonly getOne: GetOne;
+  // The look for new sources, for when the run let the knowledge base go.
+  readonly tellNew: TellNew;
   readonly logger: Logger;
 };
 
@@ -123,6 +131,8 @@ export type DepOverrides = {
   readonly notebook?: NotebookReader;
   readonly list?: ListReader;
   readonly plan?: PlanReader;
+  readonly openSources?: OpenSourcesReader;
+  readonly wait?: Wait;
   readonly prompt?: Prompt;
   readonly clock?: Clock;
   readonly progress?: Progress;
@@ -410,10 +420,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const syncPlan = createSyncPlan({ reader: plan, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const savedDrives = createSavedDrives(files, logger, config.kbRoot);
   const { cached: cachedSites, remember: rememberSites } = siteCacheAt(files, config.kbRoot, clock);
+  const newSources = async (): ReturnType<typeof readNewSources> => readNewSources({ files, logger, kbRoot: config.kbRoot });
+  // A run that is handed its drive reader, as a test is, never gets the real listings: they would ask Microsoft.
+  const openSources = overrides.openSources ?? (overrides.reader === undefined ? createOpenSourcesFromCall(createMarcelCall(api)) : undefined);
+  const savedChannels = createSavedChannels(files, config.kbRoot);
+  const wait: Wait = overrides.wait ?? (async (ms) => Bun.sleep(ms));
+  const looking = { files, clock, logger, wait, kbRoot: config.kbRoot, listSyncedSources, savedDrives, savedChannels };
+  const reportNew = createReportNew({ files, logger, kbRoot: config.kbRoot });
+  const showNew = (count: number): void => prompt.show(pickerView.newSources(count));
+  const telling = { newSources, report: reportNew, show: showNew, wait, logger };
+  const tellNew: TellNew = openSources === undefined ? async () => undefined : createTellNew({ ...telling, look: createLookForNew({ ...looking, reader: openSources }) });
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
-  const writeGlobalReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const writeGlobalReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck, newSources });
   // Said before the first line of the run, since each day the run counts depends on it.
   const warnOfZone = (): void => {
     if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);
@@ -444,7 +464,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     groups: group,
     todo,
     teams: team,
-    savedChannels: createSavedChannels(files, config.kbRoot),
+    savedChannels,
     cachedSites,
     rememberSites,
     ...sinceAt(files, logger, config.kbRoot, config.timezone),
@@ -494,5 +514,5 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     if (config.zoneWarning !== undefined) logger.error('zone.unknown', { warning: config.zoneWarning });
     return fetchOne(input);
   };
-  return { logger, runSync, runPrune, getOne };
+  return { logger, runSync, runPrune, getOne, tellNew };
 };

@@ -95,6 +95,8 @@ export const renderStillFresh = (minutesAgo: number, maxAgeMinutes: number): str
 export const renderSourceSeconds = (seconds: number, kind: string, name: string | undefined): string =>
   ['seconds:', seconds.toFixed(1), kind, ...(name === undefined ? [] : [name])].join(' ');
 
+export const renderNewSources = (count: number): string => `new sources: ${count}`;
+
 // A fixed start, so a caller finds the line among the summaries that also go to stdout.
 export const renderChangeFile = (path: string): string => `changes: ${path}`;
 
