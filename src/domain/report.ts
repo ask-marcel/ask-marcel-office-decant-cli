@@ -57,6 +57,9 @@ export const PROTECTED_REASON = 'locked with a password, so nothing could be rea
 // changes that, only its owner can. So it is left in place with this reason, and not tried again.
 export const NO_ACCESS_REASON = 'no access: you cannot open it at the source, ask its owner to share it with you';
 
+// A link into an organization whose files this tool does not read, whether the person is a guest there or not.
+export const OTHER_ORGANIZATION_REASON = 'it is in another organization, whose files this tool does not read';
+
 // The file a link led to is no longer there: deleted, moved, or no longer shared by that link.
 export const GONE_REASON = 'the link leads to no file: it was deleted or moved at the source, or the link was withdrawn';
 
