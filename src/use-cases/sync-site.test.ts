@@ -2161,7 +2161,9 @@ describe('a CSV whose table is too large for its note', () => {
     const done = await run({ reader: { pages: [{ items: [csv], skipped: 0, deltaLink: 'cursor-1' }], markdown: { [csv.id]: TEXT } } });
 
     expect(done.summary).toMatchObject({ converted: 1, skipped: 1, failed: 0 });
-    expect(done.notes?.skipped).toEqual([{ path: 'Projets/Seats.csv, the table (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' }]);
+    expect(done.notes?.skipped).toEqual([
+      { path: 'Projets/Seats.csv, the table (about 60,006 cells)', reason: 'its note was written without it, since it is too large: open the file itself to read it' },
+    ]);
     expect(stateAfter(done.files).drives['b!one']?.retry).toEqual({});
   });
 

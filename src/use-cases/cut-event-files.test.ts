@@ -298,7 +298,9 @@ describe('a file of an event whose note version 0.3.0 cut', () => {
     const first = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [SEATS] }, markdown: { 'id-Seats.csv': LARGE } });
 
     expect(files.written.get(`${FOLDER}/Seats.csv.md`)).toContain('Open the file itself to read it.');
-    expect(first.run.notes.skipped).toEqual([{ path: 'Offsite/Seats.csv, the table (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' }]);
+    expect(first.run.notes.skipped).toEqual([
+      { path: 'Offsite/Seats.csv, the table (about 60,006 cells)', reason: 'its note was written without it, since it is too large: open the file itself to read it' },
+    ]);
     expect([first.run.remark, first.run.summary.failed]).toEqual([undefined, 0]);
   });
 
