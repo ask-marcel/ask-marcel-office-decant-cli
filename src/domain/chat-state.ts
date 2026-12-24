@@ -4,6 +4,8 @@ import type { DayMessages } from './chat-document.ts';
 import type { ChatMessage } from './chat-message.ts';
 import { idHash } from './kb-path.ts';
 import { contentMark } from './item-change.ts';
+import { picturesMarkOf } from './brought-pictures.ts';
+import type { PicturesMark } from './brought-pictures.ts';
 import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
 import type { Result } from './result.ts';
@@ -69,7 +71,8 @@ export type ChatsState = {
   readonly chats: Readonly<Record<string, ChatRecord>>;
   // The chats a read left unfinished, by chat id, three runs at most on the same last message.
   readonly retry?: Attempts;
-} & PruneMark;
+} & PruneMark &
+  PicturesMark;
 
 export type ChatsStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -158,6 +161,7 @@ export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateErro
     chats: recordsOf(raw['chats'], chatOf),
     ...(retry === undefined ? {} : { retry }),
     ...pruneMarkOf(raw),
+    ...picturesMarkOf(raw),
   });
 };
 
