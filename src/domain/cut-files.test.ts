@@ -31,6 +31,7 @@ describe('the cards that lack a part of their file', () => {
     ['a workbook that is beside its card', 'Seats.xlsx', TABLE, true, false],
     ['a zip that is not on the disk', 'Old.zip', QUOTED, false, true],
     ['a saved mail, whose lost files no card shows', 'Talk.eml', 'Yes.', false, true],
+    ['a saved mail whose name is in capitals', 'Loud.EML', 'Yes.', false, true],
     ['a file with its whole text', 'Talk.msg', 'Yes.', false, false],
   ])('%s', (_, name, text, isHeld, expected) => {
     expect(lacksPart(`kb/_attachments/${name}.md`, text, new Set(isHeld ? [`kb/_attachments/${name}`] : []))).toBe(expected);
@@ -40,15 +41,27 @@ describe('the cards that lack a part of their file', () => {
 describe('a card that was asked for again', () => {
   const head = (day: string): string => `---\nread: ${day}\n---\n\n`;
 
+  const card = 'kb/_linked/Talk.eml.md';
+  const NONE = { before: [], now: [] };
+
   it.each([
     ['has its whole text now', QUOTED, 'Yes.\n\n> Shall we meet?', true],
-    ['could not be read before and has its text now', undefined, 'Yes.', true],
     ['has the same words', 'Yes.', 'Yes.', false],
     ['still lacks the mails it quotes', 'Yes.', QUOTED, false],
     ['still leads to the file for its table', TABLE, '_This sheet is too large for this note. Open the file itself to read it._', false],
     ['leads to the table beside it', TABLE, '_This sheet is too large for this note. Open the file beside this note to read it._', true],
   ])('%s', (_, before, now, expected) => {
-    expect(isRepaired(before === undefined ? undefined : head('a') + before, head('b') + now)).toBe(expected);
+    expect(isRepaired({ card, before: head('a') + before, now: head('b') + now }, NONE)).toBe(expected);
+  });
+
+  it.each([
+    ['one more file', ['kb/_linked/Talk/Seats.csv'], true],
+    ['the same files', [], false],
+    ['one more file of another card', ['kb/_linked/Talk two/Seats.csv'], false],
+  ])('has the same words and %s', (_, more, expected) => {
+    const before = ['kb/_linked/Talk/Plan.docx'];
+
+    expect(isRepaired({ card, before: 'Yes.', now: 'Yes.' }, { before, now: [...before, ...more] })).toBe(expected);
   });
 });
 
