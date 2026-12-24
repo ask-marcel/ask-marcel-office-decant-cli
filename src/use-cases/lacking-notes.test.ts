@@ -102,6 +102,23 @@ describe('a table or a mail of a library whose note lacks a part', () => {
     expect(second.run.remark).toBeUndefined();
   });
 
+  it('is asked for one time when it is a saved mail, and told as repaired only when it has more files now', async () => {
+    const outputs = [`${ROOT}/Documents/Fwd.eml/Fwd.eml.md`];
+    const entry = (id: string): DriveState['items'] => ({ [id]: { path: 'Fwd.eml', cTag: 'c1', outputs, modified: DATE } });
+    const words = 'Subject: Fwd\nContent-Type: multipart/mixed; boundary="B"\n\n--B\n\nHi\n--B';
+    const mails = [`${words}\nContent-Type: text/csv; name="Seats.csv"\n\na;b\n--B--`, `${words}--`];
+
+    for (const [at, remark] of ['1 file of Leads, copied before,', undefined].entries()) {
+      const files = copied({ items: entry('i5') });
+      files.written.set(`${ROOT}/Documents/Fwd.eml/Fwd.eml.md`, '---\npath: Fwd.eml\n---\n\nHi\n');
+      const mail = { ...ITEMS.i1, id: 'i5', name: 'Fwd.eml', path: 'Fwd.eml' };
+      const { run, reader, rows } = await sync(files, { items: { i5: mail }, bytes: { i5: new TextEncoder().encode(mails[at]) } });
+      expect([asked(reader), rows]).toEqual([['item:i5', 'bytes:i5'], []]);
+      expect(run.remark?.slice(0, 31)).toBe(remark);
+      expect(asked((await sync(files)).reader)).toStrictEqual([]);
+    }
+  });
+
   it('is not told as repaired when its new note still lacks the part, and is not asked for each day', async () => {
     const files = copied();
     const first = await sync(files, { markdown: { i1: TABLE } });
