@@ -173,4 +173,22 @@ describe('reading a Microsoft Team through the ask-marcel library', () => {
     expect(await reader.postMarkdown('team-1', 'c', '1757491200000')).toEqual({ ok: true, value: '### 2026-09-10 08:00 · Jane Doe\n\nThree options' });
     expect(recorded[0]).toEqual({ name: 'convert-team-channel-message-to-markdown', params: { teamId: 'team-1', channelId: 'c', messageId: '1757491200000' } });
   });
+
+  it.each([
+    ['2026-09-10T12:00:00Z', '2026-09-10T12:00:00Z'],
+    [null, undefined],
+  ])('a post that Teams says was deleted at %p answers %p', async (deletedDateTime, moment) => {
+    const { reader, recorded } = readerFor({ 'get-team-channel-message': [ok({ id: '1757491200000', deletedDateTime })] });
+
+    expect(await reader.postDeleted('team-1', 'c', '1757491200000')).toEqual({ ok: true, value: moment });
+    expect(recorded).toEqual([{ name: 'get-team-channel-message', params: { teamId: 'team-1', channelId: 'c', messageId: '1757491200000', select: 'id,deletedDateTime' } }]);
+  });
+
+  it('a question for a post that Teams refuses, or answers with no post, says nothing of it', async () => {
+    const refused = readerFor({ 'get-team-channel-message': [err({ type: 'api_error', status: 503, message: 'Graph is busy' })] });
+    const empty = readerFor({ 'get-team-channel-message': [ok({})] });
+
+    expect(await refused.reader.postDeleted('team-1', 'c', 'p')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph is busy' } });
+    expect(await empty.reader.postDeleted('team-1', 'c', 'p')).toEqual({ ok: false, error: { kind: 'permanent', message: 'Graph returned no post for p' } });
+  });
 });

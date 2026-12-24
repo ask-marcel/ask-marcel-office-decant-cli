@@ -17,6 +17,9 @@ export type TeamReaderSeed = {
   readonly failDelta?: TeamReaderError;
   // Only the posts named here fail to render, so one can fail while the rest land beside it.
   readonly failPosts?: ReadonlyArray<string>;
+  // The moment each deleted post was deleted, and the posts that this question is refused for.
+  readonly deleted?: Readonly<Record<string, string>>;
+  readonly failDeleted?: Readonly<Record<string, TeamReaderError>>;
 };
 
 // `days` is the day each read from the start was asked from, `all` when none: kept beside the calls,
@@ -48,6 +51,11 @@ export const createTeamReaderFake = (seed: TeamReaderSeed = {}): TeamReaderFake 
       const deltaLink = seed.deltaLinks?.[channelId];
       const posts = (cursor === undefined ? undefined : seed.postsFrom?.[cursor]) ?? seed.posts?.[channelId] ?? [];
       return ok({ posts, ...(deltaLink === undefined ? {} : { deltaLink }) });
+    },
+    postDeleted: async (teamId, channelId, postId) => {
+      calls.push(`postDeleted:${postId}`);
+      const refused = seed.failDeleted?.[postId];
+      return refused === undefined ? ok(seed.deleted?.[postId]) : err(refused);
     },
     postMarkdown: async (teamId, channelId, postId) => {
       calls.push(`postMarkdown:${postId}`);

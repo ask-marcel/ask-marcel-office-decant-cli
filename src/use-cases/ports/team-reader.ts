@@ -23,5 +23,7 @@ export type TeamReader = {
   // With no cursor and a day, Graph is asked only for the posts last changed on or after it. A cursor
   // already holds where it stands, so the day is not sent with one.
   readonly postsDelta: (teamId: string, channelId: string, cursor: string | undefined, since?: string) => Promise<Result<PostsDelta, TeamReaderError>>;
+  // The moment a post was deleted, or nothing for one that is there. Teams keeps a deleted post and says so.
+  readonly postDeleted: (teamId: string, channelId: string, postId: string) => Promise<Result<string | undefined, TeamReaderError>>;
   readonly postMarkdown: (teamId: string, channelId: string, postId: string) => Promise<Result<string, TeamReaderError>>;
 };

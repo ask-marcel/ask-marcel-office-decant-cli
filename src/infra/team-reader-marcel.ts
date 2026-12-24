@@ -1,6 +1,6 @@
 import { parsePostsDelta, withOwner } from '../domain/channel-post.ts';
 import type { ChannelPost } from '../domain/channel-post.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { TeamReader } from '../use-cases/ports/team-reader.ts';
 import type { MarcelCall } from './drive-reader-marcel.ts';
 import { everyPage, everyEntry } from './every-page.ts';
@@ -57,6 +57,11 @@ export const createTeamReaderFromCall = (call: MarcelCall): TeamReader => {
       const posts = await owned(pages.value.flatMap((page) => page.posts));
       const deltaLink = pages.value.findLast((page) => page.deltaLink !== undefined)?.deltaLink;
       return ok(deltaLink === undefined ? { posts } : { posts, deltaLink });
+    },
+    postDeleted: async (teamId, channelId, postId) => {
+      const raw = await call('get-team-channel-message', { teamId, channelId, messageId: postId, select: 'id,deletedDateTime' });
+      if (!raw.ok) return raw;
+      return readString(raw.value, 'id') === postId ? ok(readString(raw.value, 'deletedDateTime')) : err({ kind: 'permanent', message: `Graph returned no post for ${postId}` });
     },
     postMarkdown: async (teamId, channelId, postId) => {
       const raw = await call('convert-team-channel-message-to-markdown', { teamId, channelId, messageId: postId });
