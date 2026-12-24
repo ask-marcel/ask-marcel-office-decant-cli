@@ -213,6 +213,58 @@ describe('an answer of Microsoft that carries fewer bytes than the file has', ()
   });
 });
 
+// The library gives a text as words: it counts their bytes without a byte order mark, and it counts
+// 3 bytes for each byte that is no UTF-8.
+const words = (text: string): GraphAnswer => ok({ contentType: 'text/plain', size: Buffer.byteLength(text), text });
+
+describe('a text file that comes at most a byte order mark shorter than its size', () => {
+  it('is whole when it holds the mark alone', async () => {
+    const { graph, asked } = readerOf({ meta: ok({ size: 3 }), content: TO_REDIRECT, followed: [words('')] });
+
+    expect(await download(graph)).toEqual(words(''));
+    expect(asked).toEqual([FILE, CONTENT, REDIRECT, FILE]);
+  });
+
+  it('is whole when it holds the mark and words, and is asked for one time', async () => {
+    const { graph, asked } = readerOf({ meta: ok({ size: 8 }), content: TO_REDIRECT, followed: [words('Hello')] });
+
+    expect(await download(graph)).toEqual(words('Hello'));
+    expect(asked).toEqual([FILE, CONTENT, REDIRECT]);
+  });
+
+  it('is whole when a byte that is no UTF-8 makes up for a part of the mark', async () => {
+    const { graph, asked } = readerOf({ meta: ok({ size: 9 }), content: TO_REDIRECT, followed: [words('Hello\uFFFD')] });
+
+    expect(await download(graph)).toEqual(words('Hello\uFFFD'));
+    expect(asked).toEqual([FILE, CONTENT, REDIRECT]);
+  });
+
+  it('is asked for again when more than the mark is missing', async () => {
+    const { graph, asked } = readerOf({ meta: ok({ size: 9 }), content: TO_REDIRECT, followed: [words('Hello'), words('Hello you')] });
+
+    expect(await download(graph)).toEqual(words('Hello you'));
+    expect(asked).toEqual([FILE, CONTENT, REDIRECT, REDIRECT]);
+  });
+
+  it('is a read that failed when it is empty and its size is no mark, or when Microsoft rendered it', async () => {
+    const small = readerOf({ meta: ok({ size: 2 }), content: TO_REDIRECT, followed: [words('')] });
+    const large = readerOf({ meta: ok({ size: 4 }), content: TO_REDIRECT, followed: [words('')] });
+    const rendered = readerOf({ meta: ok({ size: 3 }), content: [words('')] });
+
+    expect(await download(small.graph)).toEqual(nothing('a file of 2 bytes'));
+    expect(await download(large.graph)).toEqual(nothing('a file of 4 bytes'));
+    expect(await rendered.graph.getBinary(`${CONTENT}?format=html`)).toEqual(nothing('a file of 3 bytes'));
+  });
+
+  it('is a rule for text only: a file of another kind is read again, and fails with 0 bytes', async () => {
+    const empty = readerOf({ meta: ok({ size: 3 }), content: TO_REDIRECT, followed: [bytes(0)] });
+    const short = readerOf({ meta: ok({ size: 8 }), content: TO_REDIRECT, followed: [bytes(5), bytes(8)] });
+
+    expect(await download(empty.graph)).toEqual(nothing('a file of 3 bytes'));
+    expect(await download(short.graph)).toEqual(bytes(8));
+  });
+});
+
 describe('every other answer', () => {
   it('passes as it came: a refusal, an address nobody was sent to, and an answer without a size', async () => {
     const refused = err({

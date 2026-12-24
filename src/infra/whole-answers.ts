@@ -27,6 +27,14 @@ const sizeOf = (answer: GraphAnswer): number | undefined => {
   return typeof size === 'number' ? size : undefined;
 };
 
+// The library decodes a text and counts the bytes of the words, so a byte order mark is missing from
+// the count. A text can be 1 or 2 bytes short too, when a byte that is no UTF-8 counts as 3. With no
+// words at all, only a file of the mark's own size can be whole.
+const BYTE_ORDER_MARK = 3;
+
+const lacksOnlyMark = (answer: GraphAnswer, length: number, size: number): boolean =>
+  answer.ok && isRecord(answer.value) && typeof answer.value['text'] === 'string' && (length === 0 ? size === BYTE_ORDER_MARK : size - length <= BYTE_ORDER_MARK);
+
 const redirectOf = (answer: GraphAnswer): string | undefined => {
   const address = answer.ok && isRecord(answer.value) ? answer.value['@microsoft.graph.downloadUrl'] : undefined;
   return typeof address === 'string' ? address : undefined;
@@ -66,16 +74,20 @@ export const withWholeAnswers = (graph: unknown): unknown => {
 
   // Only a file of a drive can really be empty, and its size says so. Even an empty notebook page
   // comes as the HTML around it, and a picture or an attached email of 0 bytes is none.
+  const emptyFile = async (item: string, rendered: boolean, answer: GraphAnswer): Promise<GraphAnswer> => {
+    const asked = await get(item);
+    if (!asked.ok) return asked;
+    const size = sizes.get(item);
+    const holdsNoWords = size === 0 || (size !== undefined && !rendered && lacksOnlyMark(answer, 0, size));
+    return holdsNoWords ? answer : nothingFor(fileOf(size));
+  };
+
   const wholeFile = async (item: string, rendered: boolean, answer: GraphAnswer, again: () => Promise<GraphAnswer>): Promise<GraphAnswer> => {
     const length = sizeOf(answer);
-    if (length === 0) {
-      const asked = await get(item);
-      if (!asked.ok) return asked;
-      const size = sizes.get(item);
-      return size === 0 ? answer : nothingFor(fileOf(size));
-    }
+    if (length === 0) return emptyFile(item, rendered, answer);
     const size = sizes.get(item);
-    return length === undefined || size === undefined || rendered || length >= size ? answer : settleShort(length, size, again);
+    if (length === undefined || size === undefined || rendered || length >= size) return answer;
+    return lacksOnlyMark(answer, length, size) ? answer : settleShort(length, size, again);
   };
 
   const whole = (path: string, answer: GraphAnswer, again: () => Promise<GraphAnswer>): GraphAnswer | Promise<GraphAnswer> => {
