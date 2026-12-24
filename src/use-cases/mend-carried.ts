@@ -1,12 +1,13 @@
 import { linkMembers } from '../domain/archive-members.ts';
-import { carriedMailsIn, unpackedArchivesIn } from '../domain/carried-mails.ts';
+import { carriedMailsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
 import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
 import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
 import { relativeTo } from '../domain/index-page.ts';
-import { oldLosses } from '../domain/library-hints.ts';
+import { inPlainWords, oldLosses } from '../domain/library-hints.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
+import { ok } from '../domain/result.ts';
 import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -21,7 +22,7 @@ export type MendCarriedDeps = {
 export type RefusedNote = { readonly note: string; readonly reason: string };
 
 export const unmended = (kbRoot: string, refused: ReadonlyArray<RefusedNote>): ReadonlyArray<ReportEntry> =>
-  refused.map(({ note, reason }) => ({ path: relativeTo(kbRoot, note), reason: `the quoted mails could not be put in its note: ${reason}` }));
+  refused.map(({ note, reason }) => ({ path: relativeTo(kbRoot, note), reason: `its note could not be repaired: ${reason}` }));
 
 export type Mended = { readonly mended: number; readonly refused: ReadonlyArray<RefusedNote> };
 
@@ -76,16 +77,26 @@ const mendMail = async (deps: MendCarriedDeps, mail: CarriedMail): Promise<Mende
   return text.ok ? written(deps, mail.note, better(old, text.value)) : unread(deps, mail.file, text.error.kind);
 };
 
-// The list of the files of the archive holds the first words of each. It is written before their notes, so a run
-// stopped between the two still finds the notes to do.
-const withList = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: ArchiveEntries, notes: ReadonlyArray<Read>): Promise<Mended> => {
+type Exchange = { readonly note: string; readonly old: string; readonly next: string };
+
+// What stopped the card of the archive, which holds words of its files too, or nothing.
+const mendCard = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: ArchiveEntries, notes: ReadonlyArray<Exchange>): Promise<Mended | undefined> => {
+  if (one.card === undefined) return undefined;
+  const card = await deps.files.readText(one.card);
+  if (!card.ok) return card.error.kind === 'not-found' ? undefined : refusedBy(one.card, card.error);
+  const list = renderZipManifest(one.archive.slice(one.archive.lastIndexOf('/') + 1), entries, entries.totalEntries);
+  const next = withArchiveText(card.value, one, list, notes);
+  const wrote = next === undefined ? ok(undefined) : await deps.files.writeText(one.card, next);
+  return wrote.ok ? undefined : refusedBy(one.card, wrote.error);
+};
+
+// The card is written before the notes, so a run stopped between the two still finds the notes to do.
+const withCard = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: ArchiveEntries, notes: ReadonlyArray<Exchange>): Promise<Mended> => {
   if (notes.length === 0) return NOTHING;
-  if (one.list !== undefined) {
-    const wrote = await deps.files.writeText(one.list, renderZipManifest(one.archive.slice(one.archive.lastIndexOf('/') + 1), entries, entries.totalEntries));
-    if (!wrote.ok) return refusedBy(one.list, wrote.error);
-  }
+  const stopped = await mendCard(deps, one, entries, notes);
+  if (stopped !== undefined) return stopped;
   const done: Mended[] = [];
-  for (const { note, text } of notes) done.push(await written(deps, note, text));
+  for (const { note, next } of notes) done.push(await written(deps, note, next));
   return together(done);
 };
 
@@ -102,9 +113,21 @@ const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise
   const files = new Map(held.map(({ entry, note }) => [entry.path, note]));
   const notes = held.flatMap(({ entry, note, text }) => {
     const next = lacksQuoted(text) ? better(text, linkMembers(unwrapSafelinks(entry.text ?? ''), entry.path, files)) : undefined;
-    return next === undefined ? [] : [{ note, text: next }];
+    return next === undefined ? [] : [{ note, old: text, next }];
   });
-  return together([refused, await withList(deps, one, entries.value, notes)]);
+  return together([refused, await withCard(deps, one, entries.value, notes)]);
+};
+
+// A table that was too large for its note, and a file of a zip that has no text, were told in words of the converter.
+// Nothing is missing on the disk, so only the sentence is exchanged, and it is not counted.
+const sayPlainly = async (deps: MendCarriedDeps, files: ReadonlyArray<string>): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, notesByTheirFile(files));
+  const done: Mended[] = [refused];
+  for (const { note, text } of read) {
+    const plain = inPlainWords(text);
+    if (plain !== text) done.push({ ...(await written(deps, note, plain)), mended: 0 });
+  }
+  return together(done);
 };
 
 // Version 0.3.0 cut the quoted earlier mails out of each mail that a zip or a saved mail carried. The mail itself
@@ -114,5 +137,6 @@ export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<st
   const done: Mended[] = [];
   for (const mail of carriedMailsIn(files)) done.push(await mendMail(deps, mail));
   for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive));
-  return together(done);
+  const { mended, refused } = together([...done, await sayPlainly(deps, files)]);
+  return { mended, refused: [...new Map(refused.map((one) => [one.note, one])).values()] };
 };

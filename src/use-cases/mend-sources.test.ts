@@ -145,7 +145,7 @@ describe('a sync after its carried mails were made whole', () => {
     const { done } = await after({ mended: 0, refused: [{ note: 'kb/Mailbox/a.md', reason: 'write-failed: full' }] });
 
     expect(done).toMatchObject({
-      value: { summary: { failed: 2 }, notes: { failed: [{ path: 'x' }, { path: 'Mailbox/a.md', reason: 'the quoted mails could not be put in its note: write-failed: full' }] } },
+      value: { summary: { failed: 2 }, notes: { failed: [{ path: 'x' }, { path: 'Mailbox/a.md', reason: 'its note could not be repaired: write-failed: full' }] } },
     });
   });
 
