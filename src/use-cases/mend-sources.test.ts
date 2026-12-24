@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'bun:test';
+import { emptyChatsState, serializeChatsState } from '../domain/chat-state.ts';
+import type { ChatsState } from '../domain/chat-state.ts';
+import { emptyGroupState, serializeGroupState } from '../domain/group-state.ts';
+import { emptyMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
+import type { ThreadRecord } from '../domain/mail-state.ts';
+import { ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import type { LoggerFake } from '../test-helpers/logger-fake.ts';
+import type { Mended } from './mend-carried.ts';
+import { createMendSources, createSyncMended } from './mend-sources.ts';
+import type { MendSources } from './mend-sources.ts';
+import type { SourceRun } from './sync-site.ts';
+
+const STATE = 'kb/Source/.sync-state.json';
+const MAIL = 'kb/Source/_attachments/Fwd/Offsite.eml';
+const FILES = [MAIL, `${MAIL}.md`];
+const CUT = '---\noriginal: ./Offsite.eml\n---\n\nYes.\n\n[Quoted reply chain removed — pass --keep-quoted true to include it]\n';
+
+const thread = (files?: ReadonlyArray<string>): ThreadRecord => ({
+  folder: 't',
+  conversationIds: ['c1'],
+  file: 'kb/Source/note.md',
+  messageIds: ['m1'],
+  lastMessage: '2026-05-12T09:31:00Z',
+  attachments: [],
+  inlineImages: [],
+  ...(files === undefined ? {} : { files }),
+});
+
+const chats = (zone?: string): ChatsState => ({
+  ...emptyChatsState(),
+  ...(zone === undefined ? {} : { zone }),
+  chats: {
+    c1: {
+      name: 'Offsite',
+      folder: 'Offsite',
+      kind: 'group',
+      lastMessageAt: '',
+      days: { '2026-12-20': { file: 'kb/a.md', hash: 'h', messages: 1, held: FILES }, '2026-12-21': { file: 'kb/b.md', hash: 'h', messages: 1 } },
+    },
+  },
+});
+
+const holding = (state: string, seed: FilesFakeSeed = {}): FilesFake => createFilesFake({ ...seed, texts: { [STATE]: state, [MAIL]: 'raw', [`${MAIL}.md`]: CUT } });
+
+const passOver = (files: FilesFake): { readonly pass: MendSources; readonly logger: LoggerFake } => {
+  const logger = createLoggerFake();
+  const reader = { localMarkdown: async () => ok('Yes.\n\n> Shall we meet?'), localArchive: async () => ok([]) };
+  return { pass: createMendSources({ files, logger, reader, kbRoot: 'kb' }), logger };
+};
+
+const markIn = (files: FilesFake): unknown => JSON.parse(files.written.get(STATE) ?? '').carriedMended;
+
+const MAILBOX = serializeMailboxState({ ...emptyMailboxState(), threads: { t1: thread(FILES) } });
+const STORES = {
+  attachments: serializeMailboxState({
+    ...emptyMailboxState(),
+    threads: { t1: thread() },
+    attachments: { h1: { name: 'Fwd.eml', paths: FILES, primary: `${MAIL}.md`, media: [] } },
+  }),
+  linked: serializeMailboxState({ ...emptyMailboxState(), threads: { t1: thread() }, linked: { i1: { paths: FILES } } }),
+};
+
+describe('the mails that a saved mail or a zip of a source carried', () => {
+  it('are made whole one time in a mailbox, a group inbox and the chats', async () => {
+    const cases: ReadonlyArray<readonly [keyof MendSources, string]> = [
+      ['mailbox', MAILBOX],
+      ['mailbox', STORES.attachments],
+      ['mailbox', STORES.linked],
+      ['group', serializeGroupState({ ...emptyGroupState('g1', 'Leads'), threads: { t1: thread(FILES) } })],
+      ['chats', serializeChatsState(chats('UTC'))],
+    ];
+    for (const [kind, state] of cases) {
+      const files = holding(state);
+      const { pass } = passOver(files);
+      expect(await pass[kind](STATE)).toEqual({ mended: 1, refused: [] });
+      expect(files.written.get(`${MAIL}.md`)).toContain('> Shall we meet?');
+      expect(markIn(files)).toBe(true);
+      files.written.set(`${MAIL}.md`, CUT);
+      expect(await pass[kind](STATE)).toEqual({ mended: 0, refused: [] });
+    }
+  });
+
+  it('are looked for again by the next run while the disk refuses a note', async () => {
+    const files = holding(MAILBOX, { failWritesMatching: MAIL });
+
+    expect((await passOver(files).pass.mailbox(STATE)).refused).toHaveLength(1);
+    expect(markIn(files)).toBeUndefined();
+  });
+
+  it('are left while a source has no state, one that cannot be read, or chats in a zone that is not known', async () => {
+    const none = createFilesFake();
+    const broken = holding('{');
+    const zone = holding(serializeChatsState(chats('Mars/Base')));
+
+    expect(await passOver(none).pass.mailbox(STATE)).toEqual({ mended: 0, refused: [] });
+    expect(await passOver(broken).pass.mailbox(STATE)).toEqual({ mended: 0, refused: [] });
+    expect(await passOver(zone).pass.chats(STATE)).toEqual({ mended: 0, refused: [] });
+    expect([...none.writeLog, ...broken.writeLog, ...zone.writeLog]).toStrictEqual([]);
+  });
+
+  it('are counted when the state could not be saved, and that is logged', async () => {
+    const files = holding(MAILBOX, { failWritesMatching: STATE });
+    const { pass, logger } = passOver(files);
+
+    expect((await pass.mailbox(STATE)).mended).toBe(1);
+    expect(logger.calls).toEqual([{ level: 'warn', event: 'mend.unsaved', meta: { path: STATE, cause: 'write-failed' } }]);
+  });
+});
+
+describe('a sync after its carried mails were made whole', () => {
+  const RUN: SourceRun = {
+    id: 'me',
+    kind: 'mailbox',
+    source: 'Mailbox',
+    summary: { converted: 2, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
+    notes: { skipped: [], failed: [{ path: 'x', reason: 'y' }], givenUp: [], archived: [] },
+  };
+  const after = async (
+    mended: Mended,
+    run: Result<SourceRun, string> = ok(RUN),
+    dryRun = false
+  ): Promise<{ readonly done: Result<SourceRun, string>; readonly looked: number }> => {
+    let looked = 0;
+    const first = async (): Promise<Mended> => {
+      looked += 1;
+      return mended;
+    };
+    return { done: await createSyncMended({ kbRoot: 'kb', mendFirst: first, sync: async () => run })({ dryRun }), looked };
+  };
+
+  it('says how many they were under its counts, below the line that it has itself', async () => {
+    const three = '3 files of Mailbox, copied before, lacked a part of their text. They were read again.';
+
+    expect((await after({ mended: 3, refused: [] })).done).toEqual(ok({ ...RUN, remark: three }));
+    expect((await after({ mended: 3, refused: [] }, ok({ ...RUN, remark: 'Nothing was missing.' }))).done).toMatchObject({ value: { remark: `Nothing was missing.\n${three}` } });
+    expect((await after({ mended: 0, refused: [] })).done).toStrictEqual(ok(RUN));
+  });
+
+  it('names a note that the disk refused as failed', async () => {
+    const { done } = await after({ mended: 0, refused: [{ note: 'kb/Mailbox/a.md', reason: 'write-failed: full' }] });
+
+    expect(done).toMatchObject({
+      value: { summary: { failed: 2 }, notes: { failed: [{ path: 'x' }, { path: 'Mailbox/a.md', reason: 'the quoted mails could not be put in its note: write-failed: full' }] } },
+    });
+  });
+
+  it('gives a sync that failed as it is, and looks at nothing in a dry run', async () => {
+    expect((await after({ mended: 1, refused: [] }, { ok: false, error: 'signed out' })).done).toEqual({ ok: false, error: 'signed out' });
+    expect((await after({ mended: 1, refused: [] }, ok(RUN), true)).looked).toBe(0);
+  });
+});
