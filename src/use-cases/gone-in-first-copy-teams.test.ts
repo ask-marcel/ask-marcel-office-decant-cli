@@ -215,6 +215,30 @@ describe('a post out of tries that never landed, when the read made for it is cu
     expect(noteAt(files, 'Post a.md')).toBeDefined();
     expect(ledger(files, TEAM)).toStrictEqual({});
   });
+
+  it('is written on that day when the cut read names it', async () => {
+    const files = createFilesFake();
+    const named = { posts: { c1: [post('a'), post('b')] }, postsFrom: { one: [] }, deltaLinks: { c1: 'one' } };
+    for (const hour of ['10', '11', '12', '13']) await teamRun(files, { now: `2026-09-10T${hour}:00:00Z`, seed: { ...named, failPosts: ['a'] } });
+
+    await teamRun(files, { now: '2026-09-11T10:00:00Z', seed: named, cutWhole: true });
+
+    expect(noteAt(files, 'Post a.md')).toBeDefined();
+    expect(ledger(files, TEAM)).toStrictEqual({});
+  });
+
+  it('of version 0.3.0 gets its channel when the cut read names it, although it does not render', async () => {
+    const files = createFilesFake();
+    const named = { posts: { c1: [post('a'), post('b')] }, postsFrom: { one: [] }, deltaLinks: { c1: 'one' } };
+    for (const hour of ['10', '11', '12', '13']) await teamRun(files, { now: `2026-09-10T${hour}:00:00Z`, seed: { ...named, failPosts: ['a'] } });
+    const state = JSON.parse(files.written.get(TEAM) ?? '{}') as { readonly retry: Readonly<Record<string, object>> };
+    files.written.set(TEAM, JSON.stringify({ ...state, retry: { a: { ...state.retry['a'], place: undefined } } }));
+
+    await teamRun(files, { now: '2026-09-11T10:00:00Z', seed: { ...named, failPosts: ['a'] }, cutWhole: true });
+
+    expect(ledger(files, TEAM)).toMatchObject({ a: { place: 'c1' } });
+    expect(ledger(files, TEAM)).not.toMatchObject({ a: { searchRefused: { c1: '2026-09-11' } } });
+  });
 });
 
 describe('a channel read again for an earlier day, when that read is cut short', () => {
@@ -227,6 +251,23 @@ describe('a channel read again for an earlier day, when that read is cut short',
     await teamRun(files, { now: '2026-09-11T10:00:00Z', since: '2026-09-01', seed: { ...both, posts: { c1: [post('b')] } }, cutWhole: true });
     await teamRun(files, { now: '2026-09-11T11:00:00Z', since: '2026-09-01', seed: both });
 
+    expect(noteAt(files, 'Post a.md')).toBeDefined();
+  });
+});
+
+describe('a prune of a channel whose first copy never came to its end', () => {
+  it.each([
+    ['cut short', { cutWhole: true }, []],
+    ['held for a post that does not render', {}, ['b']],
+  ])('%s: an earlier day by hand brings the posts before the prune', async (_why, turn, failPosts) => {
+    const files = createFilesFake();
+    const both = { posts: { c1: [post('a'), post('b', '2026-09-10T08:00:00Z')] }, deltaLinks: { c1: 'one' } };
+    await teamRun(files, { ...turn, now: '2026-09-10T10:00:00Z', since: '2026-09-09', seed: { ...both, failPosts } });
+    files.written.set(TEAM, JSON.stringify({ ...(JSON.parse(files.written.get(TEAM) ?? '{}') as object), prunedBefore: '2026-09-09' }));
+
+    const ran = await teamRun(files, { now: '2026-09-10T11:00:00Z', since: '2026-09-01', seed: both });
+
+    expect(ran.calls.filter((call) => call.startsWith('postsDelta'))).toHaveLength(1);
     expect(noteAt(files, 'Post a.md')).toBeDefined();
   });
 });
