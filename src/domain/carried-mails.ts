@@ -14,6 +14,8 @@ const NOT_FOUND = -1;
 
 const MAILS: ReadonlySet<string | undefined> = new Set(['eml', 'msg']);
 
+const ZIPS: ReadonlySet<string | undefined> = new Set(['zip']);
+
 const TABLES: ReadonlySet<string | undefined> = new Set(['csv']);
 
 const splitPath = (path: string): { readonly folder: string; readonly name: string } => {
@@ -44,11 +46,14 @@ export const unpackedArchivesIn = (files: ReadonlyArray<string>): ReadonlyArray<
     });
 };
 
-// Each note about a file that is beside it on the disk: of a table, of a file of an archive, and of the archive.
-export const notesByTheirFile = (files: ReadonlyArray<string>): ReadonlyArray<string> => [
-  ...besideTheirNote(files, TABLES).map(({ note }) => note),
-  ...unpackedArchivesIn(files).flatMap(({ notes, card }) => (card === undefined ? notes : [...notes, card])),
-];
+// A zip that a saved mail carried, whose note is beside it.
+export const carriedZipsIn = (files: ReadonlyArray<string>): ReadonlyArray<CarriedMail> => besideTheirNote(files, ZIPS);
+
+// Each note about a file that is on the disk: a table beside its note, and a file in an archive, with the card of the archive.
+export const notesByTheirFile = (files: ReadonlyArray<string>): { readonly beside: ReadonlyArray<string>; readonly inside: ReadonlyArray<string> } => ({
+  beside: besideTheirNote(files, TABLES).map(({ note }) => note),
+  inside: unpackedArchivesIn(files).flatMap(({ notes, card }) => (card === undefined ? notes : [...notes, card])),
+});
 
 type Exchanged = { readonly old: string; readonly next: string };
 

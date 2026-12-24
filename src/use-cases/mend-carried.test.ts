@@ -217,6 +217,7 @@ describe('a mail that a zip held, with its quoted mails cut', () => {
 });
 
 describe('the card of a zip that a message linked to', () => {
+  const NO_LISTS = ['# Other.zip\n\n1 files.\n\n- a\n', '# Papers.zip\n\nTwo papers.\n\n- a\n', '# Papers.zip\n\n2 files.\n\nNot here.\n'];
   const withLinked = (card: string): FilesFake => holding({ ...ZIP_NOTES, [CARD]: card });
 
   it('gets the whole text of the file it shows, and keeps its address and every other line', async () => {
@@ -240,8 +241,17 @@ describe('the card of a zip that a message linked to', () => {
     }
   });
 
+  it('is exchanged also when the file it shows is not the first one that is made whole', async () => {
+    const second = 'kb/Mail/_attachments/Papers/in/Venue.eml.md';
+    const texts = { ...ZIP_NOTES, [second]: noteOf('zip_entry: in/Venue.eml', `The barn.\n\n${CUT}`), [CARD]: linkedWith(`The barn.\n\n${CUT}`) };
+    const files = holding(texts);
+    await mend(files, Object.keys(texts), { localArchive: async () => ok([...ENTRIES, { path: 'in/Venue.eml', text: 'The barn, all of it.' }]) });
+
+    expect(files.written.get(CARD)).toBe(linkedWith('The barn, all of it.'));
+  });
+
   it('stays as it is when it shows another file, a reason, or words that somebody added, and when it is gone', async () => {
-    for (const card of [linkedWith('a page'), HEAD_LINKED, linkedWith(`Yes.\n\n${CUT}\n\nMy own words.`), '# Papers.zip\n\nPapers of the offsite.\n']) {
+    for (const card of [linkedWith('a page'), HEAD_LINKED, linkedWith(`Yes.\n\n${CUT}\n\nMy own words.`), '# Papers.zip\n\nPapers of the offsite.\n', ...NO_LISTS]) {
       const files = withLinked(card);
       expect((await mend(files, HELD_ZIP)).done.mended).toBe(1);
       expect(files.written.get(CARD)).toBe(card);
@@ -277,9 +287,15 @@ describe('a table that was too large for its note, with its file on the disk', (
     const { done, read } = await mend(files, [...files.written.keys()]);
 
     expect([done, read]).toEqual([{ mended: 0, refused: [] }, []]);
-    expect(files.written.get(`${CSV}.md`)).toBe(noteOf('original: ./Seats.csv', PLAIN));
+    expect(files.written.get(`${CSV}.md`)).toBe(noteOf('original: ./Seats.csv', PLAIN.replace('Open the file itself', 'Open the file beside this note')));
     expect(files.written.get(ROWS)).toBe(noteOf('zip_entry: Rows.csv', PLAIN));
     expect(files.written.get(CARD)).toBe(linkedWith(PLAIN));
+  });
+
+  it('is told to the caller when the disk does not give its note', async () => {
+    const files = holding({ [CSV]: 'raw', [`${CSV}.md`]: TABLE }, { failReadWith: { kind: 'read-failed', path: CSV, message: 'locked' } });
+
+    expect((await mend(files, [CSV, `${CSV}.md`])).done.refused).toEqual([{ note: `${CSV}.md`, reason: 'read-failed: locked' }]);
   });
 
   it('keeps its note when its file is not on the disk, since the table is still missing then', async () => {
@@ -287,5 +303,48 @@ describe('a table that was too large for its note, with its file on the disk', (
     await mend(files, [`${CSV}.md`]);
 
     expect(files.writeLog).toStrictEqual([]);
+  });
+});
+
+describe('the empty note of a zip that a saved mail carried', () => {
+  const INNER = 'kb/Docs/Fwd.eml/Papers.zip';
+  const EMPTY = '---\nsource: https://example.com/x\noriginal: ./Papers.zip\n---\n';
+
+  it('gets what was read out of each file in the zip, one time', async () => {
+    const files = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY });
+    const { done, read } = await mend(files, [...files.written.keys()]);
+
+    expect([done, read]).toEqual([{ mended: 1, refused: [] }, [INNER]]);
+    expect(files.written.get(`${INNER}.md`)).toBe(noteOf('original: ./Papers.zip', `2 files.\n\n## in/Offsite.eml\n\n${WHOLE} [page](Page.html)\n\n## in/Page.html\n\na page`));
+    expect((await mend(files, [...files.written.keys()])).read).toStrictEqual([]);
+  });
+
+  it('sends its reader to the zip beside it for a table that is too large', async () => {
+    const files = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY });
+    await mend(files, [INNER, `${INNER}.md`], {
+      localArchive: async () => ok([{ path: 'a.csv', text: '_This sheet is too large for this note. Open the file itself to read it._' }]),
+    });
+
+    expect(files.written.get(`${INNER}.md`)).toContain('Open the file beside this note to read it.');
+  });
+
+  it('says so when the zip does not open, and stays when it is gone, has words or cannot be written', async () => {
+    const localArchive = async (): Promise<Result<never, { readonly kind: 'permanent'; readonly message: string }>> =>
+      err({ kind: 'permanent', message: 'not a valid zip archive' });
+    const files = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY });
+    await mend(files, [INNER, `${INNER}.md`], { localArchive });
+    expect(files.written.get(`${INNER}.md`)).toBe(
+      noteOf('original: ./Papers.zip', '_This zip could not be opened: it is damaged, or a password closes it. Open the file beside this note._')
+    );
+
+    const full = noteOf('original: ./Papers.zip', 'My own words.');
+    const others: ReadonlyArray<Readonly<Record<string, string>>> = [{ [INNER]: 'raw' }, { [INNER]: 'raw', [`${INNER}.md`]: full }];
+    for (const texts of others) {
+      const kept = holding(texts);
+      expect((await mend(kept, [INNER, `${INNER}.md`])).done).toEqual({ mended: 0, refused: [] });
+      expect(kept.writeLog).toStrictEqual([]);
+    }
+    const locked = holding({ [INNER]: 'raw', [`${INNER}.md`]: EMPTY }, { failWritesMatching: INNER });
+    expect((await mend(locked, [INNER, `${INNER}.md`])).done.refused).toHaveLength(1);
   });
 });

@@ -326,10 +326,11 @@ describe('a text file that a saved email carried', () => {
 
     names.push(
       'application/pdf\r\nContent-Disposition: attachment; filename*1*=%C3%A9; filename*0*=UTF-8\'\'Caf; filename*2=" 100%.pdf"',
-      'application/pdf; name*0="long "; name*1="name.pdf"'
+      'application/pdf; name*0="long "; name*1="name.pdf"',
+      "text/csv; name*0*=gb18030''%BB%E1; name*1*='a'=41.csv"
     );
 
-    expect(names.map((type) => partOf(`Content-Type: ${type}`).parts[0]?.name)).toStrictEqual(['Café a=b.csv', 'Café.txt', 'Café 100%.pdf', 'long name.pdf']);
+    expect(names.map((type) => partOf(`Content-Type: ${type}`).parts[0]?.name)).toStrictEqual(['Café a=b.csv', 'Café.txt', 'Café 100%.pdf', 'long name.pdf', "会'a'=41.csv"]);
   });
 
   it('comes out of a part inside a part, and beside a message in two forms', () => {
@@ -344,6 +345,7 @@ describe('a text file that a saved email carried', () => {
     const csv = (charset: string): ReadonlyArray<string> => [`Content-Type: text/csv; name="a.csv"${charset}`, 'Content-Transfer-Encoding: base64', '', 'Q2Fm6Q=='];
 
     expect(readMime(multipart(TEXT, csv('; charset="ISO-8859-1"'))).parts[0]?.bytes).toEqual(new TextEncoder().encode('Café'));
+    expect(readMime(multipart(TEXT, ['Content-Type: application/pdf; charset=iso-8859-1', 'Content-Transfer-Encoding: base64', '', 'Q2Fm6Q=='])).parts[0]?.bytes).toHaveLength(4);
     expect(readMime(multipart(TEXT, csv(''))).parts[0]?.bytes).toEqual(new Uint8Array([67, 97, 102, 0xe9]));
     expect(readMime(multipart(TEXT, csv('; charset=UTF-8'))).parts[0]?.bytes).toEqual(new Uint8Array([67, 97, 102, 0xe9]));
   });

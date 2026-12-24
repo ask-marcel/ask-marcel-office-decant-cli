@@ -956,7 +956,7 @@ many files were repaired. A run that stops goes on in the next one. A file that 
 Each saved mail (`.eml`) of a library is asked for one more time, since 0.3.0 lost the text files that it carried (`.csv`, `.txt`,
 `.html`) and the note does not show that. One that is written in HTML only had its raw HTML in the note. A large
 CSV file in a zip or in a saved mail is on your disk in full, so its note only says it in plain words: open the file itself.
-A saved HTML mail that was attached to a mail keeps its old note.
+The empty note of a zip in a saved mail gets the text of the files in the zip, from your disk. A saved HTML mail that was attached to a mail keeps its old note.
 
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are

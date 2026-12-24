@@ -126,6 +126,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A saved mail (`.eml`) keeps each text file that it carried**, for example a `.csv`, a `.txt`, an `.ics` or an `.html` file,
   a second text, and a second file of the same name. Before, they were missing without a word. The first update asks one time for each
   saved mail of a library again.
+- **A zip that a saved mail carried has a note with the text of each file in it.** Before, that note was empty. A zip that does not
+  open has a note that says so. The first update fills the empty notes from your disk.
 - **The note of a saved mail (`.eml`) that is written in HTML only can be read now.** Before, it held the raw HTML. The first
   update repairs those of a library. One that was attached to a mail keeps its old note.
 - **The first update after 0.3.0 looks one time for mail that 0.3.0 did not copy.** It reads the list of the whole
