@@ -31,6 +31,7 @@ import type { Files, FilesError } from './ports/files.ts';
 import { placeDataPictures, placeImages } from './place-images.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import { carriedText } from './carried-text.ts';
 import { savedMailText } from './saved-mail-text.ts';
 import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
@@ -330,7 +331,7 @@ const writeParts = async (context: Context, folder: string, parts: ReadonlyArray
     const wrote = await context.deps.files.writeBytes(`${folder}/${name}`, part.bytes);
     if (!wrote.ok) return wrote;
     written.push(`${folder}/${name}`);
-    const text = await context.deps.reader.localMarkdown(`${folder}/${name}`);
+    const text = await carriedText(context.deps.reader, `${folder}/${name}`);
     if (!text.ok) continue;
     const wroteText = await context.deps.files.writeText(`${folder}/${name}.md`, kbDocument({ ...context.stamp, original: `./${name}` }, besideTheNote(text.value)));
     context.tooLarge.push(...largeSheets(text.value).map((sheet) => `${part.name}: ${sheet}`));
