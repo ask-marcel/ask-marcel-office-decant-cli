@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { err } from '../domain/result.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { emptyChatsState, serializeChatsState } from '../domain/chat-state.ts';
 import { emptyMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
@@ -112,6 +113,6 @@ describe('the wired run, when linked files were refused before', () => {
       { type: 'api_error', status: 403, message: 'accessDenied' }
     );
 
-    expect([...asked].sort()).toEqual(['own', 'shared']);
+    expect([...asked].sort(compareText)).toEqual(['own', 'shared']);
   });
 });
