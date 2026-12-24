@@ -129,7 +129,9 @@ const SHARED_LINK = 'a link to a shared file, not the file: when the message tex
 // takes the extension of that kind.
 type Addressed = { readonly hash: string; readonly rendered?: string; readonly name?: string };
 
-const addressOf = async (deps: FileDeps, messageId: string, attachment: MailAttachment): Promise<Result<Addressed, MailReaderError>> => {
+type ReadAddress = Result<Addressed, MailReaderError>;
+
+const addressOf = async (deps: FileDeps, messageId: string, attachment: MailAttachment): Promise<ReadAddress> => {
   if (attachment.kind !== 'item') {
     const raw = await deps.reader.attachmentBytes(messageId, attachment.id);
     return raw.ok ? ok({ hash: contentHash(raw.value), name: namedForBytes(attachment.name, raw.value) }) : raw;
@@ -162,10 +164,15 @@ type Placing = {
   // The contents this write converted, so a file that landed without a part of it is asked for one
   // time in a write, however many messages carried it.
   readonly converted: Set<string>;
+  // What the card of each name stands for in this write: the content address of an attached mail, or
+  // `UNREAD` for a mail that this write could not read.
+  readonly standsFor: Map<string, string>;
 };
 
+const UNREAD = 'unread';
+
 // One file as a message carried it, and the name it was written under before, when it was.
-type Arrival = { readonly messageId: string; readonly attachment: MailAttachment; readonly recorded?: string };
+type Arrival = { readonly messageId: string; readonly attachment: MailAttachment; readonly recorded?: string; readonly address?: ReadAddress };
 
 // A name is held once for the thread, however many files ask for it.
 const reserve = (placing: Placing, name: string): string => {
@@ -199,7 +206,7 @@ const placeAttachment = async (deps: FileDeps, place: FilePlace, placing: Placin
     const asName = reserve(placing, nameOf(place, placing, typed));
     return { asName, paths: [], skipped: { path: attachment.name, reason: tooLargeReason(place.maxBytes) } };
   }
-  const address = await addressOf(deps, messageId, typed.attachment);
+  const address = arrival.address ?? (await addressOf(deps, messageId, typed.attachment));
   if (!address.ok) {
     const failed = { path: attachment.name, reason: `${address.error.kind}: ${address.error.message}` };
     if (arrival.recorded !== undefined) return keptAs(placing, arrival.recorded, failed);
@@ -229,10 +236,11 @@ const placeContent = async (deps: FileDeps, place: FilePlace, placing: Placing, 
     if (inline) reserve(placing, nameOf(place, placing, typed));
     return { asName: seen.name, paths: seen.paths, primary: seen.primary, picture: inline ? seen.primary : undefined, media: seen.media, note: seen.lost, hash };
   }
-  const renewed = earlierRendering(placing, arrival);
+  const renewed = earlierRendering(placing, arrival, hash);
   placing.converted.add(hash);
   const fresh = freshOf(place, placing, arrived, seen, renewed?.name);
   if (inline) return convertPicture(deps, place, placing, fresh);
+  placing.standsFor.set(fresh.asName, hash);
   const placed = await convertAttached(deps, place, placing, fresh);
   if (renewed !== undefined && placed.kept !== true) delete placing.store[renewed.hash];
   return placed;
@@ -259,9 +267,11 @@ const freshOf = (place: FilePlace, placing: Placing, arrived: Arrived, seen: Att
 // An attached mail is known by the text the library makes of it, and a new version of the library can make
 // more of the same mail. One that a message brought before, and whose text is another one now, is that mail
 // again: it keeps its name, where a second name would leave the thread with a new file and the first one gone.
-const earlierRendering = (placing: Placing, arrival: Arrival): { readonly hash: string; readonly name: string } | undefined => {
+// Not when the name stands for another mail in this write, which would lose its card.
+const earlierRendering = (placing: Placing, arrival: Arrival, content: string): { readonly hash: string; readonly name: string } | undefined => {
   if (arrival.attachment.kind !== 'item' || arrival.recorded === undefined) return undefined;
-  const found = Object.entries(placing.store).find(([hash, record]) => record.name === arrival.recorded && !placing.converted.has(hash));
+  if ((placing.standsFor.get(arrival.recorded) ?? content) !== content) return undefined;
+  const found = Object.entries(placing.store).find(([address, record]) => record.name === arrival.recorded && address !== content);
   return found === undefined ? undefined : { hash: found[0], name: found[1].name };
 };
 
@@ -418,7 +428,7 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   const { attachment, arrival } = carrying;
   // Named as this write named it already, for a message held twice, as a mail copied to two folders.
   const recorded = tally.names[arrival] ?? place.names?.[arrival];
-  const placed = await placeAttachment(deps, place, placing, { messageId: carrying.messageId, attachment, recorded }, stamp);
+  const placed = await placeAttachment(deps, place, placing, { messageId: carrying.messageId, attachment, recorded, address: carrying.address }, stamp);
   addAll(tally.paths, placed.paths);
   // Dropped entirely, and not reported: a file nothing can read, named by a machine id, is the
   // decoration a sharing notification is built from. It gets no card and no line in the thread,
@@ -435,38 +445,72 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
 };
 
 // A file as one message carried it, and the arrival it is known by.
-type Carrying = { readonly messageId: string; readonly attachment: MailAttachment; readonly arrival: string };
+type Carrying = { readonly messageId: string; readonly attachment: MailAttachment; readonly arrival: string; readonly address?: ReadAddress };
+
+// A message with the files it carries, or what refused their list.
+type Listed = { readonly part: ThreadPart; readonly carried: Result<ReadonlyArray<Carrying>, MailReaderError> };
+
+const listFiles = async (deps: FileDeps, place: FilePlace, part: ThreadPart): Promise<Listed> => {
+  const { message } = part;
+  const listed = await deps.reader.attachments(message.id);
+  if (!listed.ok) return { part, carried: listed };
+  const carried: Carrying[] = [];
+  const counted = new Map<string, number>();
+  for (const attachment of listed.value) {
+    const nth = counted.get(attachment.name) ?? 0;
+    counted.set(attachment.name, nth + 1);
+    // An attached mail is read here, before a file is placed, and not a second time.
+    const read = attachment.kind === 'item' && attachment.size <= place.maxBytes;
+    const address = read ? await addressOf(deps, message.id, attachment) : undefined;
+    carried.push({ messageId: message.id, attachment, arrival: arrivalOf(message, attachment.name, nth), address });
+  }
+  return { part, carried: ok(carried) };
+};
+
+// The cards that this write leaves as they are, whatever the order of the messages: those of the mails that
+// the thread holds with the same text, and those of the mails that it could not read.
+const standing = (place: FilePlace, store: Readonly<Record<string, AttachmentRecord>>, messages: ReadonlyArray<Listed>): Map<string, string> => {
+  // An attached mail that was read stands by its text, and one that was not by the name it had.
+  const ofMail = ({ arrival, address }: Carrying): readonly [string | undefined, string] =>
+    address?.ok === true ? [store[address.value.hash]?.name, address.value.hash] : [place.names?.[arrival], UNREAD];
+  const cards = messages.flatMap(({ part, carried }) => {
+    if (!carried.ok) return recordedFor(place, part.message).map(([, name]) => [name, UNREAD] as const);
+    return carried.value.filter((carrying) => carrying.address !== undefined).map(ofMail);
+  });
+  return new Map(cards.flatMap(([name, content]) => (name === undefined ? [] : [[name, content] as const])));
+};
 
 // A file is as old as the message that brought it, and from its sender. The stamp of the thread says
 // that of its last message, which a file inside a zip got when the whole thread was written at once.
 const stampOf = (stamp: DocumentStamp, message: MailMessage): DocumentStamp => ({ ...stamp, lastModified: message.received, modifiedBy: message.from?.name });
 
-const placeMessage = async (deps: FileDeps, place: FilePlace, placing: Placing, part: ThreadPart, stamp: DocumentStamp, tally: Tally): Promise<void> => {
-  const listed = await deps.reader.attachments(part.message.id);
+const placeMessage = async (deps: FileDeps, place: FilePlace, placing: Placing, listed: Listed, stamp: DocumentStamp, tally: Tally): Promise<void> => {
+  const { part, carried } = listed;
   // Every file the message carried before keeps its name and its files: none is taken for gone.
-  if (!listed.ok) {
-    tally.failed.push({ path: `message ${part.message.id}`, reason: `could not list what it carried: ${listed.error.message}` });
-    tally.unlisted.push(listed.error.kind);
+  if (!carried.ok) {
+    tally.failed.push({ path: `message ${part.message.id}`, reason: `could not list what it carried: ${carried.error.message}` });
+    tally.unlisted.push(carried.error.kind);
     for (const [arrival, name] of recordedFor(place, part.message)) {
       tally.names[arrival] = name;
       tally.unread.push(`${place.here}/${ATTACHMENTS_FOLDER}/${name}`);
     }
     return;
   }
-  const carried: MessageFile[] = [];
-  const counted = new Map<string, number>();
-  for (const attachment of listed.value) {
-    const nth = counted.get(attachment.name) ?? 0;
-    counted.set(attachment.name, nth + 1);
-    const carrying = { messageId: part.message.id, attachment, arrival: arrivalOf(part.message, attachment.name, nth) };
+  const files: MessageFile[] = [];
+  for (const carrying of carried.value) {
     const file = await placeCarried(deps, place, placing, carrying, stamp, tally);
-    if (file !== undefined) carried.push(file);
+    if (file !== undefined) files.push(file);
   }
-  tally.byMessage[part.message.id] = carried;
+  tally.byMessage[part.message.id] = files;
 };
 
 export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: ReadonlyArray<ThreadPart>, stamp: DocumentStamp): Promise<AttachmentTally> => {
   const store = heldBy(place.stored, place.here);
+  // Graph reports `hasAttachments: false` for a message whose only attachment is an inline image, so
+  // a signature or a pasted screenshot would never be listed at all. A body showing a picture it does
+  // not carry is the other half of the question, and asking it costs nothing on a message with neither.
+  const messages: Listed[] = [];
+  for (const part of parts.filter((candidate) => candidate.message.hasAttachments || carriesInlineImage(candidate.body))) messages.push(await listFiles(deps, place, part));
   // Pictures shown inside message bodies, which the whole mailbox shares, seeded with what earlier
   // threads stored so a signature logo is written once rather than once per conversation. The names
   // the thread's files hold come first, so a new file never takes one: a name that came free when its
@@ -478,6 +522,7 @@ export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: Rea
     // run moves it, and its name with it.
     taken: [...Object.values(place.names ?? {}), ...Object.values(store).map((record) => record.name), ...namesHeldIn(`${place.here}/${ATTACHMENTS_FOLDER}`, place.held)],
     converted: new Set(),
+    standsFor: standing(place, store, messages),
   };
   // A signature logo rides on every message of a thread, so the same file is offered many times.
   // Every offer is fetched and hashed rather than recognised beforehand by its name and length: a
@@ -485,12 +530,7 @@ export const attachmentsOf = async (deps: FileDeps, place: FilePlace, parts: Rea
   // count untouched would pass for the version before it. The content address then dedupes the
   // repeat, here and across every other thread, so the bytes are paid for and the conversion is not.
   const tally: Tally = { paths: [], media: [], skipped: [], failed: [], byMessage: {}, names: {}, unread: [], unlisted: [] };
-  // Graph reports `hasAttachments: false` for a message whose only attachment is an inline image, so
-  // a signature or a pasted screenshot would never be listed at all. A body showing a picture it does
-  // not carry is the other half of the question, and asking it costs nothing on a message with neither.
-  for (const part of parts.filter((candidate) => candidate.message.hasAttachments || carriesInlineImage(candidate.body))) {
-    await placeMessage(deps, place, placing, part, stampOf(stamp, part.message), tally);
-  }
+  for (const listed of messages) await placeMessage(deps, place, placing, listed, stampOf(stamp, listed.part.message), tally);
   // A thread written before the names were kept cannot tell what a failure was: none of its files is
   // taken for gone until a write that reads everything.
   if (place.names === undefined && tally.failed.length > 0) tally.unread.push(`${place.here}/${ATTACHMENTS_FOLDER}`);
