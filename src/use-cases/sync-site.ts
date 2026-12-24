@@ -61,6 +61,8 @@ import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SaveState, SavesState } from './paced-states.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader, DriveReaderError, DriveSummary } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -77,6 +79,8 @@ import type { SetAside, WriteDown } from './put-aside.ts';
 export const STATE_FILE_NAME = '.sync-state.json';
 
 export type SyncSiteDeps = {
+  // How the state is saved after each item. Absent, it is written each time.
+  readonly saveState?: SaveState;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
   readonly lastTries?: LastTries;
   readonly reader: DriveReader;
@@ -251,7 +255,7 @@ export const createSyncSite =
       await writeLibraryIndex(deps, input, drive, state);
     }
     const finished = { ...state, lastRun: deps.clock.nowIso() };
-    const saved = await save(deps.files, statePath, finished, input.dryRun);
+    const saved = await save(deps, statePath, finished, input.dryRun);
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
@@ -326,9 +330,9 @@ const writeMembers = async (deps: SyncSiteDeps, input: ResolvedInput): Promise<v
   if (!written.ok) deps.logger.warn('members.failed', { siteId: input.site.id, cause: written.error.kind });
 };
 
-const save = async (files: Files, path: string, state: SiteState, dryRun: boolean): Promise<Result<void, StepError>> => {
+const save = async (deps: SavesState, path: string, state: SiteState, dryRun: boolean): Promise<Result<void, StepError>> => {
   if (dryRun) return ok(undefined);
-  const written = await files.writeText(path, serializeSiteState(state));
+  const written = await saveStateWith(deps, path, () => serializeSiteState(state));
   return written.ok ? ok(undefined) : { ok: false, error: { step: 'saveState', cause: written.error.kind, message: written.error.message } };
 };
 
@@ -415,7 +419,7 @@ const resumeQueue = async (
   deps.logger.info('sync.resuming', { driveId: queue.driveId, pending: queue.known.pending.length });
   if (queue.known === queue.held) return ok({ state, unplaced });
   const next = withDrive(state, queue.driveId, queue.known);
-  const saved = await save(deps.files, statePath, next, input.dryRun);
+  const saved = await save(deps, statePath, next, input.dryRun);
   return saved.ok ? ok({ state: next, unplaced }) : saved;
 };
 
@@ -477,7 +481,7 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
   const next = withDrive(state, drive.id, queued);
-  const saved = await save(deps.files, statePath, next, input.dryRun);
+  const saved = await save(deps, statePath, next, input.dryRun);
   return saved.ok ? ok({ state: next, unplaced }) : saved;
 };
 
@@ -638,7 +642,7 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
         return false;
       }
       const advanced = withDrive(current, drive.id, { ...done.update(held), pending: held.pending.filter((queued) => queued !== work) });
-      const saved = done.left === true ? ok(undefined) : await save(deps.files, statePath, advanced, input.dryRun);
+      const saved = done.left === true ? ok(undefined) : await save(deps, statePath, advanced, input.dryRun);
       if (!saved.ok) {
         unsaved = saved;
         return false;

@@ -31,6 +31,8 @@ import { threadIdOf } from '../domain/thread-id.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
 import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SaveState } from './paced-states.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
 import type { Clock } from './ports/clock.ts';
@@ -61,6 +63,8 @@ const KIND = 'group' as const;
 export const GROUP_STATE_FILE = '.sync-state.json';
 
 export type SyncGroupDeps = {
+  // How the state is saved after each item. Absent, it is written each time.
+  readonly saveState?: SaveState;
   // How the one try a day of an item out of tries is made. Absent, it is made like any other.
   readonly lastTries?: LastTries;
   readonly reader: GroupReader;
@@ -284,7 +288,7 @@ const owing = (deps: SyncGroupDeps, state: GroupState, threadId: string, done: R
 };
 
 const save = async (deps: SyncGroupDeps, path: string, state: GroupState): Promise<Result<undefined, StepError>> => {
-  const written = await deps.files.writeText(path, serializeGroupState({ ...state, lastRun: deps.clock.nowIso() }));
+  const written = await saveStateWith(deps, path, () => serializeGroupState({ ...state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 

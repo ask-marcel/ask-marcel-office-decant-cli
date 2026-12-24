@@ -51,6 +51,7 @@ import { writeDay } from './chat-day.ts';
 import type { ChatDayDeps, DayPlace } from './chat-day.ts';
 import { inPool } from './in-pool.ts';
 import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
+import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
@@ -346,7 +347,7 @@ const withOpened = (state: ChatsState, opened: ReadonlyArray<string>): ChatsStat
 const save = async (deps: SyncChatsDeps, state: ChatsState): Promise<Result<undefined, StepError>> => {
   const path = `${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`;
   const text = (): string => serializeChatsState({ ...state, lastRun: deps.clock.nowIso() });
-  const written = await (deps.saveState === undefined ? deps.files.writeText(path, text()) : deps.saveState(path, text));
+  const written = await saveStateWith(deps, path, text);
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 
