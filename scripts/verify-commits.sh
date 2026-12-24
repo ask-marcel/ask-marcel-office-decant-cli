@@ -10,6 +10,7 @@
 #
 #   bash scripts/verify-commits.sh                  # every commit in origin/main..HEAD
 #   bash scripts/verify-commits.sh <base>..<tip>    # any range; the pre-push hook passes its own
+#   bash scripts/verify-commits.sh <range> <landed> # the same, without the commits <landed> holds
 #
 # A commit touching nothing but prose (*.md, .claude/, docs/) cannot break the build, so it is
 # named and skipped. VERIFY_COMMITS_CHECK replaces the check itself, which is how the test proves
@@ -24,12 +25,13 @@ set -euo pipefail
 unset $(git rev-parse --local-env-vars)
 
 range="${1:-origin/main..HEAD}"
+landed="${2:-}"
 check="${VERIFY_COMMITS_CHECK:-bun run typecheck && bun test}"
 root=$(git rev-parse --show-toplevel)
-shas=$(git -C "$root" rev-list --reverse "$range")
+shas=$(git -C "$root" rev-list --reverse "$range" ${landed:+"^$landed"})
 
 if [ -z "$shas" ]; then
-  echo "verify-commits: no commit in ${range}"
+  echo "verify-commits: no commit in ${range}${landed:+ that is not on main}"
   exit 0
 fi
 
@@ -44,7 +46,7 @@ trap cleanup EXIT
 git -C "$root" worktree add --quiet --detach "$tree" "$(head -n 1 <<<"$shas")"
 if [ -d "$root/node_modules" ]; then ln -s "$root/node_modules" "$tree/node_modules"; fi
 
-echo "verify-commits: building each commit in ${range} on its own"
+echo "verify-commits: building each commit in ${range}${landed:+ that is not on main} on its own"
 for sha in $shas; do
   label=$(git -C "$root" log -n 1 --format='%h %s' "$sha")
   # Read into a variable, not piped: `grep -q` stops at its first match, and under pipefail the
