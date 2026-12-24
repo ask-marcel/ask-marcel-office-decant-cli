@@ -14,6 +14,7 @@ import type { Config, ConfigInput } from './composition/config.ts';
 import { asksAPerson, lockCommand, parseOptions, USAGE } from './composition/options.ts';
 import type { Options } from './composition/options.ts';
 import { MB, runInputOf } from './composition/run-input.ts';
+import { stoppedLine } from './composition/stopped-line.ts';
 import { LOCK_FILE } from './domain/store-lock.ts';
 import { formatError } from './domain/utilities/format-error.ts';
 import { createSystemClock } from './infra/clock-system.ts';
@@ -132,7 +133,7 @@ const work = async (options: { readonly value: Options }, config: Config, prunin
     return exitCodeOfGet(got);
   }
   const summaries = await deps.runSync(runInputOf(options.value, pruning.request));
-  if (!summaries.ok) printLine(`failed at ${summaries.error.step}: ${summaries.error.message}`);
+  if (!summaries.ok) printLine(stoppedLine(summaries.error));
   return exitCodeOf(summaries);
 };
 
