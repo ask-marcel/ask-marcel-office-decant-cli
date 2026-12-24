@@ -16,8 +16,7 @@ retention are in [change-file.md](change-file.md).
   sources that ran before the run stopped.
 - A killed run writes no file.
 - ask-marcel-office-sync writes the file in one step. Thus a file that is there is whole, also after a stop or
-  with a full disk. When it cannot write the file, there is no file and no `problems: ` line, stderr
-  has the event `problems.unwritten`, and the run ends as it ran.
+  with a full disk.
 - A run with no problem writes no file.
 - A dry run writes no file.
 - If the file cannot be written (for example, the disk is full), there is no file and no `problems:`
