@@ -46,6 +46,7 @@ const bench = (answer: (at: number) => { readonly gives: Answer; readonly takes?
     silenceMs: 10 * MINUTE,
     say: {
       wait: (kind, ms) => said.push(`wait ${kind ?? 'sources'} ${Math.round(ms / 1000)}`),
+      alive: (kind) => said.push(`alive ${kind}`),
       refused: (kind, ms) => said.push(`busy ${kind ?? 'sources'} ${Math.round(ms / 1000)}`),
       stop: (kind) => said.push(`stop ${kind}`),
     },
@@ -87,115 +88,47 @@ describe('the waits of one source', () => {
     expect(said).toHaveLength(0);
   });
 
-  it('a wait longer than the time left is not made, and the call says that Microsoft is busy', async () => {
-    const { waits, call, slept, said, asked } = bench(() => ({ gives: throttled(600) }));
+  it('a wait of more than five minutes is not made, and the call says that Microsoft is busy', async () => {
+    const { waits, call, slept, said, asked } = bench(() => ({ gives: throttled(302) }));
 
     expect(await waits.source('chats', async () => call('read', {}))).toMatchObject({ ok: false, error: { kind: 'throttled' } });
     expect(asked()).toBe(1);
     expect(slept).toHaveLength(0);
     expect(said).toHaveLength(1);
-    expect(said[0]).toStartWith('busy chats 600');
+    expect(said[0]).toStartWith('busy chats 30');
   });
 
-  it('a wait of more than five minutes is not made in a source that has run for a day', async () => {
-    const { waits, call, slept, pass } = bench(() => ({ gives: throttled(3600) }));
-    await waits.source('site', async () => {
-      pass(24 * 60 * MINUTE);
-      return call('read', {});
-    });
+  it('one of five minutes is made', async () => {
+    const { waits, call } = bench((at) => ({ gives: at === 1 ? throttled(300) : ok('read') }));
 
-    expect(slept).toHaveLength(0);
+    expect(await waits.source('chats', async () => call('read', {}))).toEqual(ok('read'));
   });
 
-  it('stop the source at the tenth time that Microsoft asks for an hour, whatever else it answers', async () => {
+  it('stop the source at the third time that Microsoft asks for an hour, whatever else it answers', async () => {
     const { waits, call, said, asked } = bench((at) => ({ gives: at % 2 === 0 ? ok('read') : throttled(3600) }));
 
     expect(await waits.source('site', async () => readMany(call, 500))).toBeUndefined();
-    expect(asked()).toBe(19);
+    expect(asked()).toBe(5);
     expect(said.map((line) => line.split(' ')[0])).toEqual(['busy', 'stop']);
   });
 
-  it('stop the source when ten calls in a row are refused with no time left', async () => {
-    const { waits, call, said, asked } = bench(() => ({ gives: throttled(290) }));
-
-    expect(await waits.source('chats', async () => readMany(call, 500))).toBeUndefined();
-    expect(asked()).toBe(10);
-    expect(said.at(-1)).toBe('stop chats');
-  });
-
-  it('do not stop it while other calls get an answer, a refusal too', async () => {
+  it('go on for hours while an answer comes between them, a refusal too', async () => {
     for (const other of [ok('read'), NOT_FOUND]) {
-      const { waits, call } = bench((at) => ({ gives: at % 5 === 0 ? other : throttled(290) }));
+      const { waits, call, now } = bench((at) => ({ gives: at % 2 === 0 ? other : throttled(290) }));
       expect(await waits.source('site', async () => readMany(call, 100))).toBe(100);
+      expect(now()).toBeGreaterThan(8 * 60 * MINUTE);
     }
   });
 
-  it('come to five minutes, and to a quarter of the time the source runs', async () => {
-    const waited = async (takes: number): Promise<number> => {
-      const { waits, call, slept } = bench((at) => ({ gives: at % 2 === 0 ? ok('read') : throttled(60), takes }));
-      await waits.source('site', async () => readMany(call, 30));
-      return slept.length;
-    };
+  it('stop the source after ten minutes with no answer between them', async () => {
+    for (const seconds of [5, 60, 290]) {
+      const { waits, call, now, said } = bench((at) => ({ gives: at < 4 ? ok('read') : throttled(seconds) }));
 
-    expect(await waited(0)).toBeLessThan(8);
-    expect(await waited(0)).toBeGreaterThan(3);
-    expect(await waited(2 * MINUTE)).toBe(30);
-  });
-
-  it('are counted one time when calls wait together', async () => {
-    let time = 0;
-    const done: Array<() => void> = [];
-    const waits = createSourceWaits({
-      now: () => time,
-      sleep: async () => new Promise<void>((resolve) => done.push(resolve)),
-      every: () => () => {},
-      silenceMs: 60 * MINUTE,
-      say: { wait: () => {}, refused: () => {}, stop: () => {} },
-    });
-    const reading = waits.source('site', async () => {
-      const together = [1, 2, 3, 4].map(async () => waits.pause(4 * MINUTE));
-      await Bun.sleep(1);
-      time = 4 * MINUTE;
-      for (const resolve of done.splice(0)) resolve();
-      const first = await Promise.all(together);
-      const tooLong = await waits.pause(3 * MINUTE);
-      const fits = waits.pause(MINUTE);
-      await Bun.sleep(1);
-      for (const resolve of done) resolve();
-      return [...first, tooLong, await fits];
-    });
-
-    expect(await reading).toEqual([true, true, true, true, false, true]);
-  });
-
-  it('are counted from the first to the last when they overlap', async () => {
-    let time = 0;
-    const done: Array<() => void> = [];
-    const waits = createSourceWaits({
-      now: () => time,
-      sleep: async () => new Promise<void>((resolve) => done.push(resolve)),
-      every: () => () => {},
-      silenceMs: 60 * MINUTE,
-      say: { wait: () => {}, refused: () => {}, stop: () => {} },
-    });
-    const reading = waits.source('site', async () => {
-      const first = waits.pause(4 * MINUTE);
-      await Bun.sleep(1);
-      time = 2 * MINUTE;
-      const second = waits.pause(2 * MINUTE);
-      await Bun.sleep(1);
-      time = 4 * MINUTE;
-      for (const resolve of done) resolve();
-      await Promise.all([first, second]);
-      return waits.pause(3 * MINUTE);
-    });
-
-    expect(await reading).toBe(false);
-  });
-
-  it('start anew with each source', async () => {
-    const { waits, call } = bench((at) => ({ gives: at % 2 === 1 ? throttled(200) : ok('read') }));
-    for (const kind of ['mailbox', 'calendar', 'chats'] as const) expect(await waits.source(kind, async () => call('read', {}))).toEqual(ok('read'));
+      expect(await waits.source('chats', async () => readMany(call, 5000))).toBeUndefined();
+      expect(now()).toBeGreaterThanOrEqual(10 * MINUTE);
+      expect(now()).toBeLessThan(15 * MINUTE);
+      expect(said.at(-1)).toBe('stop chats');
+    }
   });
 });
 
@@ -221,11 +154,11 @@ describe('a source that gets no answer', () => {
       )
     );
     pass(9 * MINUTE);
-    expect(said).toHaveLength(0);
+    expect(said).toEqual(['alive chats']);
     pass(MINUTE);
 
     expect(await reading).toBeUndefined();
-    expect(said).toEqual(['stop chats']);
+    expect(said.at(-1)).toBe('stop chats');
   });
 
   it('goes on while one call hangs and the others get answers, and is looked at only while it runs', async () => {
@@ -242,7 +175,8 @@ describe('a source that gets no answer', () => {
     expect(await reading).toBe(30);
     expect(looked()).toBe(0);
     pass(60 * MINUTE);
-    expect(said).toHaveLength(0);
+    expect(new Set(said)).toEqual(new Set(['alive site']));
+    expect(said).toHaveLength(6);
   });
 
   it('is not one whose file on disk fails after a long time', async () => {
@@ -301,14 +235,14 @@ describe('a source that gets no answer', () => {
 });
 
 describe('the calls that belong to no source', () => {
-  it('never stop, and wait for five minutes in all, with a line only inside a run', async () => {
-    const { waits, call, said, asked } = bench(() => ({ gives: throttled(600) }));
+  it('never stop, and leave a wait of an hour, with a line only inside a run', async () => {
+    const { waits, call, said, asked } = bench(() => ({ gives: throttled(3600) }));
 
     expect(await waits.between(async () => readMany(call, 30))).toBe(30);
     expect(await readMany(call, 30)).toBe(30);
     expect(asked()).toBe(60);
     expect(said).toHaveLength(1);
-    expect(said[0]).toStartWith('busy sources 600');
+    expect(said[0]).toStartWith('busy sources 3600');
 
     const once = bench((at) => ({ gives: at % 2 === 1 ? throttled(100) : ok('read') }));
     await once.call('read', {});

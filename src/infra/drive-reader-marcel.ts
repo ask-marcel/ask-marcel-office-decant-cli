@@ -211,6 +211,7 @@ const waitsOf = (api: MarcelApi): Waits => {
     api.waits ?? {
       now: () => performance.now(),
       asked: async (ask) => ask(),
+      here: async (work) => work(),
       pause: async (ms) => {
         await sleep(ms);
         return true;
@@ -226,7 +227,7 @@ export const createMarcelCall = (api: MarcelApi): MarcelCall => {
   const tryOnce = async (command: MarcelCommand, params: Record<string, string>, local: boolean): Promise<Tried> => {
     const from = waits.now();
     const ask = async (): Promise<Result<unknown, DriveReaderError>> => attempt(command, api, params, local);
-    const outcome = await (local ? ask() : waits.asked(ask, isAnswer));
+    const outcome = await (local ? waits.here(ask) : waits.asked(ask, isAnswer));
     return { outcome, slow: waits.now() - from > TOO_SLOW_MS };
   };
   const withTries = async (tryIt: () => Promise<Tried>, lastTry: number): Promise<Result<unknown, DriveReaderError>> => {
