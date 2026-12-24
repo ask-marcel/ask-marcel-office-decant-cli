@@ -441,7 +441,7 @@ export const USAGE = [
   '                      a whole number from 0 to 36500: --since-days 7; not with --since',
   '  --max-age <minutes> with update: do nothing if the last update started less than this many minutes ago',
   '  --only <kinds>      with update: sync only these kinds of source, with commas: mailbox,chats,team',
-  '  --skip <kinds>      with update: leave these kinds of source out, with commas: people',
+  '  --skip <kinds>      with update: leave these kinds of source out, with commas: lists,plan',
   '  --keep-runs <days>  keep the change and problem files of kb/_runs/ for this many days (default 7)',
   '  prune --older-than <days>',
   '                      delete each note, and its files, that stopped being live more than this many days ago',

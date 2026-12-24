@@ -1,6 +1,7 @@
 import type { PickerRow, StandingRows } from '../../domain/picker.ts';
 import type { RunSummary } from '../../domain/run-summary.ts';
 import type { SourceKind } from '../../domain/sync-state.ts';
+import type { PeopleNotTaken } from '../../domain/update-scope.ts';
 
 // The words a run shows the operator. The run decides what to show and when; how it reads is the
 // presenter's, handed in through this port so the run never reaches for the presenter itself.
@@ -14,6 +15,8 @@ export type PickerView = {
   readonly sourceFailed: (name: string, step: string, message: string) => string;
   // Said one time by an update that leaves out the people directory the knowledge base holds.
   readonly peopleByOrder: () => string;
+  // Said by an update that names the people directory and cannot take it.
+  readonly peopleNotTaken: (why: PeopleNotTaken) => string;
   readonly reportPointer: (left: { readonly skipped: number; readonly failed: number }, path: string) => string;
   readonly sinceQuestion: () => string;
   readonly sinceRefused: (answer: string) => string;

@@ -127,7 +127,8 @@ before it writes anything. The sources sync in the order of the picker, and the 
 the people directory and the Teams chats sync last. When one source fails, the run stops there, as with `all` at the
 picker.
 
-To refresh everything already synced, without being asked anything:
+To refresh everything already synced, without being asked anything. Only the people directory is left
+out until you name it (see What a people sync writes):
 
 ```bash
 ask-marcel-office-sync update
@@ -978,6 +979,8 @@ moved aside because the source no longer has them.
 An item that failed (a read, a conversion or a write) is tried again on the next run, three runs
 in all. This applies to each source, except to the messages of a chat and to a mail conversation that is not
 filed yet, which each run asks for again.
+The people directory is an exception too: no update asks for it by itself, so its report tells you to run
+`ask-marcel-office-sync --people` again.
 After the third run, the report of the source names the item one time, in a list of its own. Then
 ask-marcel-office-sync tries the item again when it changes at the source, and one time a day when it can still
 arrive. If the try of a day fails, the report of the source names the item again. The report of the whole
@@ -1473,7 +1476,8 @@ accounts are read and left out, and count as nobody's report.
 **No update refreshes the directory by itself.** Graph offers no delta on people the library exposes, so
 every People sync reads every profile again: in a company of 10,000 persons, 10,000 calls. Thus
 ask-marcel-office-sync takes the directory only when you name it: `--people`, `p` at the picker, or
-`update --only people`. A plain `update`, `u` and `all` leave it out. The pages on disk stay as they are, with
+`update --only people`. `update --people` refreshes it with the other sources. If `kb/` holds no directory yet, or `--only`
+or `--skip` leaves it out, that update says so in one line and goes on with the rest. A plain `update`, `u` and `all` leave it out. The pages on disk stay as they are, with
 the links to them: nothing goes to `_archive/`, and a page shows the person as of its `synced_at`. The first
 update that leaves out a directory in `kb/` says this one time, and keeps `peopleUpdate` in
 `kb/.sync-settings.json`. `kb/_sync-report.md` names People under `Not rechecked by this run`, with the date

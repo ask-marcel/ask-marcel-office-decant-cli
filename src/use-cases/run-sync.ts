@@ -6,7 +6,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { SiteRef } from '../domain/site-state.ts';
 import { MAILBOX_ID, MAILBOX_NAME } from '../domain/mail-state.ts';
-import { PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
+import { PEOPLE_COMMAND, PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
 import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
@@ -370,12 +370,20 @@ const tellPeopleByOrder = async (deps: RunSyncDeps, input: RunSyncInput, known: 
   if (!input.dryRun) await deps.peopleByOrder?.keep();
 };
 
+// An update that names the people and cannot take them says why, and goes on with the rest.
+const tellPeopleNotTaken = (deps: RunSyncDeps, input: RunSyncInput, known: ReadonlyArray<SyncedSource>): void => {
+  if (input.people !== true) return;
+  if (!inScope(input.scope ?? {}, 'people')) deps.prompt.show(deps.view.peopleNotTaken('left-out'));
+  else if (!known.some(({ kind }) => kind === 'people')) deps.prompt.show(deps.view.peopleNotTaken('none-yet'));
+};
+
 const isTaken = (input: RunSyncInput, kind: SourceKind): boolean => isTakenByUpdate(input.scope ?? {}, kind, input.people === true ? ['people'] : []);
 
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput): Promise<RunOutcome> => {
   const known = await deps.listSyncedSources();
   if (!known.ok) return known;
   await tellPeopleByOrder(deps, input, known.value);
+  tellPeopleNotTaken(deps, input, known.value);
   const inside = known.value.filter((source) => isTaken(input, source.kind));
   const { held, refused } = await withTodoLists(deps, input, inside);
   const standing = STANDING.flatMap(({ kind, refresh }) => {
@@ -418,7 +426,13 @@ const failedRun = (source: Failing, name: string, error: StepError): SourceRun =
   kind: source.kind,
   source: name,
   summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 1, queued: 0 },
-  notes: { skipped: [], failed: [{ path: name, reason: `failed at ${error.step}: ${error.message}` }], givenUp: [], archived: [] },
+  notes: {
+    skipped: [],
+    failed: [{ path: name, reason: `failed at ${error.step}: ${error.message}` }],
+    givenUp: [],
+    archived: [],
+    ...(isByOrderOnly(source.kind) ? { askAgain: PEOPLE_COMMAND } : {}),
+  },
 });
 
 const siteFromOptions = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SiteRef, StepError> | undefined> => {

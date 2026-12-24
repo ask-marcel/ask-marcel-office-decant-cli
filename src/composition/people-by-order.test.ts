@@ -13,7 +13,7 @@ import { createListReaderFake } from '../test-helpers/list-reader-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import { createNotebookReaderFake } from '../test-helpers/notebook-reader-fake.ts';
-import type { PeopleReaderFake } from '../test-helpers/people-reader-fake.ts';
+import type { PeopleReaderFake, PeopleReaderSeed } from '../test-helpers/people-reader-fake.ts';
 import { createPeopleReaderFake } from '../test-helpers/people-reader-fake.ts';
 import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
 import type { PromptFake } from '../test-helpers/prompt-fake.ts';
@@ -61,8 +61,8 @@ const holding = (settings?: string): FilesFake =>
 
 type Ran = { readonly ok: boolean; readonly why?: string; readonly sources: ReadonlyArray<string>; readonly people: PeopleReaderFake; readonly prompt: PromptFake };
 
-const runs = async (files: FilesFake, input: Partial<UpdateInput>, answers: ReadonlyArray<string> = []): Promise<Ran> => {
-  const people = createPeopleReaderFake({ members: { 'team-all': [{ userId: 'dana', name: 'Dana Farrow' }] }, profiles: { dana } });
+const runs = async (files: FilesFake, input: Partial<UpdateInput>, answers: ReadonlyArray<string> = [], refused: PeopleReaderSeed = {}): Promise<Ran> => {
+  const people = createPeopleReaderFake({ members: { 'team-all': [{ userId: 'dana', name: 'Dana Farrow' }] }, profiles: { dana }, ...refused });
   const prompt = createPromptFake(answers);
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files,
@@ -162,12 +162,58 @@ describe('an update of a knowledge base that holds the people directory', () => 
     }
   });
 
+  it('names a person who would not read with the way to ask again, not with a next run that asks for nobody', async () => {
+    const files = holding('{ "since": "all", "timezone": "UTC" }');
+
+    const ran = await runs(files, { scope: { only: ['people'] } }, [], { failProfiles: ['dana'] });
+
+    expect(ran.ok).toBe(true);
+    for (const report of ['kb/_sync-report.md', 'kb/People/_sync-report.md']) {
+      expect(files.written.get(report)).toContain('To try again, run ask-marcel-office-sync --people:\n- Dana Farrow: no such user: dana');
+      expect(files.written.get(report)).not.toContain('on the next run');
+    }
+  });
+
+  it('promises no daily try either for a person who was refused three times', async () => {
+    const files = holding('{ "since": "all", "timezone": "UTC" }');
+
+    for (let time = 0; time < 4; time += 1) await runs(files, { scope: { only: ['people'] } }, [], { failProfiles: ['dana'] });
+
+    const report = files.written.get('kb/_sync-report.md');
+    expect(report).toContain('Failed 3 times, and no update tries again by itself. To ask for them again, run ask-marcel-office-sync --people:\n- Dana Farrow: ');
+    expect(report).not.toContain('once a day');
+  });
+
+  it('says the same of a directory that is refused whole', async () => {
+    const files = holding('{ "since": "all", "timezone": "UTC" }');
+
+    await runs(files, { scope: { only: ['people'] } }, [], { failMembers: { kind: 'transient', message: 'Graph is busy' } });
+
+    expect(files.written.get('kb/_sync-report.md')).toContain('To try again, run ask-marcel-office-sync --people:\n- People: failed at listMembers: Graph is busy');
+  });
+
+  it('that names it with --people and cannot take it says why in one line, and ends as any other', async () => {
+    const leftOut = await runs(holding(), { people: true, scope: { only: ['mailbox'] } });
+    const skipped = await runs(holding(), { people: true, scope: { skip: ['people'] } });
+    const noneYet = await runs(createFilesFake({ directories: { kb: [] } }), { people: true });
+    const told = (ran: Ran): ReadonlyArray<string> => ran.prompt.shown.filter((text) => text.startsWith('People: '));
+
+    expect([leftOut, skipped, noneYet].map((ran) => [ran.ok, ran.people.calls.length])).toEqual([
+      [true, 0],
+      [true, 0],
+      [true, 0],
+    ]);
+    const outside = 'People: not refreshed, because --only or --skip leaves the people directory out. To refresh it, run ask-marcel-office-sync --people.';
+    expect([told(leftOut), told(skipped)]).toEqual([[outside], [outside]]);
+    expect(told(noneYet)).toEqual(['People: not refreshed, because there is no people directory yet and an update makes none. To make it, run ask-marcel-office-sync --people.']);
+  });
+
   it('says nothing to a caller who left the directory out, nor when there is none', async () => {
     const skipping = await runs(holding(), { scope: { skip: ['people'] } });
     const only = await runs(holding(), { scope: { only: ['mailbox'] } });
     const none = await runs(createFilesFake({ directories: { kb: [] } }), {});
 
-    expect([skipping, only, none].map((ran) => [ran.ok, noticesIn(ran), ran.people.calls.length])).toEqual([
+    expect([skipping, only, none].map((ran) => [ran.ok, ran.prompt.shown.filter((text) => text.startsWith('People: ')).length, ran.people.calls.length])).toEqual([
       [true, 0, 0],
       [true, 0, 0],
       [true, 0, 0],
