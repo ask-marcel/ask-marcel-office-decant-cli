@@ -6,7 +6,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { SiteRef } from '../domain/site-state.ts';
 import { MAILBOX_ID, MAILBOX_NAME } from '../domain/mail-state.ts';
-import { PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
+import { PEOPLE_COMMAND, PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
 import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
 import { sourceKey } from '../domain/sync-state.ts';
@@ -262,7 +262,7 @@ const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Re
 };
 
 // No later run asks for the people directory by itself, so a refusal says how to.
-const PEOPLE_AGAIN = `${PEOPLE_NAME}: no update asks for it by itself. To ask again, run ask-marcel-office-sync --people.`;
+const PEOPLE_AGAIN = `${PEOPLE_NAME}: no update asks for it by itself. To ask again, run ${PEOPLE_COMMAND}.`;
 
 const chosenPeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   const summary = await syncThePeople(deps, input);
