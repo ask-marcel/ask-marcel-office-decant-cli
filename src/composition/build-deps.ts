@@ -107,7 +107,7 @@ import {
 import { dayIn } from '../domain/zoned-day.ts';
 import { err, ok } from '../domain/result.ts';
 import type { RunSyncDeps, SavedDrive } from '../use-cases/run-sync.ts';
-import { renderSourceStart, renderSourceStop, renderSourceWait } from '../presenter/render-picker.ts';
+import { renderSourceStart, renderSourceStop, renderSourceWait, renderWaitRefused } from '../presenter/render-picker.ts';
 import { createPacedStates } from '../use-cases/paced-states.ts';
 import { createAsideLedger } from '../use-cases/aside-ledger.ts';
 import { withCursorFiles } from '../use-cases/cursor-files.ts';
@@ -186,6 +186,7 @@ const realWaits = (prompt: Prompt, clock: Clock, interactive: boolean, sleep: (m
     silenceMs: (interactive ? 20 : 10) * MINUTE_MS,
     say: {
       wait: (kind, ms) => prompt.show(renderSourceWait(clock.nowIso(), kind, ms)),
+      refused: (kind, ms) => prompt.show(renderWaitRefused(clock.nowIso(), kind, ms)),
       stop: (kind) => prompt.show(renderSourceStop(clock.nowIso(), kind)),
     },
   });
