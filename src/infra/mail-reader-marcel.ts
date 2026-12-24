@@ -7,7 +7,7 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { AttachmentKind, LinkedFile, MailAttachment, MailReader, MailReaderError, UnopenedLink } from '../use-cases/ports/mail-reader.ts';
-import { fileAttachmentOf, mediaOf, textFrom } from './drive-reader-marcel.ts';
+import { fileAttachmentOf, mediaOf, openLink, textFrom } from './drive-reader-marcel.ts';
 import type { ConvertBytes, MarcelCall } from './drive-reader-marcel.ts';
 import { everyEntry, everyPage } from './every-page.ts';
 import type { PageRequest } from './every-page.ts';
@@ -83,16 +83,14 @@ const linkedFileOf = (value: unknown, url: string): LinkedFile | undefined => {
 // The address without what a sharing link carries after it, which says nothing to a reader.
 const withoutQuery = (url: string): string => url.split(/[?#]/, 1)[0] ?? url;
 
-const OTHER_ORGANIZATION = 'it is in another organization, whose files this tool does not read';
-
 // The library hands back a link that the source refused inside a success, with the message of the error
 // and no kind, so nothing tells a busy Graph from a file nobody shared. Such a link is opened by itself:
 // the call waits out a busy Graph, and its error has a kind.
 const openedLink = async (call: MarcelCall, url: string): Promise<LinkedFile | UnopenedLink | undefined> => {
-  const raw = await call('resolve-drive-share-link', { url });
-  if (!raw.ok) return { url, name: withoutQuery(url), error: raw.error };
-  if (readString(raw.value, 'tenantId') !== undefined) return { url, name: withoutQuery(url), reason: OTHER_ORGANIZATION };
-  return linkedFileOf(raw.value, url);
+  const raw = await openLink(call, url);
+  if (raw.ok) return linkedFileOf(raw.value, url);
+  const elsewhere = raw.error.kind === 'permanent' && raw.error.elsewhere === true;
+  return { url, name: withoutQuery(url), ...(elsewhere ? { reason: raw.error.message } : { error: raw.error }) };
 };
 
 // The library opens the first links of a message, and counts the others.

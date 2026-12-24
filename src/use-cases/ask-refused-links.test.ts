@@ -238,6 +238,22 @@ for (const { name, run } of SOURCES) {
   });
 }
 
+describe('a chat file of another organization', () => {
+  it('is named one time, and never asked for again', async () => {
+    const chat = SOURCES.find(({ name }) => name === 'a message of a chat');
+    const files = createFilesFake();
+    const elsewhere: MailReaderError = { kind: 'permanent', message: 'it is in another organization', elsewhere: true };
+
+    const first = await chat?.run({ files, now: day(0), refused: elsewhere, whole: true });
+    expect(first?.run.summary.failed).toBe(0);
+    expect(first?.run.notes.skipped).toMatchObject([{ reason: 'it is in another organization', url: URL_OF_FILE }]);
+
+    const next = await chat?.run({ files, now: day(1), refused: elsewhere, whole: true });
+    expect(next?.probes).toHaveLength(0);
+    expect(next === undefined ? [] : refusedNotes(next)).toHaveLength(0);
+  });
+});
+
 describe('a mailbox that was stopped in the middle of its queue', () => {
   it('still writes the thread whose refused file opens now', async () => {
     const [mail] = SOURCES;

@@ -74,12 +74,13 @@ const INLINE_FOLDER = '_inline';
 
 // A file a message shared, once the source was asked where it sits: the drive item it is, or why not.
 // `refused` marks a file the person has no access to, or that is not there: it is left in place, and
-// asked for again on two later days.
-type Resolved = { readonly messageId: string; readonly file: ChatFile; readonly link?: LinkedFile; readonly reason?: string; readonly refused?: true };
+// asked for again on two later days (`again`). One of another organization is left in place for good.
+type Resolved = { readonly messageId: string; readonly file: ChatFile; readonly link?: LinkedFile; readonly reason?: string; readonly refused?: true; readonly again?: true };
 
 const unresolved = (messageId: string, file: ChatFile, error: ChatReaderError): Resolved => {
+  if (error.kind === 'permanent' && error.elsewhere === true) return { messageId, file, reason: error.message, refused: true };
   const refused = refusedForGood(error);
-  return refused === undefined ? { messageId, file, reason: `${error.kind}: ${error.message}` } : { messageId, file, reason: refused, refused: true };
+  return refused === undefined ? { messageId, file, reason: `${error.kind}: ${error.message}` } : { messageId, file, reason: refused, refused: true, again: true };
 };
 
 const resolveFiles = async (deps: ChatDayDeps, messages: ReadonlyArray<ChatMessage>): Promise<ReadonlyArray<Resolved>> => {
@@ -293,6 +294,6 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
   };
-  const refusedLinks = [...refused.map(({ url }) => ({ url })), ...pulled.tally.refused];
+  const refusedLinks = [...resolved.filter((one) => one.again === true).map((one) => ({ url: one.file.url })), ...pulled.tally.refused];
   return { record, failed, skipped: inDay(place, day.day, [...refused, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged, refusedLinks };
 };

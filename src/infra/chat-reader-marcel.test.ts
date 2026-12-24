@@ -259,6 +259,15 @@ describe('reading Teams chats through the ask-marcel library', () => {
     expect(await empty.reader.fileLink(file)).toEqual({ ok: false, error: { kind: 'permanent', message: 'the link did not lead to a file in a library' } });
     expect(await lapsed.reader.fileLink(file)).toEqual({ ok: false, error: { kind: 'auth', message: 'sign in again' } });
   });
+
+  it('a link into another organization is told as one, where the library opens it for a guest too', async () => {
+    const { reader } = readerFor({ 'resolve-drive-share-link': [ok({ driveId: 'b!drive', itemId: '01ITEM', tenantId: 'other' })] });
+
+    expect(await reader.fileLink({ name: 'Plan.docx', url: 'https://fabrikam.sharepoint.com/Plan.docx' })).toEqual({
+      ok: false,
+      error: { kind: 'permanent', message: 'it is in another organization, whose files this tool does not read', elsewhere: true },
+    });
+  });
 });
 
 type Converted = { readonly name: string; readonly html: string };

@@ -204,7 +204,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A linked SharePoint file that does not come is named.** Before, when Microsoft 365 refused a link in a mail or in a
   post of a group, the file was missing without a word. Now it is named as failed and asked for again. A link that
   never opens (no access, deleted, another organization) is named one time, with the reason, and so are the links
-  of a message after the first 25.
+  of a message after the first 25. A link into another organization says so, in a chat too: it does not tell you to sign
+  in, and it does not hold up the run.
 - **A linked file with no access is asked for on two more days.** One refusal can be wrong. A file that is linked in a mail,
   in a post of a group or in a chat, and that Microsoft 365 refuses or does not find, is named one time and asked for
   one time on each of the next two days. After that, only when its note is written again. A copy that came before stays.
