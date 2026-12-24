@@ -75,6 +75,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   for the attachments of mails and of group inbox posts. A card that has the whole text of its file is not replaced by
   one that has less. A PDF that 0.3.0 gave the false sentence, also above pictures of its pages, gets its text when its
   conversation is written again.
+- **The card of an attachment has one head.** Before, each new message in a conversation put the name of the file and the line
+  "Carried by" one more time at the top of each card. The next write of the conversation takes the extra ones away.
 - The card of a PDF attachment that a password closes says "This PDF is protected by a password". Before, it said that the
   PDF carries no text layer. The PDF stays beside its card, and a card of an older version is put right when its
   conversation is written again.
@@ -100,7 +102,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   in the next run, with about three calls for each one.
 - **A linked file that Microsoft 365 gives only in part is named, and is asked for again.** Before, refused pictures of a
   workbook, or refused pages of a scanned PDF, were missing with no word in the report. This is for the files that
-  mails, group inbox posts and chats point at. A file of an older version gets them when it changes.
+  mails, group inbox posts and chats point at.
 - **A damaged PDF is no longer downloaded again and again.** Its note says that the file seems to be damaged, and not that
   it carries no text layer. The report names it one time, and its text comes when somebody changes the file.
 - **A good copy goes to `_archive/` before a version that nobody can read takes its place.** This is for a linked file that
@@ -112,6 +114,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
   `changes.jsonl` with the next row on the same line, and nobody could read either. In a group inbox, a thread whose
   row could not be written could be passed over for good. Now the part is taken back, the source stops, and the next
   run gives each of its changes.
+- **The pictures that 0.3.0 left out of workbooks and scanned PDFs come from the files on your disk.** The first run of this
+  version looks one time through the files of mails, group inbox posts and chats, and asks Microsoft 365 for nothing. A PDF
+  there with a text, or with a password, gets the true card at the same time. Known limit: a Word attachment that
+  0.3.0 left without its pictures cannot be found, because its card does not say so and no copy of the file is kept. If
+  you miss such a picture, run `ask-marcel-office-sync get` with the id of the mail.
 - `ask-marcel-office-sync get` says when Microsoft 365 refused the pictures or the scanned pages of the file, in a line on
   stderr. Before, nothing said it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
