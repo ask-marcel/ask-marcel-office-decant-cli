@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { NO_TEXT_NOTE, UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
+import { NO_TEXT_BESIDE_NOTE, UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
+import { EMPTY_FILE_NOTE } from '../domain/nothing-read.ts';
 import { err, ok } from '../domain/result.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createDriveReaderFake } from '../test-helpers/drive-reader-fake.ts';
@@ -40,7 +41,7 @@ const TEXT = [
   '3 files.\n117 of its 120 files stay in the archive: the converter read the first 3.',
   '## Plan.docx\n\nThe plan https://example.com/agenda',
   '## old/a.zip\n\nnested archives are not unpacked here',
-  `## empty.txt\n\n${NO_TEXT_NOTE}`,
+  `## empty.txt\n\n${EMPTY_FILE_NOTE}`,
 ].join('\n\n');
 
 const READS: CarriedReader = { localMarkdown: async () => ok(''), localArchive: async () => ok(ENTRIES) };
@@ -82,7 +83,8 @@ describe.each([
   it('a file with nothing in it has a note that says so, and one that nothing reads has none', async () => {
     const other = MAIL.replace('Papers.ZIP', 'Seats.csv');
 
-    expect(await noteOf({}, other, 'Seats.csv')).toEndWith(`\n\n${NO_TEXT_NOTE}\n`);
+    expect(await noteOf({}, other, 'Seats.csv')).toEndWith(`\n\n${EMPTY_FILE_NOTE}\n`);
+    expect(await noteOf({}, MAIL.replace('Papers.ZIP', 'Chart.docx'), 'Chart.docx')).toEndWith(`\n\n${NO_TEXT_BESIDE_NOTE}\n`);
     expect(await noteOf({ localMarkdown: async () => err({ kind: 'permanent', message: 'no' }) }, other, 'Seats.csv')).toBeUndefined();
   });
 });

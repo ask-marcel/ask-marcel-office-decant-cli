@@ -1,5 +1,6 @@
 import { extensionOf } from '../domain/conversion-plan.ts';
-import { NO_TEXT_NOTE, UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
+import { UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
+import { readOrSaid } from '../domain/nothing-read.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
@@ -25,5 +26,5 @@ export const carriedZipText = async (reader: Pick<CarriedReader, 'localArchive'>
 export const carriedText = async (reader: CarriedReader, path: string): Promise<Result<string, Refusal>> => {
   if (extensionOf(path) === 'zip') return ok(await carriedZipText(reader, path));
   const text = await reader.localMarkdown(path);
-  return text.ok && text.value.trim().length === 0 ? ok(NO_TEXT_NOTE) : text;
+  return text.ok ? ok(readOrSaid(text.value, { name: path, isBeside: true })) : text;
 };

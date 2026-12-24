@@ -53,7 +53,10 @@ export const kbDocument = (stamp: DocumentStamp, body: string): string => withFr
 // A zip that is damaged and one that a password closes are refused in the same words, so the note names both.
 export const UNOPENED_ZIP_NOTE = '_This zip could not be opened: it is damaged, or a password closes it. Open the file beside this note._';
 
-export const NO_TEXT_NOTE = '_No text could be read from this file. Open the file beside this note._';
+// Most notes have no file beside them, and each names where its file came from.
+export const NO_TEXT_NOTE = '_No text could be read from this file. Open it at its source, which is named above._';
+
+export const NO_TEXT_BESIDE_NOTE = '_No text could be read from this file. Open the file beside this note._';
 
 // ask-marcel-office-sync tries no reading of a picture, so a note that said no text could be read from it said
 // something that did not occur.

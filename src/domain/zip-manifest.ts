@@ -1,4 +1,4 @@
-import { NO_TEXT_NOTE } from './kb-document.ts';
+import { readOrSaid } from './nothing-read.ts';
 import { cutArchiveReason } from './report.ts';
 
 // What an archive holds, as one document a reader opens instead of unzipping. Every member is
@@ -39,8 +39,5 @@ export const renderZipManifest = (name: string, members: ReadonlyArray<ArchiveMe
 export const renderZipText = (members: ReadonlyArray<ArchiveMember>, total?: number): string =>
   [
     [countOf(members), ...cutOf(members, total)].join('\n'),
-    ...members.map((member) => {
-      const said = (member.text ?? member.note ?? '').trim();
-      return `## ${member.path}\n\n${said.length === 0 ? NO_TEXT_NOTE : said}`;
-    }),
+    ...members.map((member) => `## ${member.path}\n\n${readOrSaid(member.text ?? member.note ?? '', { name: member.path, isBeside: true }).trim()}`),
   ].join('\n\n');
