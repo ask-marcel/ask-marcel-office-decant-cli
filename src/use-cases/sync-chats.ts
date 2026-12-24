@@ -54,8 +54,8 @@ import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { Progress } from './ports/progress.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { letGo, setAside } from './put-aside.ts';
@@ -80,7 +80,7 @@ export type SyncChatsDeps = Omit<ChatDayDeps, 'reader' | 'progress'> & {
 
 // The chats are one source: every chat, or the ones named run after run, each read from the last day
 // it filed. Only messages written on or after `since` are filed; absent, every message is.
-export type SyncChatsInput = {
+export type SyncChatsInput = RunFiles & {
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly maxBytes: number;
@@ -89,8 +89,6 @@ export type SyncChatsInput = {
   readonly all?: boolean;
   // Follow one more chat, named by its topic, by somebody in it, or by its id.
   readonly chat?: string;
-  // Where the rows of the days this run writes go, before the state save that holds them.
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncChats = (input: SyncChatsInput) => Promise<Result<SourceRun, StepError>>;
@@ -383,12 +381,14 @@ const readChats = async (
       }
       // The rows first: a row on disk with no state is given again by the next run, a state with no row
       // never is.
-      const recorded = await recordRows(input.recordChanges, done.changes);
+      const next = fold(deps, progressing, read, done);
+      const notes = withGaveUp(next.notes, gaveUpChats(state.retry, next.state.retry));
+      const recorded = await recordAll(input, done.changes, { kind: 'chats', source: CHATS_SOURCE.name, notes });
       if (!recorded.ok) {
         saved = err(recorded.error);
         return false;
       }
-      progressing = fold(deps, progressing, read, done);
+      progressing = next;
       for (const { where, links } of done.refused) await refusedLinks.note(where, links);
       const record = progressing.state.chats[read.chat.id];
       if (record !== undefined) await writePage(deps, `${chatsRoot(deps.kbRoot)}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record));

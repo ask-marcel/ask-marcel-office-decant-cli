@@ -61,8 +61,8 @@ import type { ChannelPost } from '../domain/channel-post.ts';
 import { NO_ACCESS_REASON, cutPostEntry, withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { heldInPlace, letGo, putBack, setAside } from './put-aside.ts';
-import type { RecordChanges } from './ports/record-changes.ts';
-import { recordRows } from './record-rows.ts';
+import { recordAll, recordRows } from './record-rows.ts';
+import type { RunFiles } from './record-rows.ts';
 import { refusedAccess } from './thread-links.ts';
 import { notFound } from './graph-status.ts';
 import type { SetAside, WriteDown } from './put-aside.ts';
@@ -97,14 +97,12 @@ export type SyncTeamDeps = {
 // A team is synced channel by channel, the way a site is synced library by library, and for the
 // same reason: each channel keeps its own cursor, so one that fails costs itself and not the rest.
 // Only posts last changed on or after `since` are written; absent, every post is.
-export type SyncTeamInput = {
+export type SyncTeamInput = RunFiles & {
   readonly team: TeamSummary;
   readonly channels: ReadonlyArray<ChannelSummary>;
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly since?: string;
-  // Where the rows of the posts this run writes go, before the state save that holds them.
-  readonly recordChanges?: RecordChanges;
 };
 
 export type SyncTeam = (input: SyncTeamInput) => Promise<Result<SourceRun, StepError>>;
@@ -309,6 +307,8 @@ type Progressing = {
   readonly notes: RunNotes;
   readonly state: TeamState;
   readonly refusedParts?: ReadonlyArray<RefusedPart>;
+  // The ledger as the run found it: a post out of tries since then is one this run gave up on.
+  readonly before: TeamState['retry'];
 };
 
 const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing => ({
@@ -316,6 +316,7 @@ const fold = (carried: Progressing, results: ReadonlyArray<Done>): Progressing =
   summary: counted(carried.summary, results),
   notes: noted(carried.notes, results),
   state: results.reduce((state, done) => done.apply(state), carried.state),
+  before: carried.before,
 });
 
 // A post the changes say was deleted leaves the ledger as it leaves the disk, written or not: one given
@@ -328,8 +329,13 @@ const forgetting = (progressing: Progressing, posts: ReadonlyArray<ChannelPost>,
   },
 });
 
-const save = async (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState): Promise<Result<undefined, StepError>> => {
-  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () => serializeTeamState({ ...state, lastRun: deps.clock.nowIso() }));
+const save = async (deps: SyncTeamDeps, input: SyncTeamInput, progressing: Progressing, rows: ReadonlyArray<Change> = []): Promise<Result<undefined, StepError>> => {
+  // The rows first: a row on disk with no state is given again by the next run, a state with no row
+  // never is.
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  const recorded = await recordAll(input, rows, { kind: KIND, source: input.team.name, notes });
+  if (!recorded.ok) return err(recorded.error);
+  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () => serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() }));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 
@@ -350,15 +356,9 @@ const writePosts = async (context: ChannelContext, carried: Progressing, planned
   let progressing = carried;
   for (let at = 0; at < planned.length; at += context.input.concurrency) {
     const results = await writeWindow(context, progressing.state, planned.slice(at, at + context.input.concurrency));
-    // The rows first: a row on disk with no state is given again by the next run, a state with no row
-    // never is.
-    const recorded = await recordRows(
-      context.input.recordChanges,
-      results.flatMap((done) => done.changes ?? [])
-    );
-    if (!recorded.ok) return err(recorded.error);
     progressing = fold(progressing, results);
-    const saved = await save(context.deps, context.input, progressing.state);
+    const rows = results.flatMap((done) => done.changes ?? []);
+    const saved = await save(context.deps, context.input, progressing, rows);
     if (!saved.ok) return saved;
   }
   return ok(progressing);
@@ -638,7 +638,7 @@ const withoutLost = (done: Progressing): Progressing => {
 };
 
 const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: TeamState): Promise<Result<Progressing, StepError>> => {
-  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state };
+  let progressing: Progressing = { summary: EMPTY, notes: NO_NOTES, state, before: state.retry };
   for (const channel of inTurn(deps, state, input.channels)) {
     const synced = await syncChannel(deps, input, progressing, channel);
     if (!synced.ok) return synced;
@@ -663,7 +663,7 @@ export const createSyncTeam =
     if (input.dryRun) return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes: NO_NOTES });
     // Saved once at the end as well as per window, so a run that found nothing to write still
     // stamps its own file rather than carrying the date of the last run that found work.
-    const saved = await save(deps, input, done.value.state);
+    const saved = await save(deps, input, done.value);
     if (!saved.ok) return saved;
     const after = done.value.state.retry;
     const notes = withGaveUp({ ...done.value.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
