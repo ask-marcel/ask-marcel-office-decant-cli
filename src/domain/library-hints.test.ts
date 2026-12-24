@@ -100,6 +100,7 @@ describe('the sheets that a note leaves out', () => {
 
   it('are named by their sheet, a table with no sheet as the table', () => {
     expect(largeSheets(`## Plan\n\n| A |\n\n## Rows\n\n${ROWS}\n\n## Costs\n\n${ROWS}`)).toEqual(['the sheet Rows (about 60 006 cells)', 'the sheet Costs (about 60 006 cells)']);
+    expect(largeSheets(`### Seats.csv\n\n${ROWS}`)).toEqual(['the sheet Seats.csv (about 60 006 cells)']);
     expect(largeSheets(ROWS)).toEqual(['the table (about 60 006 cells)']);
     expect(largeSheets('_This sheet is too large for this note. Open the file itself to read it._')).toEqual(['the table']);
   });

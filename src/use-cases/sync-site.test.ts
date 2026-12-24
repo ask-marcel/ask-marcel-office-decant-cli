@@ -2164,6 +2164,20 @@ describe('a CSV whose table is too large for its note', () => {
     expect(done.notes?.skipped).toEqual([{ path: 'Projets/Seats.csv, the table (about 60,006 cells)', reason: 'too large for a note, open the file itself to read it' }]);
     expect(stateAfter(done.files).drives['b!one']?.retry).toEqual({});
   });
+
+  it('goes to the archive with its old note when the table fits in the new one', async () => {
+    const csv = item({ name: 'Seats.csv', path: 'Projets/Seats.csv' });
+    const large = await run({ reader: { pages: [{ items: [csv], skipped: 0, deltaLink: 'cursor-1' }], markdown: { [csv.id]: TEXT } } });
+    const small = { pages: [{ items: [{ ...csv, cTag: 'c:small' }], skipped: 0, deltaLink: 'cursor-2' }], markdown: { [csv.id]: '| Seat |' } };
+    const held = stateAfter(large.files).drives['b!one']?.items[csv.id]?.outputs ?? [];
+    const done = await run({ reader: small, files: { texts: { ...Object.fromEntries(held.map((path) => [path, 'old'])), ...Object.fromEntries(large.files.written) } } });
+
+    const names = (paths: ReadonlyArray<string> = []): ReadonlyArray<string> => paths.map((path) => path.slice(path.lastIndexOf('/') + 1));
+    expect(names(held)).toEqual(['Seats.csv', 'Seats.csv.md']);
+    expect(names(stateAfter(done.files).drives['b!one']?.items[csv.id]?.outputs)).toEqual(['Seats.csv.md']);
+    expect(names(done.files.moves.map((move) => move.from))).toContain('Seats.csv');
+    expect(done.summary).toMatchObject({ converted: 1, failed: 0 });
+  });
 });
 
 // A run stopped part way keeps its queue, and the next run goes on with it. Under a later day the
