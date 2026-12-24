@@ -1,3 +1,4 @@
+import { dirname } from 'node:path/posix';
 import { chatsWithBrought, picturelessIn, threadsWithBrought } from '../domain/brought-pictures.ts';
 import type { Brought, Pictureless, PicturesMark, PicturesToName } from '../domain/brought-pictures.ts';
 import { parseChatsState, serializeChatsState, unknownChatZones } from '../domain/chat-state.ts';
@@ -238,11 +239,11 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
   };
   return {
     mailbox: async (path) => {
-      const owe = async (state: MailboxState): Promise<MailboxState> => mailboxOwingFiles(state, await findLostFiles(deps, state.threads));
+      const owe = async (state: MailboxState): Promise<MailboxState> => mailboxOwingFiles(state, await findLostFiles(deps, dirname(path), state.threads));
       return bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
     },
     group: async (path) => {
-      const owe = async (state: GroupState): Promise<GroupState> => owingFiles(state, await findLostFiles(deps, state.threads));
+      const owe = async (state: GroupState): Promise<GroupState> => owingFiles(state, await findLostFiles(deps, dirname(path), state.threads));
       return bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
     },
     chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }, inReport),
