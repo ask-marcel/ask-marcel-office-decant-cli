@@ -32,17 +32,20 @@ const ONE_SOURCE: ReadonlyMap<string, readonly [string, string]> = new Map([
 // Whether the flag with this value holds the one place there is for it. `--lists all` takes a whole kind.
 export const holdsOnePlace = (flag: string, value: string): boolean => !JOINING.has(flag) && !(flag === '--lists' && value === 'all');
 
-const refusalOf = (flag: string): string => {
-  const source = ONE_SOURCE.get(flag);
+const refusalOf = (flag: string, copies: boolean): string => {
+  const source = copies ? ONE_SOURCE.get(flag) : undefined;
   if (source === undefined) return `${flag} takes one value, and this command gives it more than once: give it one time`;
   const [one, all] = source;
   return `${flag} takes one ${one}, and this command gives it more than once: run ask-marcel-office-sync one time for each, or give ${all} to take every one`;
 };
 
-// Why a command line loses a value, or nothing when it loses none. `given` are its flags that hold one place.
-export const givenTwice = (given: ReadonlyArray<string>): string | undefined => {
+const ONE_SITE = 'give --site-id or --site-url, not both';
+
+// Why a command line loses a value, or nothing when it loses none. `given` are its flags that hold one place. Only a
+// command that `copies` sources is told how to take two of them: `get`, for one, takes no flag for every one.
+export const givenTwice = (given: ReadonlyArray<string>, copies: boolean): string | undefined => {
   const twice = given.find((flag, index) => given.indexOf(flag) !== index);
-  if (twice !== undefined) return refusalOf(twice);
+  if (twice !== undefined) return refusalOf(twice, copies);
   if (!given.includes('--site-id') || !given.includes('--site-url')) return undefined;
-  return 'give --site-id or --site-url, not both: run ask-marcel-office-sync one time for each site, or give --sites all to take every one';
+  return copies ? `${ONE_SITE}: run ask-marcel-office-sync one time for each site, or give --sites all to take every one` : ONE_SITE;
 };

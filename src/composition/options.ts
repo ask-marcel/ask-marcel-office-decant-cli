@@ -419,7 +419,7 @@ export const parseOptions = (argv: ReadonlyArray<string>): Result<Options, Optio
     index += 1;
     if (holdsOnePlace(token, argv[index] ?? '')) single.push(token);
   }
-  const twice = givenTwice(single);
+  const twice = givenTwice(single, options.command === 'sync');
   return twice === undefined ? checked(options, named) : err({ kind: 'bad-option', message: twice });
 };
 
