@@ -1,13 +1,14 @@
 import { linkMembers } from '../domain/archive-members.ts';
-import { carriedMailsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
+import { carriedMailsIn, carriedZipsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
 import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
 import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
 import { relativeTo } from '../domain/index-page.ts';
-import { inPlainWords, oldLosses } from '../domain/library-hints.ts';
+import { besideTheNote, inPlainWords, oldLosses } from '../domain/library-hints.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import { ok } from '../domain/result.ts';
+import { carriedZipText } from './carried-text.ts';
 import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -118,13 +119,22 @@ const mendArchive = async (deps: MendCarriedDeps, one: UnpackedArchive): Promise
   return together([refused, await withCard(deps, one, entries.value, notes)]);
 };
 
+// Version 0.3.0 wrote an empty note for a zip that a saved mail carried. A note with any word in it stays.
+const mendZip = async (deps: MendCarriedDeps, zip: CarriedMail): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, [zip.note]);
+  const old = read[0]?.text;
+  if (old === undefined || withoutFrontMatter(old).trim().length > 0) return refused;
+  return written(deps, zip.note, withBody(old, besideTheNote(await carriedZipText(deps.reader, zip.file))));
+};
+
 // A table that was too large for its note, and a file of a zip that has no text, were told in words of the converter.
 // Nothing is missing on the disk, so only the sentence is exchanged, and it is not counted.
 const sayPlainly = async (deps: MendCarriedDeps, files: ReadonlyArray<string>): Promise<Mended> => {
-  const { read, refused } = await readNotes(deps, notesByTheirFile(files));
+  const { beside, inside } = notesByTheirFile(files);
+  const { read, refused } = await readNotes(deps, [...beside, ...inside]);
   const done: Mended[] = [refused];
   for (const { note, text } of read) {
-    const plain = inPlainWords(text);
+    const plain = beside.includes(note) ? besideTheNote(inPlainWords(text)) : inPlainWords(text);
     if (plain !== text) done.push({ ...(await written(deps, note, plain)), mended: 0 });
   }
   return together(done);
@@ -136,6 +146,7 @@ const sayPlainly = async (deps: MendCarriedDeps, files: ReadonlyArray<string>): 
 export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<string>): Promise<Mended> => {
   const done: Mended[] = [];
   for (const mail of carriedMailsIn(files)) done.push(await mendMail(deps, mail));
+  for (const zip of carriedZipsIn(files)) done.push(await mendZip(deps, zip));
   for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive));
   const { mended, refused } = together([...done, await sayPlainly(deps, files)]);
   return { mended, refused: [...new Map(refused.map((one) => [one.note, one])).values()] };
