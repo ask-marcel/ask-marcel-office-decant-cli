@@ -19,9 +19,22 @@ describe('the file of what was chosen, on the disk', () => {
   it('stops the run when it is damaged, names the file, and says what to do', async () => {
     const store = createChosenStore(createFilesFake({ texts: { [PATH]: '{' } }), 'kb');
 
-    const message = `${PATH} is damaged (it is not JSON). Nothing was copied, and your copy stays as it is. Put an earlier version of this file back. If you have none, delete the file and choose your sources again.`;
+    const message = `${PATH} is damaged (it is not JSON). Nothing was copied, and your copy stays as it is. Put an earlier version of this file back, then choose again what you chose since. If you have none, delete the file and choose your sources again.`;
 
     expect(await store.load()).toEqual({ ok: false, error: { step: 'loadChosen', cause: 'malformed', message } });
+  });
+
+  it('stops the run when a newer version wrote it, and says to update and never to delete it', async () => {
+    const store = createChosenStore(createFilesFake({ texts: { [PATH]: '{ "version": 2, "places": [] }' } }), 'kb');
+    const message = `${PATH} cannot be read. A newer version of ask-marcel-office-sync wrote it. Nothing was copied, and the file is good: update ask-marcel-office-sync, then run again.`;
+
+    expect(await store.load()).toEqual({ ok: false, error: { step: 'loadChosen', cause: 'newer', message } });
+  });
+
+  it.each(['0', '"2"', 'null'])('takes it as damaged when its version is %s', async (version) => {
+    const store = createChosenStore(createFilesFake({ texts: { [PATH]: `{ "version": ${version}, "sources": [], "asked": [] }` } }), 'kb');
+
+    expect(await store.load()).toMatchObject({ ok: false, error: { cause: 'malformed' } });
   });
 
   it('stops the run when the disk does not give it: that is not the same as no file', async () => {

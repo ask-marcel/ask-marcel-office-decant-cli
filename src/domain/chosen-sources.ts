@@ -64,7 +64,8 @@ export type Chosen = { readonly sources: ReadonlyArray<ChosenSource>; readonly a
 
 export const NOTHING_CHOSEN: Chosen = { sources: [], asked: [] };
 
-export type ChosenError = { readonly kind: 'malformed'; readonly message: string };
+// `newer`: a later version wrote the file, so nothing is wrong with it.
+export type ChosenError = { readonly kind: 'malformed' | 'newer'; readonly message: string };
 
 const DAYS_OF_NO_ACCESS = 3;
 
@@ -245,13 +246,16 @@ const isAskedEntry = (raw: unknown): raw is Asked => hasForm(raw, ASKED) && isRe
 
 const malformed = (message: string): Result<never, ChosenError> => err({ kind: 'malformed', message });
 
+const OTHER_FORM = 'it has another form than this version writes';
+const isLater = (version: unknown): boolean => typeof version === 'number' && version > VERSION;
+
 // Read whole or not at all: an entry passed over would be a source that nobody misses.
 export const parseChosen = (text: string): Result<Chosen, ChosenError> => {
   const parsed = parseJson(text);
   if (!parsed.ok) return malformed('it is not JSON');
   const raw = parsed.value;
-  if (!isRecord(raw) || raw['version'] !== VERSION || !Array.isArray(raw['sources']) || !Array.isArray(raw['asked']))
-    return malformed('it has another form than this version writes');
+  if (isRecord(raw) && isLater(raw['version'])) return err({ kind: 'newer', message: OTHER_FORM });
+  if (!isRecord(raw) || raw['version'] !== VERSION || !Array.isArray(raw['sources']) || !Array.isArray(raw['asked'])) return malformed(OTHER_FORM);
   const [sources, asked]: [unknown[], unknown[]] = [raw['sources'], raw['asked']];
   return sources.every(isSourceEntry) && asked.every(isAskedEntry) ? ok({ sources, asked }) : malformed('one of its entries is not whole');
 };

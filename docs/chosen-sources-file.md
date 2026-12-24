@@ -21,7 +21,8 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
 - With two empty lists, or with no file, nothing is missing.
 - A file that ask-marcel-office-sync cannot read stops the run, and stays as it is. The same holds for one field in a
   damaged form: an entry is never read without it. The message names the file. Put an earlier version of the file back,
-  or delete it and choose your sources again. What is in the knowledge base stays.
+  or delete it, and choose your sources again. What is in the knowledge base stays. When a newer version wrote the
+  file (`version`), do not delete it: update ask-marcel-office-sync.
 - A dry run does not write it. A name that no source has is not kept.
 - The people directory is never in it, because each sync of it costs a question for each person. When it is refused,
   the run names it as failed, and no update asks for it by itself: run `ask-marcel-office-sync --people` again. An
@@ -33,7 +34,7 @@ Only ask-marcel-office-sync writes this file, while it holds `kb/.sync.lock`. Do
 
 | Field | Type | Value |
 |---|---|---|
-| `version` | number | The version of this contract. It is `1`. A change that is not compatible increases it. |
+| `version` | number | The version of this contract. It is `1`. A change that is not compatible increases it: a new `kind`, or a new field beside `sources` and `asked`. A new field of an entry does not: an older version keeps it. |
 | `sources` | list | The sources that are known by name and are missing, whole or in part. |
 | `asked` | list | The lists that are still to be read, for example the list of your teams. |
 
