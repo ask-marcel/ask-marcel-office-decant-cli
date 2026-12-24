@@ -214,72 +214,34 @@ export const siteOf = (source: { readonly id: string; readonly name: string; rea
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const textAt = (raw: Record<string, unknown>, key: string): Readonly<Record<string, string>> => (typeof raw[key] === 'string' ? { [key]: raw[key] } : {});
-
-const textsIn = (raw: unknown): ReadonlyArray<string> | undefined => (Array.isArray(raw) ? raw.filter((one) => typeof one === 'string') : undefined);
-
-const refusalOf = (raw: Record<string, unknown>): Refusal => {
-  const refused = textsIn(raw['refused']);
-  return { ...(refused === undefined ? {} : { refused }), ...textAt(raw, 'asked'), ...textAt(raw, 'reason') };
+const isText = (value: unknown): boolean => typeof value === 'string';
+const isTrue = (value: unknown): boolean => value === true;
+const isTexts = (value: unknown): boolean => Array.isArray(value) && value.every(isText);
+const isNamed = (value: unknown): boolean => isRecord(value) && isText(value['id']) && isText(value['name']);
+const isPart = (value: unknown): boolean => isNamed(value) && hasForm(value, REFUSAL);
+const isParts = (value: unknown): boolean => Array.isArray(value) && value.every(isPart);
+const isFollow = (value: unknown): boolean => hasForm(value, { all: isTrue, chat: isText });
+const isAsk = (value: unknown): boolean => {
+  const kept = isRecord(value) ? Object.values(value) : [];
+  return kept.length > 0 && kept.every((one) => isText(one) || isTrue(one) || isTexts(one));
 };
 
-const namedOf = (raw: unknown): Named | undefined =>
-  isRecord(raw) && typeof raw['id'] === 'string' && typeof raw['name'] === 'string' ? { id: raw['id'], name: raw['name'] } : undefined;
+// The form of each field that an entry can leave out. One that is there in another form was damaged: to read the
+// entry without it would lose what was chosen, for example one of the libraries, without a word.
+type Form = Readonly<Record<string, (value: unknown) => boolean>>;
 
-const openIn = (raw: Record<string, unknown>): { readonly open?: true } => (raw['open'] === true ? { open: true } : {});
+const REFUSAL: Form = { refused: isTexts, asked: isText, reason: isText };
+const BOTH: Form = { ...REFUSAL, since: isText, open: isTrue };
+const SOURCE: Form = { ...BOTH, webUrl: isText, groupId: isText, wanted: isTexts, unlisted: isTrue, follow: isFollow, site: isNamed, parts: isParts };
+const ASKED: Form = { ...BOTH, of: isParts };
 
-const partsOf = (raw: unknown): ReadonlyArray<Part> | undefined => {
-  if (!Array.isArray(raw)) return undefined;
-  return raw.flatMap((one: unknown) => {
-    const named = namedOf(one);
-    return named === undefined || !isRecord(one) ? [] : [{ ...named, ...refusalOf(one) }];
-  });
-};
+const hasForm = (raw: unknown, form: Form): boolean => isRecord(raw) && Object.entries(form).every(([key, fits]) => raw[key] === undefined || fits(raw[key]));
 
-// Parts that are there and cannot all be read make their entry one that is not whole.
-const partsCut = (raw: unknown): boolean => raw !== undefined && (!Array.isArray(raw) || partsOf(raw)?.length !== raw.length);
+const isKind = (value: unknown): boolean => typeof value === 'string' && isSourceKind(value);
 
-const followOf = (raw: unknown): ChosenSource['follow'] => {
-  if (!isRecord(raw)) return undefined;
-  return { ...(raw['all'] === true ? { all: true } : {}), ...textAt(raw, 'chat') };
-};
+const isSourceEntry = (raw: unknown): raw is ChosenSource => isNamed(raw) && hasForm(raw, SOURCE) && isRecord(raw) && isKind(raw['kind']);
 
-const kindIn = (raw: Record<string, unknown>): SourceKind | undefined => {
-  const kind = raw['kind'];
-  return typeof kind === 'string' && isSourceKind(kind) ? kind : undefined;
-};
-
-const sourceIn = (raw: unknown): ChosenSource | undefined => {
-  const named = namedOf(raw);
-  if (!isRecord(raw) || named === undefined || partsCut(raw['parts'])) return undefined;
-  const kind = kindIn(raw);
-  if (kind === undefined) return undefined;
-  const [wanted, parts, follow, site] = [textsIn(raw['wanted']), partsOf(raw['parts']), followOf(raw['follow']), namedOf(raw['site'])];
-  return {
-    ...{ kind, ...named, ...refusalOf(raw), ...textAt(raw, 'webUrl'), ...textAt(raw, 'groupId'), ...textAt(raw, 'since'), ...openIn(raw) },
-    ...(raw['unlisted'] === true ? { unlisted: true as const } : {}),
-    ...(wanted === undefined ? {} : { wanted }),
-    ...(parts === undefined ? {} : { parts }),
-    ...(follow === undefined ? {} : { follow }),
-    ...(site === undefined ? {} : { site }),
-  };
-};
-
-const askIn = (raw: unknown): Asked['ask'] | undefined => {
-  if (!isRecord(raw)) return undefined;
-  const kept = Object.entries(raw).flatMap(([key, value]) =>
-    typeof value === 'string' || value === true || Array.isArray(value) ? [[key, textsIn(value) ?? value] as const] : []
-  );
-  return kept.length === 0 ? undefined : Object.fromEntries(kept);
-};
-
-const askedIn = (raw: unknown): Asked | undefined => {
-  if (!isRecord(raw) || typeof raw['name'] !== 'string' || partsCut(raw['of'])) return undefined;
-  const [kind, ask, of] = [kindIn(raw), askIn(raw['ask']), partsOf(raw['of'])];
-  return kind === undefined || ask === undefined
-    ? undefined
-    : { kind, name: raw['name'], ask, ...refusalOf(raw), ...textAt(raw, 'since'), ...openIn(raw), ...(of === undefined ? {} : { of }) };
-};
+const isAskedEntry = (raw: unknown): raw is Asked => hasForm(raw, ASKED) && isRecord(raw) && isText(raw['name']) && isKind(raw['kind']) && isAsk(raw['ask']);
 
 const malformed = (message: string): Result<never, ChosenError> => err({ kind: 'malformed', message });
 
@@ -290,10 +252,8 @@ export const parseChosen = (text: string): Result<Chosen, ChosenError> => {
   const raw = parsed.value;
   if (!isRecord(raw) || raw['version'] !== VERSION || !Array.isArray(raw['sources']) || !Array.isArray(raw['asked']))
     return malformed('it has another form than this version writes');
-  const [sources, asked] = [raw['sources'].map(sourceIn), raw['asked'].map(askedIn)];
-  const [whole, asks] = [sources.filter((one) => one !== undefined), asked.filter((one) => one !== undefined)];
-  if (whole.length < sources.length || asks.length < asked.length) return malformed('one of its entries is not whole');
-  return ok({ sources: whole, asked: asks });
+  const [sources, asked]: [unknown[], unknown[]] = [raw['sources'], raw['asked']];
+  return sources.every(isSourceEntry) && asked.every(isAskedEntry) ? ok({ sources, asked }) : malformed('one of its entries is not whole');
 };
 
 export const serializeChosen = (chosen: Chosen): string => `${JSON.stringify({ version: VERSION, ...chosen }, undefined, 2)}\n`;
