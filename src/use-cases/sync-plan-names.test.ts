@@ -62,7 +62,7 @@ const sync = async (files: FilesFake, refused: Refusals = {}, cards: ReadonlyArr
 
 const textOf = (files: FilesFake, path: string): string => files.written.get(path) ?? '';
 
-type StateText = { readonly names?: unknown; readonly tasks: Record<string, Record<string, unknown>>; readonly retry?: unknown };
+type StateText = { readonly names?: unknown; readonly board?: unknown; readonly tasks: Record<string, Record<string, unknown>>; readonly retry?: unknown };
 
 const stateOf = (files: FilesFake): StateText => JSON.parse(textOf(files, STATE)) as StateText;
 
@@ -160,6 +160,22 @@ describe('the name of a person on a card', () => {
   });
 });
 
+describe('a board that the disk refused', () => {
+  it('is drawn by the next run, although no card changed', async () => {
+    const files = createFilesFake();
+    const writeText: FilesFake['writeText'] = async (path, text) =>
+      path === BOARD ? err({ kind: 'write-failed', path, message: 'the file is open' }) : files.writeText(path, text);
+    await sync({ ...files, writeText });
+
+    expect(files.written.has(BOARD)).toBe(false);
+
+    await sync(files);
+
+    expect(textOf(files, BOARD)).toContain('| Urgent |');
+    expect(stateOf(files).board).toBeUndefined();
+  });
+});
+
 describe('the names of the labels of a plan', () => {
   it('refused one time write no card again, take no label off a card and give no row', async () => {
     const files = createFilesFake();
@@ -209,6 +225,46 @@ describe('the names of the labels of a plan', () => {
     expect(run.summary).toMatchObject({ converted: 0, failed: 1 });
     expect(rows).toStrictEqual([]);
     expect(textOf(files, VENUE)).toContain('labels:\n  - Urgent\n');
+  });
+
+  it('refused by the first run after version 0.3.0 leave the board as it is', async () => {
+    const files = createFilesFake();
+    await sync(files);
+    await asVersion030(files);
+    await sync(files, { labels: THROTTLED });
+
+    expect(textOf(files, BOARD)).toContain('| Urgent |');
+  });
+
+  it('refused after version 0.3.0 while a card changed come back on the board as soon as they are read', async () => {
+    const files = createFilesFake();
+    const calm = card({ id: 't-calm', title: 'Taste the menu' });
+    await sync(files, {}, [card(), calm]);
+    await asVersion030(files);
+    const changed = [card(), card({ id: 't-calm', title: 'Taste the menu', labels: [], percentComplete: 50, etag: 'W/"t-2"' })];
+    await sync(files, { labels: THROTTLED }, changed);
+
+    expect(textOf(files, BOARD)).not.toContain('Urgent');
+    expect(stateOf(files).board).toBe('unlabelled');
+
+    const drawn = textOf(files, BOARD);
+    await files.writeText(BOARD, `${drawn}\nnot drawn again`);
+    await sync(files, { labels: THROTTLED }, changed);
+
+    expect(textOf(files, BOARD)).toContain('not drawn again');
+
+    const { run } = await sync(files, {}, changed);
+
+    expect(run.summary.converted).toBe(0);
+    expect(textOf(files, BOARD)).toContain('| Urgent |');
+    expect(stateOf(files).board).toBeUndefined();
+  });
+
+  it('are not waited for on a board where no card has a label', async () => {
+    const files = createFilesFake();
+    await sync(files, { labels: THROTTLED }, [card({ labels: [] })]);
+
+    expect(stateOf(files).board).toBeUndefined();
   });
 
   it('refused for a plan whose cards have no label are no failure', async () => {

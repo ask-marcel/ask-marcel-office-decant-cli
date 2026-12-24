@@ -18,7 +18,7 @@ import {
   withTask,
   withoutTask,
 } from '../domain/plan-state.ts';
-import type { PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
+import type { BoardLack, PlanState, PlannedTask, TaskRecord } from '../domain/plan-state.ts';
 import { byOrderHint, labelsOf, taskFingerprint } from '../domain/planner.ts';
 import type { Bucket, Plan, PlanTask } from '../domain/planner.ts';
 import type { Result } from '../domain/result.ts';
@@ -351,7 +351,14 @@ const writePages = async (
 
 // The board is drawn from the whole plan in the board's own order, lanes then cards, and written
 // again whenever any page was owed or put aside, and on the first run.
-const writeBoard = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, entries: ReadonlyArray<Writing>, buckets: ReadonlyArray<Bucket>, names: Names): Promise<void> => {
+const writeBoard = async (
+  deps: SyncPlanDeps,
+  input: SyncPlanInput,
+  roots: Roots,
+  entries: ReadonlyArray<Writing>,
+  buckets: ReadonlyArray<Bucket>,
+  names: Names
+): Promise<BoardLack | undefined> => {
   const rank = new Map([...buckets].sort(byOrderHint).map((bucket, index) => [bucket.id, index] as const));
   const rows: ReadonlyArray<BoardRow> = [...entries]
     .sort(
@@ -366,7 +373,11 @@ const writeBoard = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots
       link: planned.file.slice(roots.root.length + 1),
     }));
   const written = await deps.files.writeText(`${roots.root}/${BOARD_FILE}`, renderPlanBoard({ plan: input.plan, rows, syncedAt: deps.clock.nowIso() }));
-  if (!written.ok) deps.logger.warn('board.failed', { cause: written.error.kind });
+  if (!written.ok) {
+    deps.logger.warn('board.failed', { cause: written.error.kind });
+    return 'unwritten';
+  }
+  return !names.labels.known && entries.some(({ read }) => read.task.labels.length > 0) ? 'unlabelled' : undefined;
 };
 
 type Listed = { readonly buckets: ReadonlyArray<Bucket>; readonly tasks: ReadonlyArray<PlanTask> };
@@ -411,9 +422,12 @@ type Board = {
   readonly names: Names;
 };
 
-// Drawn when something on it changed, or when it shows a person by id whose name is known now.
-const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: boolean): Promise<void> => {
-  if (changed || (await boardShowsId(deps.files, `${roots.root}/${BOARD_FILE}`, names.people))) await writeBoard(deps, input, roots, entries, buckets, names);
+// Drawn when something on it changed, when it lacks what is known now, or when it shows a person by id whose
+// name is known now. Answers with what it lacks after that.
+const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: boolean, lack: BoardLack | undefined): Promise<BoardLack | undefined> => {
+  const curable = lack === 'unwritten' || (lack === 'unlabelled' && names.labels.known);
+  if (changed || curable || (await boardShowsId(deps.files, `${roots.root}/${BOARD_FILE}`, names.people))) return writeBoard(deps, input, roots, entries, buckets, names);
+  return lack;
 };
 
 export const createSyncPlan =
@@ -458,11 +472,11 @@ export const createSyncPlan =
       ...folded,
       state: { ...folded.state, retry: heldAttempts(folded.state.retry, held), ages: agesOf(plan.value.tasks, planAge) },
     };
-    // A task whose details failed this run still has its card, and the board is drawn again with it; a
-    // plan that moved draws it in its new folder.
-    const changed = work.length + gone.length + opening.summary.failed;
-    await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former));
-    const finished = await finish(deps, input, roots, state, done);
+    // A task whose details were refused still has its card, and the board is drawn again with it; a plan that
+    // moved draws it in its new folder. A name that was refused changes nothing on it.
+    const changed = work.length + gone.length + entries.filter((entry) => !hasDetails(entry)).length;
+    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former), state.board);
+    const finished = await finish(deps, input, roots, state, { ...done, state: { ...done.state, board } });
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
     return finished;
   };
