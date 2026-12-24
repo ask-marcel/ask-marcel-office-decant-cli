@@ -27,7 +27,6 @@ import type { DepOverrides } from './build-deps.ts';
 import { readConfig } from './config.ts';
 
 const RUN: RunSyncInput = { command: 'sync', driveIds: [], maxBytes: 50_000, concurrency: 1, dryRun: false };
-const NO_ACCESS: DriveReaderSeed = { failItemReads: { i1: { kind: 'permanent', status: 403, message: 'accessDenied' } } };
 const GROUP = { id: 'g1', name: 'Finance', mail: 'finance@example.com' };
 
 const ITEM: DriveItem = {
@@ -40,6 +39,9 @@ const ITEM: DriveItem = {
   cTag: 'c1',
   webUrl: 'https://contoso.sharepoint.com/sites/x/Contract.pdf',
 };
+
+// Its next version arrives, and a password closes it.
+const LOCKED: DriveReaderSeed = { items: { i1: { ...ITEM, cTag: 'c2' } }, failMarkdown: { kind: 'protected', message: 'pdf is password-protected' } };
 
 // Two messages of one conversation, the second of which links nothing and makes the note be written again.
 const seedOf = (conversation: string, answered: boolean): MailReaderSeed => {
@@ -79,11 +81,11 @@ const run = async (files: FilesFake, input: Partial<RunSyncInput>, drive: DriveR
 const asideIn = (files: FilesFake): ReadonlyArray<string> =>
   [...files.written].filter(([path, text]) => path.startsWith('kb/_archive/') && path.endsWith('/_linked/Contract.pdf.md') && text.includes('converted i1')).map(([path]) => path);
 
-describe('the good copy of a linked file that nobody can read any more, in the wired sync', () => {
+describe('the good copy of a linked file whose new version nobody can read, in the wired sync', () => {
   it('goes to the archive for a mail', async () => {
     const files = createFilesFake();
     await run(files, { mailbox: true }, { items: { i1: ITEM } }, { mail: createMailReaderFake(seedOf('conv', false)) });
-    await run(files, { mailbox: true }, NO_ACCESS, { mail: createMailReaderFake(seedOf('conv', true)) });
+    await run(files, { mailbox: true }, LOCKED, { mail: createMailReaderFake(seedOf('conv', true)) });
 
     expect(asideIn(files)).toHaveLength(1);
   });
@@ -96,7 +98,7 @@ describe('the good copy of a linked file that nobody can read any more, in the w
       return { group: createGroupReaderFake({ groups: [GROUP], threads, ...seedOf(threadRef('g1', 'conv'), answered) }) };
     };
     await run(files, { groupId: 'g1' }, { items: { i1: ITEM } }, groupOf(false));
-    await run(files, { groupId: 'g1' }, NO_ACCESS, groupOf(true));
+    await run(files, { groupId: 'g1' }, LOCKED, groupOf(true));
 
     expect(asideIn(files)).toHaveLength(1);
   });
