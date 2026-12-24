@@ -19,7 +19,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
-import { heldInPlace, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import { heldInPlace, lastAside, letGo, putAside, putBack, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { linkedFiles, refusedAccess, writeLinkCards } from './thread-links.ts';
 import type { LinkedTally } from './thread-links.ts';
@@ -41,6 +41,7 @@ export type ChatDayDeps = {
   readonly pathBudget?: number;
   // Where the files a day lets go that would not move under the archive are written down.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // The chat a day belongs to: what the note says of it, where its folder is, and what the progress
@@ -209,11 +210,16 @@ const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | 
   return held.ok && sameWrite(held.value, withLineFeeds(document));
 };
 
+// A note on disk that holds other messages than its record: a run wrote it and was stopped before it saved
+// the record, and the version before is where that run put it.
+const writtenByStopped = (before: DayRecord | undefined, messages: ReadonlyArray<ChatMessage>): boolean =>
+  before?.ids !== undefined && JSON.stringify(before.ids) !== JSON.stringify(dayIds(messages));
+
 // The note as it was goes aside first, under the day of the run, and comes back when the write fails.
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
 // the day waits.
-const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<NoteWritten> => {
-  if (await saysTheSame(deps, file, before, document)) return { unchanged: true };
+const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string, messages: ReadonlyArray<ChatMessage>): Promise<NoteWritten> => {
+  if (await saysTheSame(deps, file, before, document)) return { unchanged: true, archived: writtenByStopped(before, messages) ? await lastAside(deps, file) : undefined };
   const aside = await setAside(deps, before === undefined ? [] : [before.file]);
   for (const missed of aside.failed) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });
   const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, document));
@@ -260,7 +266,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   const noAccess = resolved.flatMap((one) => (one.refused === true ? [{ ...sharedBy(one), reason: NO_ACCESS_REASON }] : []));
   const unsaved = pictures.flatMap((one) => (one.reason === undefined ? [] : [{ path: `a picture of ${one.message.author}`, reason: one.reason }]));
   const failed = inDay(place, day.day, [...unplaced, ...pulled.tally.failed, ...unsaved]);
-  const written = await writeNote(deps, file, before, document);
+  const written = await writeNote(deps, file, before, document, day.messages);
   if (written.refused !== undefined) return { failed: [...failed, { path: `${place.name}/${day.day}`, reason: written.refused }], skipped: [] };
   const saved = pictures.flatMap((one) => one.paths.filter((path): path is string => path !== undefined));
   const now = [...pulled.tally.paths, ...pulled.cards, ...saved];

@@ -82,6 +82,7 @@ export type SyncTeamDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // A team is synced channel by channel, the way a site is synced library by library, and for the
@@ -534,10 +535,11 @@ const withinReach = (state: TeamState, input: SyncTeamInput): TeamState =>
   input.channels.some((channel) => widens(state.channels[channel.id]?.since, input.since)) ? withoutPruneMark(state) : state;
 
 export const createSyncTeam =
-  (deps: SyncTeamDeps): SyncTeam =>
+  (run: SyncTeamDeps): SyncTeam =>
   async (input) => {
     if (input.channels.length === 0) return failed('sync', 'no-channel', `no channel chosen for ${input.team.name}`);
-    const loaded = withinReach(await loadState(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team), input);
+    const loaded = withinReach(await loadState(run, `${teamRoot(run.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team), input);
+    const deps: SyncTeamDeps = { ...run, lastRun: loaded.lastRun };
     const done = await syncChannels(deps, input, { ...loaded, version: TEAM_STATE_VERSION });
     if (!done.ok) return done;
     if (input.dryRun) return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes: NO_NOTES });

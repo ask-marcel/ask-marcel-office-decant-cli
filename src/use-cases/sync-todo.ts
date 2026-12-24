@@ -48,6 +48,7 @@ export type SyncTodoDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 // No size cap and no concurrency question worth asking about the bytes: a task is a few hundred
@@ -293,10 +294,11 @@ const tasksOf = async (deps: SyncTodoDeps, input: SyncTodoInput): ReturnType<Tod
 };
 
 export const createSyncTodo =
-  (deps: SyncTodoDeps): SyncTodo =>
+  (run: SyncTodoDeps): SyncTodo =>
   async (input) => {
-    const roots: Roots = { root: todoRoot(deps.kbRoot, input.list.name) };
-    const loaded = await loadState(deps, `${roots.root}/${TODO_STATE_FILE}`, input.list);
+    const roots: Roots = { root: todoRoot(run.kbRoot, input.list.name) };
+    const loaded = await loadState(run, `${roots.root}/${TODO_STATE_FILE}`, input.list);
+    const deps: SyncTodoDeps = { ...run, lastRun: loaded.lastRun };
     const listed = await tasksOf(deps, input);
     if (!listed.ok) return failed('listTasks', listed.error.kind, listed.error.message);
     const tasks = listed.value.filter((task) => !pruned(loaded, task));

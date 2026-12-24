@@ -90,6 +90,7 @@ export type SyncSiteDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  readonly lastRun?: string;
 };
 
 export type SyncSiteInput = {
@@ -219,9 +220,10 @@ const reachedBack = (state: SiteState, input: SyncSiteInput): SiteState =>
   input.drives.some((drive) => widens(state.drives[drive.id]?.since, input.since)) ? withoutPruneMark(state) : state;
 
 export const createSyncSite =
-  (deps: SyncSiteDeps): SyncSite =>
+  (run: SyncSiteDeps): SyncSite =>
   async (rawInput) => {
-    const resolved = await resolveSite(deps, rawInput.site);
+    const resolved = await resolveSite(run, rawInput.site);
+    const deps: SyncSiteDeps = { ...run, lastRun: resolved.state.lastRun };
     const input: ResolvedInput = { ...rawInput, segment: resolved.segment, own: await loadOwnAddresses(deps.files, deps.kbRoot) };
     const statePath = `${siteRoot(deps.kbRoot, resolved.segment)}/${STATE_FILE_NAME}`;
     let state = reachedBack(resolved.state, input);
