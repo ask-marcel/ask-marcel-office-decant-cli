@@ -65,6 +65,8 @@ export type ChatsState = {
   readonly source: typeof CHATS_SOURCE;
   readonly lastRun: string;
   readonly follow: Follow;
+  // The last run got a list that Teams cut short, and named it. The runs after it only log it.
+  readonly listCut?: true;
   // The zone that the days are counted in before the first cut of each chat. Absent from a state of an
   // earlier version, which counted in the zone that the knowledge base kept.
   readonly zone?: string;
@@ -157,6 +159,7 @@ export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateErro
     source: CHATS_SOURCE,
     lastRun: readString(raw, 'lastRun') ?? '',
     follow: raw['follow'] === 'all' ? 'all' : stringsOf(raw['follow']),
+    ...(raw['listCut'] === true ? { listCut: true as const } : {}),
     ...(zone === undefined ? {} : { zone }),
     chats: recordsOf(raw['chats'], chatOf),
     ...(retry === undefined ? {} : { retry }),
@@ -170,6 +173,16 @@ export const parseChatsState = (raw: unknown): Result<ChatsState, ChatsStateErro
 export const following = (state: ChatsState, asked: Follow | undefined): ChatsState => {
   if (asked === undefined || state.follow === 'all') return state;
   return { ...state, follow: asked === 'all' ? 'all' : [...new Set([...state.follow, ...asked])] };
+};
+
+// Whether a list that was cut short leaves out a chat this person follows, as far as anybody can know.
+export const missesFollowed = (state: ChatsState, listed: ReadonlyArray<Chat>): boolean =>
+  state.follow === 'all' || state.follow.some((id) => !listed.some((chat) => chat.id === id));
+
+export const withListCut = (state: ChatsState, cut: boolean): ChatsState => {
+  const { listCut, ...rest } = state;
+  if (cut) return { ...rest, listCut: true };
+  return listCut === undefined ? state : rest;
 };
 
 const isFollowed = (state: ChatsState, chat: Chat): boolean => state.follow === 'all' || state.follow.includes(chat.id);
