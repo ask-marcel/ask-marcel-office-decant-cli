@@ -1,6 +1,6 @@
 import { join as pathUnder, relative as pathBetween } from 'node:path/posix';
 import { unwrapSafelinks } from '../domain/safelink.ts';
-import { saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
+import { isDamagedPdf, saidDamaged, saidProtected, saysNoTextLayer } from '../domain/kb-document.ts';
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
 import { isCard, renderThreadCard, textOfStored } from '../domain/thread-card.ts';
@@ -107,7 +107,9 @@ const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undef
   if (raw === undefined || !isCard(stored) || !saysNoTextLayer(body)) return body;
   const read = await deps.drive.localMarkdown(raw);
   if (read.ok && read.value.trim().length > 0) return unwrapSafelinks(read.value);
-  return !read.ok && read.error.kind === 'protected' ? saidProtected(body) : body;
+  if (read.ok) return body;
+  if (read.error.kind === 'protected') return saidProtected(body);
+  return isDamagedPdf(read.error.message) ? saidDamaged(body) : body;
 };
 
 // The card's path, or nothing when it could not be written, which is logged.
