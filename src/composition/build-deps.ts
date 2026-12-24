@@ -18,7 +18,8 @@ import { createSyncPeople } from '../use-cases/sync-people.ts';
 import { createCalendarReaderFromCall } from '../infra/calendar-reader-marcel.ts';
 import { createChatReaderFromCall } from '../infra/chat-reader-marcel.ts';
 import type { ChatReader } from '../use-cases/ports/chat-reader.ts';
-import { createSyncChats } from '../use-cases/sync-chats.ts';
+import { createBringPictures, syncAfter } from '../use-cases/bring-pictures.ts';
+import { CHATS_STATE_FILE, chatsRoot, createSyncChats } from '../use-cases/sync-chats.ts';
 import type { CalendarReader } from '../use-cases/ports/calendar-reader.ts';
 import { createSyncCalendar } from '../use-cases/sync-calendar.ts';
 import { createNotebookReaderFromCall } from '../infra/notebook-reader-marcel.ts';
@@ -76,12 +77,12 @@ import type { GetOne } from '../use-cases/get-one.ts';
 import type { UpdateWhenStale } from '../use-cases/update-when-stale.ts';
 import type { RunSync } from '../use-cases/run-sync.ts';
 import { createRenderThread } from '../use-cases/render-thread.ts';
-import { createSyncGroup } from '../use-cases/sync-group.ts';
+import { GROUP_STATE_FILE, createSyncGroup, groupRoot } from '../use-cases/sync-group.ts';
 import { createSyncTodo } from '../use-cases/sync-todo.ts';
 import { createSyncTeam, teamRoot } from '../use-cases/sync-team.ts';
 import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
-import { createSyncMailbox } from '../use-cases/sync-mailbox.ts';
+import { createSyncMailbox, mailStatePath } from '../use-cases/sync-mailbox.ts';
 import { createWriteGlobalReport } from '../use-cases/write-global-report.ts';
 import { createSourceSeconds } from '../use-cases/source-seconds.ts';
 import { createSyncSite, resolveSite } from '../use-cases/sync-site.ts';
@@ -426,6 +427,13 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       writeDown,
     })
   );
+  // What version 0.3.0 left out of the files beside the cards, taken from the disk with no Graph call.
+  const bringPictures = createBringPictures({
+    files,
+    logger,
+    localMarkdown: reader.localMarkdown,
+    localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
+  });
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
   const syncNotebook = lastTries.fromZero(createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
@@ -451,13 +459,15 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncSite: seconds.timed('site', syncSite),
     listSyncedSources,
     savedDrives,
-    syncMailbox: seconds.timed('mailbox', syncMailbox),
-    syncGroup: seconds.timed('group', syncGroup),
+    syncMailbox: seconds.timed('mailbox', async (input) => syncAfter(input, async () => bringPictures.mailbox(mailStatePath(config.kbRoot)), syncMailbox)),
+    syncGroup: seconds.timed('group', async (input) =>
+      syncAfter(input, async () => bringPictures.group(`${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`), syncGroup)
+    ),
     syncTodo: seconds.timed('todo', syncTodo),
     syncTeam: seconds.timed('team', syncTeam),
     syncPeople: seconds.timed('people', syncPeople),
     syncCalendar: seconds.timed('calendar', syncCalendar),
-    syncChats: seconds.timed('chats', syncChats),
+    syncChats: seconds.timed('chats', async (input) => syncAfter(input, async () => bringPictures.chats(`${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`), syncChats)),
     syncNotebook: seconds.timed('notebook', syncNotebook),
     syncLists: seconds.timed('lists', syncLists),
     syncPlan: seconds.timed('plan', syncPlan),

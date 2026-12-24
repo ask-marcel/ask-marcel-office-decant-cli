@@ -158,7 +158,7 @@ export const writeMailIndexes = async (deps: Pick<SyncMailboxDeps, 'files' | 'lo
   }
 };
 
-const statePathOf = (kbRoot: string): string => `${mailboxRoot(kbRoot)}/${MAIL_STATE_FILE}`;
+export const mailStatePath = (kbRoot: string): string => `${mailboxRoot(kbRoot)}/${MAIL_STATE_FILE}`;
 
 export const loadMailboxState = async (files: Files, path: string, logger: Logger): Promise<MailboxState> => {
   const text = await files.readText(path);
@@ -746,7 +746,7 @@ const recordThread = (
 export const createSyncMailbox =
   (deps: SyncMailboxDeps): SyncMailbox =>
   async (input) => {
-    const statePath = statePathOf(deps.kbRoot);
+    const statePath = mailStatePath(deps.kbRoot);
     const loaded = await loadMailboxState(deps.files, statePath, deps.logger);
     const queued = await queueWork(deps, input, loaded, statePath);
     if (!queued.ok) return queued;
