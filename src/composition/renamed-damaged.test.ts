@@ -3,6 +3,7 @@ import { err } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
+import { onceForEachDisk } from '../test-helpers/once-for-each-disk.ts';
 import { TWINS, choose, update, updateSaying, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Said, Twin } from '../test-helpers/whole-copy-world.ts';
 import type { Files } from '../use-cases/ports/files.ts';
@@ -103,19 +104,18 @@ describe('a source with a damaged record, a new name and one refusal of the disk
     for (const [when, before, refused, after] of ORDERS) {
       it(`keeps the words of a person ${when}: ${twin.kind}`, async () => {
         const { disk: start, notes } = await damaged(twin);
+        const dayOf = (step: number): string => `2026-09-${12 + step}T10:00:00Z`;
+        for (const [at, step] of before.entries()) await step(start, twin, dayOf(at));
+        const isKeptAfter = onceForEachDisk(async (disk) => {
+          for (const [at, step] of after.entries()) await step(disk, twin, dayOf(before.length + 1 + at));
+          return kept(disk, notes).length === notes.length;
+        });
         // The story with the refusal at this place, or with none.
         const play = async (place: number): Promise<{ readonly isKept: boolean; readonly asked: number }> => {
           const disk = withFolders(copyOf(start));
-          let day = 11;
-          const next = (): string => {
-            day += 1;
-            return `2026-09-${day}T10:00:00Z`;
-          };
-          for (const step of before) await step(disk, twin, next());
           const refusing = refusingOne(disk, twin.folder, place);
-          await refused(refusing.files, twin, next());
-          for (const step of after) await step(disk, twin, next());
-          return { isKept: kept(disk, notes).length === notes.length, asked: refusing.asked() };
+          await refused(refusing.files, twin, dayOf(before.length));
+          return { isKept: await isKeptAfter(disk), asked: refusing.asked() };
         };
         const { isKept, asked } = await play(0);
         expect([isKept, asked > 0]).toEqual([true, true]);
@@ -174,12 +174,15 @@ describe('a plan that is chosen under its new name and gets its old name back', 
   it('keeps them when the first of these updates is killed after any write, or the disk refuses one thing', async () => {
     const { start, pages } = await chosenAgain();
     const [, moved = '', next = '', last = ''] = DAYS;
-    const play = async (over: (disk: FilesFake) => Files): Promise<boolean> => {
-      const disk = withFolders(copyOf(start));
-      await updateSaying(over(disk), {}, moved).catch(() => undefined);
+    const isKeptAfter = onceForEachDisk(async (disk) => {
       await updateSaying(disk, {}, next);
       await updateSaying(disk, {}, last);
       return kept(disk, pages).length === pages.length;
+    });
+    const play = async (over: (disk: FilesFake) => Files): Promise<boolean> => {
+      const disk = withFolders(copyOf(start));
+      await updateSaying(over(disk), {}, moved).catch(() => undefined);
+      return isKeptAfter(disk);
     };
     const counted = refusingOne(withFolders(copyOf(start)), 'kb/Planner', 0);
     await updateSaying(counted.files, {}, moved);
