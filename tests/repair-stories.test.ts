@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { createFilesFake } from '../src/test-helpers/files-fake.ts';
+import { changeState } from '../src/test-helpers/change-state.ts';
 import type { FilesFake } from '../src/test-helpers/files-fake.ts';
 import { BUSY, FOLDERS, SOURCES, WHOLE, failing, givenUp, holding, run, waiting, worldOf } from '../src/test-helpers/repair-world.ts';
 import type { Source, World } from '../src/test-helpers/repair-world.ts';
@@ -21,7 +22,7 @@ const STARTS: ReadonlyArray<Start> = [
       const { files } = await holding(source, (note) => `${note} `);
       files.written.clear();
       await run(files, { ...source.ask, command: 'sync' }, failing(source, BUSY));
-      files.written.set(source.state, givenUp(files.written.get(source.state) ?? ''));
+      await changeState(files, source.state, givenUp);
       return files;
     },
   },

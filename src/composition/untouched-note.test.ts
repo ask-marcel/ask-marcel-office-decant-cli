@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { MailMessage } from '../domain/mail-message.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
+import { changeState } from '../test-helpers/change-state.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import type { MailReaderSeed } from '../test-helpers/mail-reader-fake.ts';
 import { FOLDERS, WHOLE, copiesOf, message, run, withoutMarks, worldOf } from '../test-helpers/repair-world.ts';
@@ -28,7 +29,7 @@ describe('a mail with a saved mail in it, in a copy of version 0.3.0', () => {
     const old = async (written: string): Promise<{ readonly files: FilesFake; readonly shown: string; readonly note: string }> => {
       const files = createFilesFake(FOLDERS);
       await run(files, { ...ask, command: 'sync' }, { ...worldOf(WHOLE), mail: mailOn(1) });
-      files.written.set(state, withoutMarks(files.written.get(state) ?? ''));
+      await changeState(files, state, withoutMarks);
       const path = [...files.written.keys()].find((one) => one.endsWith('/offsite.md')) ?? '';
       files.written.set(path, `${files.written.get(path) ?? ''}${written}`);
       const shown = await run(files, {}, { ...worldOf(WHOLE), mail: mailOn(2), delivered: REPLIES[1]?.received, now: '2026-09-11T10:00:00Z' });
