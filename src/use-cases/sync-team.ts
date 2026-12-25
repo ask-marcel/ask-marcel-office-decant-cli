@@ -331,11 +331,15 @@ const forgetting = (progressing: Progressing, posts: ReadonlyArray<ChannelPost>,
   },
 });
 
+const recordSoFar = async (input: SyncTeamInput, progressing: Progressing, rows: ReadonlyArray<Change> = []): Promise<Result<void, StepError>> => {
+  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
+  return recordAll(input, rows, { kind: KIND, source: input.team.name, notes, later: progressing.later });
+};
+
 const save = async (deps: SyncTeamDeps, input: SyncTeamInput, progressing: Progressing, rows: ReadonlyArray<Change> = []): Promise<Result<undefined, StepError>> => {
   // The rows first: a row on disk with no state is given again by the next run, a state with no row
   // never is.
-  const notes = withGaveUp(progressing.notes, gaveUpNotes(progressing.before, progressing.state.retry));
-  const recorded = await recordAll(input, rows, { kind: KIND, source: input.team.name, notes, later: progressing.later });
+  const recorded = await recordSoFar(input, progressing, rows);
   if (!recorded.ok) return err(recorded.error);
   const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () =>
     serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() })
@@ -653,6 +657,9 @@ const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: Tea
     const synced = await syncChannel(deps, input, progressing, channel);
     if (!synced.ok) return synced;
     progressing = synced.value;
+    // The next channel can stop the run, and a channel that was not read saves nothing.
+    const recorded = await recordSoFar(input, progressing);
+    if (!recorded.ok) return recorded;
   }
   return ok(withoutLost(progressing));
 };

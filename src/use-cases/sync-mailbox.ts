@@ -912,6 +912,9 @@ const drainQueue = async (
   let summary: RunSummary = { ...EMPTY, failed: refused.length };
   let notes: RunNotes = { ...NO_NOTES, failed: refused };
   let unsaved: Result<never, StepError> | undefined;
+  // The queue is saved already, and the run can stop before its first thread ends.
+  const opened = await recordAll(input, [], { kind: KIND, source: MAILBOX_NAME, notes });
+  if (!opened.ok) return opened;
   const onDisk = await threadFoldersOn(deps.files, mailboxRoot(deps.kbRoot));
   deps.progress.start(current.pending.length, MAILBOX_NAME);
   // A thread leaves the queue when it ends, and the state is saved then: a run stopped part way
