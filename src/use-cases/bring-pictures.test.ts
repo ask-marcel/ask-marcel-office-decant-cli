@@ -573,3 +573,54 @@ describe('a sync with its pictures brought first', () => {
     expect(stopped).toEqual({ done: ['pictures', 'sync'], result: err('stopped') });
   });
 });
+
+describe('a record that the disk does not take after the look for pictures', () => {
+  const LEADS = 'kb/Group inboxes/Leads/.sync-state.json';
+  const RECORDS: ReadonlyArray<readonly [keyof Omit<BringPictures, 'reported'>, string, string]> = [
+    ['mailbox', STATE, mailboxState([])],
+    ['group', LEADS, serializeGroupState(withGroupThread(emptyGroupState('g1', 'Leads'), 't1', recordOf([])))],
+    ['chats', 'kb/Chats/.sync-state.json', serializeChatsState({ ...emptyChatsState(), zone: 'UTC' })],
+  ];
+
+  it.each(RECORDS)('is saved at the second try, and nothing is named: %s', async (kind, path, text) => {
+    const files = createFilesFake({ texts: { [path]: text } });
+    const tries: string[] = [];
+    const writeText: FilesFake['writeText'] = async (at, content) => {
+      tries.push(at);
+      return tries.length === 1 ? err({ kind: 'write-failed', path: at, message: 'EBUSY: locked' }) : files.writeText(at, content);
+    };
+    const { pass, logger } = passOver({ ...files, writeText });
+
+    expect(await pass[kind](path)).not.toHaveProperty('unsaved');
+    expect(tries).toEqual([path, path]);
+    expect(logger.calls).toStrictEqual([]);
+    expect(stateOf(files, path)).toMatchObject({ picturesBrought: true });
+  });
+
+  it.each(RECORDS)('is told when it is refused two times, and stays as it was for the next run: %s', async (kind, path, text) => {
+    const files = createFilesFake({ texts: { [path]: text }, failWritesMatching: path });
+
+    expect((await passOver(files).pass[kind](path)).unsaved).toMatchObject({ step: 'saveState', cause: 'write-failed' });
+    expect(files.written.get(path)).toBe(text);
+  });
+
+  it('makes its source fail after the sync, with what the sync says itself when that stopped', async () => {
+    const summary = { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
+    const run: SourceRun = { id: 'me', kind: 'mailbox', source: 'Mailbox', summary, notes: { skipped: [], failed: [], givenUp: [], archived: [] } };
+    const unsaved = { step: 'saveState', cause: 'write-failed', message: 'EBUSY: locked' };
+    const done: string[] = [];
+    const after = async (result: Result<SourceRun, string>): Promise<unknown> =>
+      syncAfter(
+        { dryRun: false },
+        async () => ({ skipped: [{ path: 'b', reason: 'y' }], failed: [], givenUp: [], unsaved, inReport: () => done.push('named') }),
+        async () => {
+          done.push('sync');
+          return result;
+        }
+      );
+
+    expect(await after(ok(run))).toEqual(err(unsaved));
+    expect(await after(err('stopped'))).toEqual(err('stopped'));
+    expect(done).toEqual(['sync', 'sync']);
+  });
+});

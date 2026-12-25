@@ -18,6 +18,12 @@ export type SavesState = { readonly files: Pick<Files, 'writeText'>; readonly sa
 export const saveStateWith = async ({ files, saveState }: SavesState, path: string, text: () => string): Promise<Result<void, FilesError>> =>
   saveState === undefined ? files.writeText(path, text()) : saveState(path, text);
 
+// Tried two times: another program often holds a file for a moment only.
+export const saveStateTwice = async (deps: SavesState, path: string, text: () => string): Promise<Result<void, FilesError>> => {
+  const first = await saveStateWith(deps, path, text);
+  return first.ok ? first : saveStateWith(deps, path, text);
+};
+
 export type PacedStates = {
   readonly files: Files;
   readonly save: SaveState;
