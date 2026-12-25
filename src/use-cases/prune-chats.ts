@@ -4,7 +4,7 @@ import type { ChatsState } from '../domain/chat-state.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { chatUnits, withoutChatDays } from '../domain/prune-chats.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
-import { withPruneMark } from '../domain/prune-mark.ts';
+import { partsOf, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import { readState, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
@@ -42,7 +42,7 @@ export const chatsPrunes = async (deps: SourcePruneDeps, limit: string): Promise
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.chats).some((chat) => Object.values(chat.days).some((day) => day.file === file || (day.held ?? []).includes(file))),
       commit: async (pruned, owed) => {
-        current = withPruneMark(withoutChatDays(current, pruned), limit, owed);
+        current = withPruneMark(withReachNoted(withoutChatDays(current, pruned), partsOf(current.chats), deps.reach), limit, owed);
         return saveState(deps.files, path, serializeChatsState(current));
       },
       indexes: async (pruned) => writeChatPages(deps, current, pruned),

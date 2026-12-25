@@ -43,7 +43,7 @@ import { dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-pol
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
-import { reachingBack } from '../domain/prune-mark.ts';
+import { partsOf, reachingBack } from '../domain/prune-mark.ts';
 import { cutsFor } from '../domain/zone-cuts.ts';
 import type { ZoneCut } from '../domain/zone-cuts.ts';
 import { writeDay } from './chat-day.ts';
@@ -402,8 +402,7 @@ const readChats = async (
 
 // A day given by hand before the one a chat was read under gets its old days again: the mark of the
 // last prune goes, for all the chats.
-const withinReach = (state: ChatsState, since: string | undefined): ChatsState =>
-  reachingBack(state, Object.fromEntries(Object.entries(state.chats).map(([id, record]) => [id, record.since])), since);
+const withinReach = (state: ChatsState, since: string | undefined): ChatsState => reachingBack(state, partsOf(state.chats), since);
 
 // The chats stop before one is read or filed, and their state stays as it is: a run on a system that knows the
 // zone goes on from there. A prune in the same update still deletes old notes.

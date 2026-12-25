@@ -2,7 +2,8 @@ import type { MailboxState } from '../domain/mail-state.ts';
 import { filesOf, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import { mailUnits, unusedPictures, withoutThreads } from '../domain/prune-mail.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
-import { withPruneMark } from '../domain/prune-mark.ts';
+import type { KeptReach } from '../domain/prune-mark.ts';
+import { withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -12,7 +13,14 @@ import type { StepError } from './ports/step-error.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import { MAIL_STATE_FILE, writeMailIndexes } from './sync-mailbox.ts';
 
-export type SourcePruneDeps = { readonly files: Files; readonly logger: Logger; readonly kbRoot: string; readonly timezone: string };
+export type SourcePruneDeps = {
+  readonly files: Files;
+  readonly logger: Logger;
+  readonly kbRoot: string;
+  readonly timezone: string;
+  // The first day that is kept now, noted in each state that the prune marks. Absent when none is kept.
+  readonly reach?: KeptReach;
+};
 
 // The state of a source as a prune reads it: none when there is no file, and nothing to prune when the
 // file does not read, since a state written over from a guess would lose what the source holds.
@@ -56,7 +64,7 @@ export const mailboxPrunes = async (deps: SourcePruneDeps, keepFolders: Readonly
         return unusedPictures(withoutThreads(current, ids), records);
       },
       commit: async (pruned, owed) => {
-        current = withPruneMark(withoutThreads(current, threadIdsOf(pruned)), limit, owed);
+        current = withPruneMark(withReachNoted(withoutThreads(current, threadIdsOf(pruned)), { [current.source.id]: current.since }, deps.reach), limit, owed);
         return saveState(deps.files, path, serializeMailboxState(current));
       },
       indexes: async () => writeMailIndexes(deps, current),

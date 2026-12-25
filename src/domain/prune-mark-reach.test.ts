@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { PruneMark } from './prune-mark.ts';
-import { pruneMarkOf, reachingBack, withPruneMark } from './prune-mark.ts';
+import { partsOf, pruneMarkOf, reachingBack, withPruneMark, withReachNoted } from './prune-mark.ts';
 
 const MARKED: PruneMark = { prunedBefore: '2026-11-25' };
 
@@ -37,6 +37,14 @@ describe('an earlier day and the mark of a prune', () => {
   it('leaves a part never read, one read whole, and a state with nothing to forget', () => {
     expect(reachingBack(MARKED, { a: undefined }, '2026-08-01')).toBe(MARKED);
     expect(reachingBack(MARKED, {}, '2026-08-01')).toBe(MARKED);
+  });
+
+  it('is noted by a prune for each part that is not read back to the kept day, and the mark stays', () => {
+    const parts = partsOf({ a: { since: '2026-11-20' }, b: { since: '2026-08-01' }, c: {} });
+
+    expect(withReachNoted(MARKED, parts, { since: '2026-08-01' })).toEqual({ ...MARKED, reachedBack: { a: '2026-08-01' } });
+    expect(withReachNoted(MARKED, parts, { since: undefined })).toEqual({ ...MARKED, reachedBack: { a: '', b: '' } });
+    expect(withReachNoted(MARKED, parts, undefined)).toBe(MARKED);
   });
 
   it('is read from the state with its days only', () => {
