@@ -530,7 +530,11 @@ describe('reading SharePoint through the ask-marcel library', () => {
     };
     const reader = createDriveReaderFromApi({ graph: {}, fs: {}, commands, sleep: async () => undefined, convertBytes: async () => ok({ text: 'The plan' }) });
     const given: Uint8Array[] = [];
-    const options = { onBytes: (bytes: Uint8Array): void => void given.push(bytes) };
+    const options = {
+      onBytes: (bytes: Uint8Array): void => {
+        given.push(bytes);
+      },
+    };
 
     await reader.markdown({ driveId: 'b!1', itemId: '01A' }, options);
     const forOne = asked;
