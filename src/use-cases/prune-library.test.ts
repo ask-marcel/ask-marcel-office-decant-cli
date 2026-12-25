@@ -6,6 +6,7 @@ import { emptySiteState, serializeSiteState } from '../domain/site-state.ts';
 import type { SiteState } from '../domain/site-state.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import type { ManifestEntry } from '../domain/worklist.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
@@ -115,7 +116,7 @@ describe('pruning a library', () => {
     const files = storeOf({ [STATE]: serializeSiteState(words), [`${LIBRARY}/Report.docx`]: 'file', [`${LIBRARY}/Report.docx.md`]: 'text', [`${LIBRARY}/Notes.docx.md`]: 'text' });
     const { rows, disk } = await prune(files);
 
-    expect([...disk.removed].toSorted()).toEqual([`${LIBRARY}/Notes.docx.md`, `${LIBRARY}/Report.docx`, `${LIBRARY}/Report.docx.md`]);
+    expect([...disk.removed].toSorted(compareText)).toEqual([`${LIBRARY}/Notes.docx.md`, `${LIBRARY}/Report.docx`, `${LIBRARY}/Report.docx.md`]);
     expect(rows.map((row) => row.key)).toEqual(['a', 'b']);
   });
 
