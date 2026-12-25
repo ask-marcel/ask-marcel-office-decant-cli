@@ -21,6 +21,8 @@ describe('a line that names a file which version 0.3.0 left out', () => {
     ['- [a.csv](t/a.csv) (10 B), throttled: busy', '- [a.csv](t/a.csv) (10 B), transient: other words'],
     ['- [a.csv](t/a.csv.md): throttled: busy', '- [a.csv](t/a.csv.md): transient: other words'],
     ['- [a.csv](t/a.csv.md): throttled: busy', '- [a.csv](t/a.csv.md)'],
+    ['- [a.csv](t/a.csv.md)', '- [a.csv](t/a.csv.md): write-failed: other words'],
+    ['- [a b](<t/a b.md>) (10 B)', '- [a b](<t/a b.md>) (10 B), write-failed: other words'],
   ])('is of the tool with no reason or another one in the new text: %s and %s', (old, now) => {
     expect(explained(`Yes.\n${old}`, `Yes.\n${now}`, BUSY)).toEqual(NOTHING);
   });
@@ -30,6 +32,10 @@ describe('a line that names a file which version 0.3.0 left out', () => {
     ['- a.csv says Ben, throttled: busy', '- a.csv, transient: other words'],
     ['- a.csv, throttled: busy', '- a.csv and more, transient: other words'],
     ['- a.csv, late', '- a.csv, transient: other words'],
+    ['- [a.csv](t/a.csv.md) says Ben', '- [a.csv](t/a.csv.md) says Ben, transient: other words'],
+    ['- [a.csv](t/a.csv.md)', '- [b.csv](t/b.csv.md): transient: other words'],
+    ['Ask Ben', 'Ask Ben, he knows'],
+    ['Ask Ben', 'Ask Ben: he knows'],
   ])('is not when somebody wrote in it, or when it names another file: %s and %s', (old, now) => {
     expect(explained(`Yes.\n${old}`, `Yes.\n${now}`, BUSY).isWhole).toBe(false);
   });
