@@ -31,6 +31,7 @@ import {
   threadOfConversation,
   threadsHolding,
   threadsInFolders,
+  threadMarkLeft,
   threadsOfOlderForm,
   withAttachment,
   withConversation,
@@ -818,7 +819,7 @@ const owing = (
   const owed = owedFile(state.retry[threadId], thread.filesFailed, dayOfRun(deps.clock.nowIso()), state.threads[threadId]?.spent);
   const spent = spentFiles(state.threads[threadId]?.spent, thread.filesFailed, owed);
   const apply = (carried: MailboxState): MailboxState => {
-    const recorded = recordThread(carried, threadId, { ...thread, record: { ...thread.record, ...spent } });
+    const recorded = recordThread(carried, threadId, { ...thread, record: { ...thread.record, ...spent, ...threadMarkLeft(state.threads[threadId], thread.unlisted) } });
     if (owed === undefined) return withoutRetry(recorded, threadId);
     return withRetry(recorded, threadId, owed);
   };
