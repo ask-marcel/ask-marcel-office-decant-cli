@@ -6,6 +6,8 @@ import { filesOfThread, olderForm, parseMailboxState, serializeMailboxState } fr
 import type { FileStores, ThreadRecord } from '../domain/mail-state.ts';
 import { CARRIED_MENDED, CUT_ASKED, mendedRemark } from '../domain/mended-notes.ts';
 import type { CarriedMark } from '../domain/mended-notes.ts';
+import { relativeTo } from '../domain/index-page.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import { safeTextsIn } from '../domain/repair-mark.ts';
 import type { SafeText } from '../domain/repair-mark.ts';
@@ -37,8 +39,9 @@ type Kept<S> = {
 };
 
 // `later` counts, after the sync or when it stops, the files that it asked for again and that are better now. `pagesLeft`
-// makes after a sync that ended what it did not bring, and names the notes that the disk refused then.
-export type MendedFirst = Mended & { readonly later?: () => Promise<number>; readonly pagesLeft?: () => Promise<Mended> };
+// makes after a sync that ended what it did not bring, and names the notes that the disk refused then. `unsaved` is the
+// state that the disk did not take: the sync that follows reads the one before, so what it asks for waits for the next run.
+export type MendedFirst = Mended & { readonly unsaved?: ReportEntry; readonly later?: () => Promise<number>; readonly pagesLeft?: () => Promise<Mended> };
 
 const NOTHING: MendedFirst = { mended: 0, refused: [] };
 
@@ -61,9 +64,12 @@ const stateAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): P
   return state?.ok === true ? state.value : undefined;
 };
 
-const save = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>, state: S): Promise<void> => {
+const save = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>, state: S): Promise<ReportEntry | undefined> => {
   const saved = await deps.files.writeText(path, kept.serialize(state));
-  if (!saved.ok) deps.logger.warn('mend.unsaved', { path, cause: saved.error.kind });
+  if (saved.ok) return undefined;
+  deps.logger.warn('mend.unsaved', { path, cause: saved.error.kind });
+  const reason = `the one-time repair of its older files could not be saved, and the next run does what is left of it: ${saved.error.kind}: ${saved.error.message}`;
+  return { path: relativeTo(deps.kbRoot, path), reason };
 };
 
 // The pages that the sync did not bring, from the disk. A run that stops before this does it in the next one, and so does
@@ -96,12 +102,14 @@ const mend = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, 
   const state = await stateAt(deps, path, kept);
   if (state === undefined) return NOTHING;
   const { state: next, done } = await cutPass(deps, path, await carriedPass(deps, state, kept), kept);
-  if (next !== state) await save(deps, path, kept, next);
+  const unsaved = next === state ? undefined : await save(deps, path, kept, next);
   const root = path.slice(0, path.lastIndexOf('/'));
+  // Also when it was not saved: the sync can write one of these for another reason, and a note that is not named is not
+  // looked through for the words of a person.
   const { whole, tried, safe } = kept.owed(next, root);
   const named = [...whole, ...(await notesToRepair(deps.files, tried))];
   deps.repairs?.name(named, await knownReasons(deps.files, root, named), safe);
-  return done;
+  return unsaved === undefined ? done : { ...done, unsaved };
 };
 
 // A state of an older version names the files of a thread in its stores only.
@@ -155,13 +163,13 @@ export type SyncMendedDeps<I, E> = {
 };
 
 // A sync with the mails that its files carried made whole first, their number and that of the files it asked for again
-// in the line under its counts, and each note that the disk refused named as failed. A dry run writes nothing.
+// in the line under its counts, and each note or state that the disk refused named as failed. A dry run writes nothing.
 export const createSyncMended =
   <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(deps: SyncMendedDeps<I, E>) =>
   async (input: I): Promise<Result<SourceRun, E>> => {
     if (input.dryRun) return deps.sync(input);
-    const { mended, refused, later, pagesLeft } = await deps.mendFirst(input);
-    const failed = unmended(deps.kbRoot, refused);
+    const { mended, refused, unsaved, later, pagesLeft } = await deps.mendFirst(input);
+    const failed = [...unmended(deps.kbRoot, refused), ...(unsaved === undefined ? [] : [unsaved])];
     const wholeNow = async (): Promise<number> => mended + (later === undefined ? 0 : await later());
     input.beforeStop?.({ mended: wholeNow, notes: { failed } });
     const done = await deps.sync(input);
@@ -173,7 +181,7 @@ export const createSyncMended =
     return ok({
       ...done.value,
       ...(lines.length === 0 ? {} : { remark: lines.join('\n') }),
-      summary: { ...summary, failed: summary.failed + refused.length + read.refused.length },
+      summary: { ...summary, failed: summary.failed + failed.length + read.refused.length },
       notes: { ...notes, failed: [...notes.failed, ...failed, ...unmended(deps.kbRoot, read.refused)] },
     });
   };

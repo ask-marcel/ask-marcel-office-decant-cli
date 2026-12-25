@@ -133,7 +133,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   are those that were attached to a mail, a post or a meeting, or that a mail, a post or a chat linked to. A mail in
   a zip or in a saved mail is read again from your disk, for libraries, mails, group inboxes and chats. If you used 0.3.0,
   you have nothing to do. A line on the screen gives the number, and the change file has no row for them. When this update
-  is stopped before its end, the next one finishes the repair. A large CSV file
+  is stopped before its end, the next one finishes the repair. When the disk refuses to save the start of the repair, the
+  report names the source as failed, with exit code 3, and the next update does it. A large CSV file
   in a zip or in a saved mail is not read again: it is on your disk in full, and its note says so in plain words.
 - **A saved mail (`.eml`) keeps each text file that it carried**, for example a `.csv`, a `.txt`, an `.ics` or an `.html` file,
   a second text, and a second file of the same name. Before, they were missing without a word. The first update asks one time for each
