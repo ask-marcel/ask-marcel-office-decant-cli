@@ -11,6 +11,7 @@ import { createMailReaderFake } from '../test-helpers/mail-reader-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createConvertAttachment } from './convert-attachment.ts';
 import { createConvertFile } from './convert-file.ts';
+import { savedMailText } from './saved-mail-text.ts';
 import type { HtmlToMarkdown } from './saved-mail-text.ts';
 
 const LINK = 'https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Fagenda&data=05';
@@ -69,6 +70,11 @@ describe('a saved mail written in HTML alone', () => {
     expect(readMime(MAIL).rich).toEqual({ head: HEAD, html: HTML });
     expect(readMime('Subject: a\n\nplain <b>').rich).toBeUndefined();
     expect(readMime(['Subject: a', 'Content-Type: TEXT/HTML; charset=utf-8', '', '<p>x</p>'].join('\n')).rich?.html).toBe('<p>x</p>');
+  });
+
+  it('is read with no line above it when it has no head, and a mail with a plain text never goes to the reader', async () => {
+    expect(await savedMailText({ text: HTML, parts: [], rich: { head: '', html: HTML } }, async () => ok('Hi'))).toBe('Hi');
+    expect(await savedMailText({ text: 'plain', parts: [] }, async () => ok('of the reader'))).toBe('plain');
   });
 
   it('goes to the converter as a file with the name of an HTML page', async () => {
