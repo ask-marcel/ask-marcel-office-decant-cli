@@ -18,6 +18,7 @@ const BUN = [
   'if [ "$1" = run ]; then shift; exec "$REAL_BUN" run "$@"; fi',
   'shift; files=$*; ran="${__STRYKER_ACTIVE_MUTANT__:-none} ${files%% --*}"',
   'echo "$ran" >> "$CALLS"',
+  'if [ "${WAITS:-}" = "$ran" ]; then echo $$ > "$WAITER"; exec sleep 20; fi',
   'if grep -qxF -- "$ran" <<<"${FILLS:-}"; then exec "$REAL_BUN" -e "$FILL"; fi',
   '[ "${FAILS:-}" != "$ran" ]',
   '',
@@ -27,7 +28,7 @@ const NEAR = './src/a.test.ts';
 const KILLED = 'run-mutant: the tests were killed, as this script does when they hold more than 300 MB of memory';
 
 type Mutant = { readonly code: number; readonly calls: ReadonlyArray<string>; readonly out: string };
-type Sandbox = { readonly repo: ScratchRepo; readonly run: (number: string, env?: Readonly<Record<string, string>>) => Mutant };
+type Sandbox = { readonly repo: ScratchRepo; readonly env: Readonly<Record<string, string>>; readonly run: (number: string, env?: Readonly<Record<string, string>>) => Mutant };
 
 const inSandbox = (scenario: (sandbox: Sandbox) => void): void =>
   inScratchRepo((repo) => {
@@ -38,9 +39,10 @@ const inSandbox = (scenario: (sandbox: Sandbox) => void): void =>
     mkdirSync(join(repo.dir, 'scripts'));
     for (const name of ['near-tests.ts', 'run-mutant.sh']) repo.run(['cp', join(import.meta.dir, name), `scripts/${name}`]);
     const PATH = `${join(repo.dir, 'bin')}:${process.env['PATH'] ?? ''}`;
-    const base = { PATH, REAL_BUN: process.execPath, CALLS: join(repo.dir, 'calls'), FILL, MUTANT_MEMORY_MB: '300' };
+    const base = { PATH, REAL_BUN: process.execPath, CALLS: join(repo.dir, 'calls'), WAITER: join(repo.dir, 'waiter'), FILL, MUTANT_MEMORY_MB: '300' };
     scenario({
       repo,
+      env: base,
       run: (number, env = {}) => {
         repo.write('calls', '');
         const { code, out } = repo.run(['bash', '-c', `cd ${SANDBOX} && bash ../../scripts/run-mutant.sh`], { ...base, __STRYKER_ACTIVE_MUTANT__: number, ...env });
@@ -103,6 +105,25 @@ describe('the memory of the tests that Stryker runs for a mutant', () => {
         expect(lives).toMatchObject({ code: 0, calls: [`1 ${NEAR}`, '1 src'] });
         expect(lives.out).toContain('the tests run with no memory limit');
         expect(run('1', { FAILS: '1 src' }).code).toBe(1);
+      });
+    },
+    SCRATCH_REPO_MS
+  );
+
+  // `set -m` gives the script a process group of its own, as a terminal does.
+  it(
+    'is watched without holding the tests back from Ctrl-C: they end with the script',
+    () => {
+      inSandbox(({ repo, env }) => {
+        const story = [
+          `set -m; cd ${SANDBOX}; bash ../../scripts/run-mutant.sh & group=$!`,
+          'for _ in {1..200}; do [ -s "$WAITER" ] && break; sleep 0.05; done',
+          'read -r tests < "$WAITER"; kill -INT -- "-$group"',
+          'for _ in {1..100}; do kill -0 "$tests" 2>/dev/null || { echo gone; exit; }; sleep 0.05; done',
+          'kill -9 "$tests"; echo "still there"',
+        ].join('\n');
+
+        expect(repo.run(['bash', '-c', story], { ...env, __STRYKER_ACTIVE_MUTANT__: '1', WAITS: '1 src' }).out).toBe('gone\n');
       });
     },
     SCRATCH_REPO_MS
