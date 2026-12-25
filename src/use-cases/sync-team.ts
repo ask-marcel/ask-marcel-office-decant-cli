@@ -36,6 +36,7 @@ import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { readState } from './state-file.ts';
+import type { Filed } from '../domain/folder-owner.ts';
 import type { ChannelSummary, CutPost, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
 import type { RefusedPart, RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -98,7 +99,7 @@ export type SyncTeamDeps = {
 // same reason: each channel keeps its own cursor, so one that fails costs itself and not the rest.
 // Only posts last changed on or after `since` are written; absent, every post is.
 export type SyncTeamInput = RunFiles & {
-  readonly team: TeamSummary;
+  readonly team: TeamSummary & Filed;
   readonly channels: ReadonlyArray<ChannelSummary>;
   readonly dryRun: boolean;
   readonly concurrency: number;
@@ -113,20 +114,21 @@ const NO_NOTES: RunNotes = { skipped: [], failed: [], givenUp: [], archived: [] 
 
 const failed = (step: string, cause: string, message: string): Result<never, StepError> => ({ ok: false, error: { step, cause, message } });
 
-export const teamRoot = (kbRoot: string, name: string): string => `${kbRoot}/${teamRootName(name)}`;
+// `folder` is the one of the copy that the team has, when its name does not say it.
+export const teamRoot = (kbRoot: string, { name, folder = teamRootName(name) }: Pick<TeamSummary, 'name'> & Filed): string => `${kbRoot}/${folder}`;
 
 type Roots = { readonly root: string };
 
 // A channel's own folder under the team.
-const channelRoots = (deps: SyncTeamDeps, team: TeamSummary, channel: ChannelSummary): Roots => ({
-  root: `${teamRoot(deps.kbRoot, team.name)}/${safeSegment(channel.name)}`,
+const channelRoots = (deps: SyncTeamDeps, team: SyncTeamInput['team'], channel: ChannelSummary): Roots => ({
+  root: `${teamRoot(deps.kbRoot, team)}/${safeSegment(channel.name)}`,
 });
 
 // A state this code cannot use is left where it is and started over in memory, never written back over: the documents
 // on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
 // it cannot account for.
-const loadState = async (deps: SyncTeamDeps, team: TeamSummary): Promise<Result<TeamState, StepError>> => {
-  const held = await readState(deps.files, `${teamRoot(deps.kbRoot, team.name)}/${TEAM_STATE_FILE}`, parseTeamState, ({ message }) =>
+const loadState = async (deps: SyncTeamDeps, team: SyncTeamInput['team']): Promise<Result<TeamState, StepError>> => {
+  const held = await readState(deps.files, `${teamRoot(deps.kbRoot, team)}/${TEAM_STATE_FILE}`, parseTeamState, ({ message }) =>
     deps.logger.warn('team-state.unreadable', { team: team.id, cause: message })
   );
   return held.ok ? ok(held.value ?? emptyTeamState(team.id, team.name)) : held;
@@ -337,7 +339,7 @@ const save = async (deps: SyncTeamDeps, input: SyncTeamInput, progressing: Progr
   // never is.
   const recorded = await recordSoFar(input, progressing, rows);
   if (!recorded.ok) return err(recorded.error);
-  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, () =>
+  const written = await saveStateWith(deps, `${teamRoot(deps.kbRoot, input.team)}/${TEAM_STATE_FILE}`, () =>
     serializeTeamState({ ...progressing.state, lastRun: deps.clock.nowIso() })
   );
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
@@ -682,7 +684,7 @@ export const createSyncTeam =
     if (!saved.ok) return saved;
     const after = done.value.state.retry;
     const notes = withGaveUp({ ...done.value.notes, givenUp: givenUpNotes(after) }, gaveUpNotes(loaded.retry, after));
-    await writeReport(deps, input, teamRoot(deps.kbRoot, input.team.name), input.team.name, done.value.summary, notes);
+    await writeReport(deps, input, teamRoot(deps.kbRoot, input.team), input.team.name, done.value.summary, notes);
     const { refusedParts } = done.value;
     return ok({ id: input.team.id, kind: KIND, source: input.team.name, summary: done.value.summary, notes, ...(refusedParts === undefined ? {} : { refusedParts }) });
   };

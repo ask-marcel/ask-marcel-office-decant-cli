@@ -17,6 +17,7 @@ import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { readState } from './state-file.ts';
+import type { Filed } from '../domain/folder-owner.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
@@ -48,7 +49,7 @@ export type SyncListsDeps = {
 
 // `recordChanges` takes the rows of the lists, before each save of the state; absent, no row is kept.
 export type SyncListsInput = RunFiles & {
-  readonly site: { readonly id: string; readonly name: string };
+  readonly site: { readonly id: string; readonly name: string } & Filed;
   readonly dryRun: boolean;
   readonly concurrency: number;
 };
@@ -74,7 +75,7 @@ const runOf = (site: SyncListsInput['site'], summary: RunSummary, notes: RunNote
 });
 
 const rootsOf = (deps: SyncListsDeps, site: SyncListsInput['site']): Roots => ({
-  root: `${deps.kbRoot}/${listsRootName(site.name)}`,
+  root: `${deps.kbRoot}/${site.folder ?? listsRootName(site.name)}`,
 });
 
 // No state file is the first run; one that will not parse, as JSON or as a state, is started over
