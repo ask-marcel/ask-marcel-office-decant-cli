@@ -122,6 +122,7 @@ import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
 import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
+import { createRepairs } from '../use-cases/repairs.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
@@ -350,7 +351,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     given(overrides.files, () => real.files),
     config.kbRoot
   );
-  const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk), logger))), config.kbRoot);
+  const repairs = createRepairs();
+  const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs }), logger))), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removeFile = removableWithinKb(real.removeFile, config.kbRoot);
   const states = createPacedStates(kept, () => performance.now());
