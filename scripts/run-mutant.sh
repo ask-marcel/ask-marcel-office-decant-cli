@@ -17,7 +17,9 @@ near=.near-tests
 number=${__STRYKER_ACTIVE_MUTANT__:-}
 
 # Every run has the same options. --bail: one failed test is enough. --timeout: a slow computer kills no mutant.
-tests() { bun test "$@" --preload ./src/test-helpers/no-token-preload.ts --bail --timeout 600000; }
+# Only the end of what they print goes on. Stryker takes 1 MiB of it at most: over that it stops the command and counts the
+# mutant as killed. On CI, bun prints a line for each test that passed, some 750 KB for src (2026-12-25).
+tests() { bun test "$@" --preload ./src/test-helpers/no-token-preload.ts --bail --timeout 600000 2>&1 | tail -c 100000; }
 
 # The files of the sandbox with this text in them, one a line.
 holding() { grep -rlF --include='*.ts' -- "$1" src; }
@@ -30,7 +32,7 @@ if [ -z "$number" ]; then
   if holding 'stryMutAct_9fa48("' | xargs bun run ../../scripts/near-tests.ts >"$near.made"; then
     while IFS=$'\t' read -r file reaching; do
       # shellcheck disable=SC2086 # one path a word; a path with a space fails here, and then src decides alone
-      if passes $reaching </dev/null; then printf '%s\t%s\n' "$file" "$reaching" >>"$near"; fi
+      if passes $reaching </dev/null >/dev/null; then printf '%s\t%s\n' "$file" "$reaching" >>"$near"; fi
     done <"$near.made"
   fi
   tests src
