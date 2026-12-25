@@ -13,7 +13,7 @@ const CHEAP_MS = 5;
 export type SaveState = (path: string, text: () => string) => Promise<Result<void, FilesError>>;
 
 // How a sync saves its state: paced when the run hands that over, else written each time.
-export type SavesState = { readonly files: Files; readonly saveState?: SaveState };
+export type SavesState = { readonly files: Pick<Files, 'writeText'>; readonly saveState?: SaveState };
 
 export const saveStateWith = async ({ files, saveState }: SavesState, path: string, text: () => string): Promise<Result<void, FilesError>> =>
   saveState === undefined ? files.writeText(path, text()) : saveState(path, text);
@@ -21,6 +21,8 @@ export const saveStateWith = async ({ files, saveState }: SavesState, path: stri
 export type PacedStates = {
   readonly files: Files;
   readonly save: SaveState;
+  // For a save that decides which notes are written: it goes to the disk at once, never waits, and its answer is the disk's.
+  readonly saveNow: SaveState;
   // Does the work with its saves paced, then saves what still waits, and hands back why that failed.
   readonly during: <T>(work: () => Promise<T>) => Promise<{ readonly done: T; readonly saved: Result<void, FilesError> }>;
 };
@@ -76,8 +78,22 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
     return ok(undefined);
   };
 
+  // The text is made from the last one, also from one that waits, so it takes the place of that. When the disk refuses it,
+  // that one waits again, and a read gives what was there before.
+  const saveNow: SaveState = async (path, text) => {
+    const before = held.get(path);
+    newest.set(path, text);
+    const written = await write(path, text);
+    if (!written.ok && before !== undefined && newest.get(path) === text) {
+      newest.set(path, before);
+      held.set(path, before);
+    }
+    return written;
+  };
+
   return {
     save,
+    saveNow,
     files: {
       ...files,
       readText: async (path) => {
