@@ -333,7 +333,7 @@ describe('a site whose record was damaged', () => {
 
     await choose(disk, { ...papers?.first, driveIds: [libraryId('Specs')] });
     expect(JSON.parse(disk.written.get('kb/.reread-sources.json') ?? '')).not.toStrictEqual([]);
-    expect(exitOf(await update(disk))).toBe(EXIT_DONE);
+    expect(exitOf(await update(disk, '2026-09-11T11:00:00Z'))).toBe(EXIT_DONE);
 
     const copies = [...disk.written].filter(([path, text]) => path.startsWith('kb/_archive/') && text.includes(WORDS)).map(([path]) => path);
     expect(copies.toSorted(compareText)).toEqual(notes.map((note) => note.replace('kb/', 'kb/_archive/2026-09-11/')));
