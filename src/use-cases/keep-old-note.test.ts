@@ -172,10 +172,12 @@ describe('a note with a line that somebody added', () => {
     ]);
   });
 
-  it('is not written when nothing else is new', async () => {
+  it('is copied and not written when nothing else is new, since a later write does not look for the line', async () => {
     const held = '---\nlibrary: Docs\nlast_modified: 1\n---\n\nYes.\n\nAsk Ben\n';
-    const disk = holding(held, { failWritesMatching: 'Prices' });
+    const disk = holding(held);
 
     expect(await steady(disk).writeText(NOTE, held.replace('\n\nAsk Ben', ''))).toEqual({ ok: true, value: undefined });
+    expect(disk.writeLog).toEqual([COPY]);
+    expect(disk.written.get(COPY)).toBe(held);
   });
 });

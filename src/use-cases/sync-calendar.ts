@@ -802,7 +802,7 @@ const askedFor = (state: CalendarState, due: ReadonlyArray<string>, unnamed: Rea
 const nameOwed = async (deps: SyncCalendarDeps, state: CalendarState, ids: ReadonlyArray<string>): Promise<void> => {
   const owed = ids.flatMap((id) => (state.events[id]?.owed === true ? [state.events[id]] : []));
   const whole = owed.flatMap((record) => (record.again === undefined ? [] : leftOf(record.again, record.file, record.outputs)));
-  const tried = owed.filter((record) => record.again === undefined).map((record) => ({ note: record.file, files: filesOfEvent(record) }));
+  const tried = owed.filter((record) => record.again === undefined).flatMap(filesOfEvent);
   deps.repairs?.name([...whole, ...(await notesToRepair(deps.files, tried))]);
 };
 

@@ -37,16 +37,6 @@ const notesOf = (card: string, held: ReadonlyArray<string>): ReadonlyArray<strin
   return [card, ...held.filter((path) => path.startsWith(`${file.slice(0, file.lastIndexOf('.'))}/`))];
 };
 
-// A mail, an event or a day of a chat that failed before: its own note, and the files it holds.
-export type TriedNote = { readonly note: string; readonly files: ReadonlyArray<string> };
-
-// The notes that a repair still has to write among these: those of each card that lacks a part, and the note that names the
-// card, which is written again with it.
-export const notesToRepair = async (files: Reading, tried: ReadonlyArray<TriedNote>): Promise<ReadonlyArray<string>> => {
-  const named: string[] = [];
-  for (const one of tried) {
-    const cards = [...(await findCutCards(files, one.files)).keys()];
-    if (cards.length > 0) named.push(one.note, ...cards.flatMap((card) => notesOf(card, one.files)));
-  }
-  return named;
-};
+// The notes that a repair still has to write among these files: those of each card that lacks a part.
+export const notesToRepair = async (files: Reading, held: ReadonlyArray<string>): Promise<ReadonlyArray<string>> =>
+  [...(await findCutCards(files, held)).keys()].flatMap((card) => notesOf(card, held));
