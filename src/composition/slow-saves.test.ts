@@ -9,6 +9,7 @@ import { FOLDERS, SOURCES, WHOLE, copiesOf, holding, run, worldOf } from '../tes
 import { createSlowClock } from '../test-helpers/slow-clock.ts';
 import { lostOf, writeIn } from '../test-helpers/story-faults.ts';
 import type { Files, FilesError } from '../use-cases/ports/files.ts';
+import type { RunSyncInput } from '../use-cases/run-sync.ts';
 
 // The disk of a slow computer: each save of a record is slow, so the saves after it wait. A repair must not write a note
 // again on the word of a save that waits.
@@ -116,4 +117,46 @@ describe('a second save of a record at the start of a run, refused after a slow 
       ).toStrictEqual([]);
     }
   );
+});
+
+const PART = (name: string, type: string, body: string): string =>
+  `--B\r\nContent-Type: ${type}; name="${name}"\r\nContent-Disposition: attachment; filename="${name}"\r\n\r\n${body}\r\n`;
+const CARRIER = `Subject: Talk\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nYes.\r\n${PART('Notes.txt', 'text/plain', 'Hello')}${PART('Seats.csv', 'text/csv', 'a,b\r\n1,2')}--B--\r\n`;
+
+// Version 0.3.0 made no notes of the files inside this saved mail. A repair makes them, and then the disk refuses the record.
+describe('the notes that a run made for the first time, and that its record does not name', () => {
+  for (const source of SOURCES.filter(({ note }) => note === 'Seats.csv')) {
+    it.each(['10', '11'])(`keep what somebody wrote into them, and stay as they are while the disk takes no copy, on day %s: ${source.name}`, async (next) => {
+      const turn = async (files: FilesFake, day: string, more: Partial<RunSyncInput> = {}): Promise<string> =>
+        run(files, more, { ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z`, mail: { attachmentRaw: { a4: CARRIER } } });
+      const files = createFilesFake(FOLDERS);
+      await turn(files, '08', { ...source.ask, command: 'sync' });
+      const isInside = (path: string): boolean => /\/Saved\/(?:Notes\.txt|Seats\.csv)\.md$/.test(path);
+      const inside = [...files.written.keys()].filter(isInside);
+      for (const path of inside) files.written.delete(path);
+      const card = [...files.written.keys()].find((path) => path.endsWith('/_attachments/Seats.csv.md')) ?? '';
+      files.written.set(card, recordOf(files, card).replace('> Shall we meet?', '[Quoted reply chain removed — pass --keep-quoted true to include it]'));
+      await changeState(files, source.state, (state) =>
+        JSON.stringify(
+          JSON.parse(without(state, ['cutAsked', 'carriedMended']), (_, value: unknown) =>
+            Array.isArray(value) ? value.filter((one: unknown) => typeof one !== 'string' || !isInside(one)) : value
+          )
+        )
+      );
+      // A mailbox saves its record one more time before the first note.
+      await turn(fullAfter(files, source.ask.mailbox === true ? 2 : 1).disk, '10');
+      expect(inside.filter((path) => files.written.has(path))).toEqual(inside);
+      expect(inside).toHaveLength(2);
+
+      const words = writeIn(files, 'Ask Ben');
+      const written = inside.map((path) => recordOf(files, path));
+      const isFull = (path: string): boolean => path.includes('/_archive/') && isInside(path);
+      await turn({ ...files, writeText: async (path, text) => (isFull(path) ? FULL : files.writeText(path, text)) }, next);
+      expect(inside.map((path) => recordOf(files, path))).toEqual(written);
+      expect(files.written.get('kb/_sync-report.md')).toContain('the disk is full');
+
+      await turn(files, next);
+      expect(lostOf(files, words)).toStrictEqual([]);
+    });
+  }
 });

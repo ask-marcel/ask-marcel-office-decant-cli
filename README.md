@@ -1038,13 +1038,15 @@ is written.
 
 When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
 its later tries keep your words in the same way. In such a case a note that you did not write into can get a copy too:
-ask-marcel-office-sync makes one when it is not sure. One thing is not covered: a note that such a stopped or refused
-try made for the first time. When you write into it before the next try, that try can write it over with no copy. The same holds for the notes that
-the first run of a source made before it was stopped: its next run can write them over.
+ask-marcel-office-sync makes one when it is not sure.
 
-This holds for these repairs only. When a mail, a meeting, a plan, a page of a notebook, a SharePoint list or a person
-changes at its source, an ordinary `update` writes its note over, with no copy of what you wrote into it, as version
-0.3.0 did. A new message in a thread or a change of a meeting can also write over the note of each of its files. A
+A run that is stopped, or whose record the disk refuses, can leave a note that no record names. When you write into such
+a note, the next run copies it to `_archive/` before it writes it over, in every source.
+
+This holds only for these repairs and for such notes. When a mail, a meeting, a plan, a page of a notebook, a SharePoint
+list or a person changes at its source, an ordinary `update` writes its note over, with no copy of what you wrote into
+it, as version 0.3.0 did, also in the run after one that stopped or could not save its record, since that run writes the
+changed items once more. A new message in a thread or a change of a meeting can also write over the note of each of its files. A
 document of a library, a To Do task, a post of a channel and a day of a chat leave their earlier version in `_archive/`.
 So keep your own remarks in a file of your own.
 
