@@ -11,6 +11,7 @@ import type { RenewStates } from './renew-states.ts';
 import { createRepairs } from './repairs.ts';
 import type { Repairs } from './repairs.ts';
 import { createRereadStore, withReread } from './reread-sources.ts';
+import { createRunRefusals } from './run-refusals.ts';
 
 const LIST = 'kb/.reread-sources.json';
 const MAIL = 'kb/Mailbox/.sync-state.json';
@@ -20,7 +21,15 @@ const DONE = { summary: { converted: 1, moved: 0, archived: 0, skipped: 0, faile
 
 const renewing = (files: FilesFake): RenewStates & { readonly repairs: Repairs } => {
   const repairs = createRepairs();
-  const deps = { files, clock: createClockFake(), kbRoot: 'kb', chosen: createChosenStore(files, 'kb'), repairs, rereads: createRereadStore(files, 'kb') };
+  const deps = {
+    files,
+    clock: createClockFake(),
+    kbRoot: 'kb',
+    chosen: createChosenStore(files, 'kb'),
+    repairs,
+    rereads: createRereadStore(files, 'kb'),
+    refusals: createRunRefusals(),
+  };
   return { ...createRenewStates(deps), repairs };
 };
 

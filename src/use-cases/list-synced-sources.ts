@@ -43,7 +43,9 @@ const archivedState = async ({ files, kbRoot }: ListSyncedSourcesDeps, folder: s
 
 const damagedState = async (deps: ListSyncedSourcesDeps, folder: string, text: string): Promise<StepError> => {
   const path = `${deps.kbRoot}/${folder}/${STATE_FILE_NAME}`;
-  if ((await restartAt(deps.files, deps.kbRoot, folder, text)) !== undefined)
+  const restart = await restartAt(deps.files, deps.kbRoot, folder, text);
+  if (!restart.ok) return refusedState(restart.error);
+  if (restart.value !== undefined)
     return { step: 'readState', cause: 'damaged', message: `${path} is damaged. A run that is no dry run keeps a copy of it and reads everything of this source again.` };
   const kept = await archivedState(deps, folder);
   const where = kept === undefined ? '' : ` The damaged one is kept in ${kept}.`;
