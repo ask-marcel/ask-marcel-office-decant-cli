@@ -234,10 +234,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
   mails, saved mails, wrong letters, refused texts, and a wrong day of a Planner task. When you wrote into a note, a
   copy of it goes to `_archive/` first, and the report says how many, and where. Lines that you added below the end of
   the text also go into the new note, but only until the next time that the note is written, for example because its
-  source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. So keep your own remarks
-  in a file of your own. When the disk refuses to give the old note, or to save its copy, the note stays as it is, the
-  report names it, and the next run tries again. The prune of the run that writes the note never deletes its only copy,
-  also when the run works past midnight.
+  source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. When the disk refuses to
+  give the old note, or to save its copy, the note stays as it is, the report names it, and the next run tries again.
+  The prune of the run that writes the note never deletes its only copy, also when the run works past midnight. A repair
+  that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when something
+  changes at its source, an ordinary update writes its note over with no copy, as version 0.3.0 did. So keep your own
+  remarks in a file of your own.
 - **A mail with a saved email (`.eml`) keeps its card when the disk refuses one write.** Before, a full disk could lose
   the note of that saved email for good, with no word in the report. Now the report names it, and the next run writes
   it.

@@ -1010,8 +1010,15 @@ Microsoft refuses the list of the files of a mail in that first `update`, or the
 the new note of the mail has no line on them until they come, so the old one is copied, one time. The last one is a file
 or a meeting that changed at the source since the last run of 0.3.0: its old text cannot be told from yours. The old
 note of a chat day always goes to `_archive/` when the day changes, as before. Two things are not seen: a word inside a
-tag, and another title, of a web page that 0.3.0 left as it is written. Every other run writes a note over when its
-source changed, as before, so keep your own remarks in a file of your own.
+tag, and another title, of a web page that 0.3.0 left as it is written.
+
+When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
+its later tries keep your words in the same way. In such a case a note that you did not write into can get a copy too:
+ask-marcel-office-sync makes one when it is not sure.
+
+This holds for these repairs only. When a mail, a meeting, a file or a plan changes at its source, an ordinary `update`
+writes its note over, with no copy of what you wrote into it, as version 0.3.0 did. So keep your own remarks in a file
+of your own.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
