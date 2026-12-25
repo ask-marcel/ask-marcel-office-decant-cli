@@ -1,5 +1,8 @@
-import type { Files } from './ports/files.ts';
+import { isDrawnPage } from '../domain/drawn-pages.ts';
+import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
+import { MAILBOX_NAME } from '../domain/mail-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import type { Files } from './ports/files.ts';
 import { STATE_FILE_NAME } from './state-file.ts';
 
 // Tells a note that is on the disk and that no record names: a run that was stopped, or whose record the disk refused,
@@ -10,58 +13,52 @@ export type UnrecordedNotes = {
   readonly made: (path: string) => void;
 };
 
-// The pages that the tool draws from all the others: nothing of them is lost when they are drawn again.
-const DRAWN = /\/(?:_index|_members|_board|_org-chart|_sync-report|Agenda)\.md$/;
-
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
 
 // A disk can give a name back with other capitals or in another Unicode form.
 const asCompared = (path: string): string => path.normalize('NFC').toLowerCase();
 
-const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const NAMED_NOTE = /"(?:[^"\\]|\\.)*\.md"/g;
 
-const NAMED_NOTE = /"(?:[^"\\]|\\.)*\.md"/gi;
+// These two name their notes from their own folder. All others do it from the folder of the knowledge base.
+const NAMES_FROM_ITSELF: ReadonlySet<string> = new Set([MAILBOX_NAME, CATEGORY_FOLDER.group]);
 
-// Every note that a record names, by its file name. The record is searched as a text, so a damaged one tells what it still holds.
-const notesIn = (record: string): ReadonlyMap<string, ReadonlyArray<string>> => {
-  const notes = new Map<string, string[]>();
-  for (const [quoted] of record.matchAll(NAMED_NOTE)) {
-    const said = parseJson(quoted);
-    if (!said.ok || typeof said.value !== 'string') continue;
-    const note = asCompared(said.value);
-    const same = notes.get(baseOf(note));
-    if (same === undefined) notes.set(baseOf(note), [note]);
-    else same.push(note);
-  }
-  return notes;
-};
-
+// `files` gives each record with its paths in the folder of this run, as a sync reads it.
 export const createUnrecordedNotes = (files: Pick<Files, 'readText'>, kbRoot: string): UnrecordedNotes => {
   const own = new Set<string>();
-  // A record can have many megabytes, so it is read one time for a source. What this run adds to it is in `own`.
-  let last: { readonly folder: string; readonly notes: ReturnType<typeof notesIn> } | undefined;
-  // Nothing when no record is there, or when the disk does not give it now: then a note counts as one that no record names.
-  const recordIn = async (folder: string): Promise<ReturnType<typeof notesIn> | undefined> => {
-    const state = await files.readText(`${folder}/${STATE_FILE_NAME}`);
-    if (!state.ok) return undefined;
-    last = { folder, notes: notesIn(state.value) };
-    return last.notes;
+  const inKb = (path: string): string => path.slice(kbRoot.length + 1);
+  // Every note that a record names, by its place in the source. The folder of the source itself can have had another name
+  // before, so its segments are counted and not compared: a note with the same end in a deeper folder is another one.
+  const notesIn = (record: string, folder: string): ReadonlySet<string> => {
+    const source = inKb(folder).split('/');
+    const notes = new Set<string>();
+    for (const [quoted] of record.matchAll(NAMED_NOTE)) {
+      const said = parseJson(quoted);
+      if (!said.ok || typeof said.value !== 'string') continue;
+      const segments = inKb(said.value).split('/');
+      if (said.value.startsWith(`${kbRoot}/`) && segments[0] === source[0]) notes.add(asCompared(segments.slice(source.length).join('/')));
+      else if (NAMES_FROM_ITSELF.has(source[0] ?? '')) notes.add(asCompared(said.value));
+    }
+    return notes;
   };
-  // A record names a note by its path in the source, or by its whole path, also one from before the source or the
-  // knowledge base had another folder.
-  const isNamedIn = (notes: ReturnType<typeof notesIn>, rest: string): boolean => {
-    const note = asCompared(rest);
-    return (notes.get(baseOf(note)) ?? []).some((one) => one === note || one.endsWith(`/${note}`));
+  // A record can have many megabytes, so it is read one time for a source. What this run adds to it is in `own`.
+  let last: { readonly folder: string; readonly notes: ReadonlySet<string> } | undefined;
+  // Nothing when no record is there, or when the disk does not give it now: then a note counts as one that no record names.
+  const recordOver = async (path: string): Promise<typeof last> => {
+    if (last !== undefined && path.startsWith(`${last.folder}/`)) return last;
+    for (let folder = folderOf(path); folder.length > kbRoot.length; folder = folderOf(folder)) {
+      const state = await files.readText(`${folder}/${STATE_FILE_NAME}`);
+      if (!state.ok) continue;
+      last = { folder, notes: notesIn(state.value, folder) };
+      return last;
+    }
+    return undefined;
   };
   return {
     isUnrecorded: async (path) => {
-      if (own.has(path) || DRAWN.test(path) || !path.endsWith('.md') || folderOf(path) === kbRoot) return false;
-      if (last !== undefined && path.startsWith(`${last.folder}/`)) return !isNamedIn(last.notes, path.slice(last.folder.length + 1));
-      for (let folder = folderOf(path); folder.length > kbRoot.length; folder = folderOf(folder)) {
-        const notes = await recordIn(folder);
-        if (notes !== undefined) return !isNamedIn(notes, path.slice(folder.length + 1));
-      }
-      return true;
+      if (own.has(path) || !path.endsWith('.md') || folderOf(path) === kbRoot || isDrawnPage(inKb(path))) return false;
+      const record = await recordOver(path);
+      return record?.notes.has(asCompared(path.slice(record.folder.length + 1))) !== true;
     },
     made: (path) => {
       own.add(path);

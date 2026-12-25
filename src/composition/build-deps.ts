@@ -386,7 +386,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     config.kbRoot
   );
   const repairs = createRepairs();
-  const unrecorded = createUnrecordedNotes(disk, config.kbRoot);
+  const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
   const kept = withKbRoot(
     withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded }), logger))),
     config.kbRoot

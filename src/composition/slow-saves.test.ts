@@ -5,7 +5,10 @@ import { changeState } from '../test-helpers/change-state.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
-import { FOLDERS, SOURCES, WHOLE, copiesOf, holding, run, worldOf } from '../test-helpers/repair-world.ts';
+import { FOLDERS, MEETING, SOURCES, WHOLE, copiesOf, holding, run, worldOf } from '../test-helpers/repair-world.ts';
+import type { World } from '../test-helpers/repair-world.ts';
+import type { NotebookPage, NotebookSection } from '../domain/onenote.ts';
+import { createNotebookReaderFake } from '../test-helpers/notebook-reader-fake.ts';
 import { createSlowClock } from '../test-helpers/slow-clock.ts';
 import { lostOf, writeIn } from '../test-helpers/story-faults.ts';
 import type { Files, FilesError } from '../use-cases/ports/files.ts';
@@ -159,4 +162,52 @@ describe('the notes that a run made for the first time, and that its record does
       expect(lostOf(files, words)).toStrictEqual([]);
     });
   }
+});
+
+const WORK = [{ id: 'nb', name: 'Work', webUrl: '', site: undefined }];
+const DAY = '2026-09-08T10:00:00Z';
+const pageIn = (id: string, title: string): NotebookPage => ({ id, title, created: DAY, lastModified: DAY, webUrl: '' });
+const IDEAS = pageIn('p1', 'Ideas');
+const TOP = { id: 's2', name: 'Notes', group: '' };
+const IN_GROUP = { id: 's1', name: 'Notes', group: 'Team' };
+const work = (sections: ReadonlyArray<NotebookSection>, pages: Readonly<Record<string, ReadonlyArray<NotebookPage>>>): Partial<World> => ({
+  notebook: createNotebookReaderFake({ notebooks: WORK, sections: { nb: sections }, pages }),
+});
+
+describe('a new note that a refused run made, and that is easy to take for another one', () => {
+  it.each([
+    [
+      'a page beside one with the same end of its path',
+      { notebookId: 'nb' },
+      'kb/OneNote/Work/Notes/Ideas.md',
+      work([IN_GROUP], { s1: [IDEAS] }),
+      work([IN_GROUP, TOP], { s1: [IDEAS], s2: [pageIn('p2', 'Ideas')] }),
+    ],
+    [
+      'a page with the title of a page that the tool draws',
+      { notebookId: 'nb' },
+      'kb/OneNote/Work/Notes/_index.md',
+      work([TOP], { s2: [IDEAS] }),
+      work([TOP], { s2: [IDEAS, pageIn('p2', '_index')] }),
+    ],
+    [
+      'a meeting with the title Agenda',
+      { calendar: true },
+      'kb/Calendar/2026-09-12/Agenda.md',
+      { calendar: { changes: [], events: {} } },
+      { calendar: { changes: [{ id: 'e1', removed: false }], events: { e1: { ...MEETING, subject: 'Agenda', start: '2026-09-12T10:00:00Z', end: '2026-09-12T11:00:00Z' } } } },
+    ],
+  ])('keeps what somebody wrote into it: %s', async (_, ask: Partial<RunSyncInput>, note, first: Partial<World>, second: Partial<World>) => {
+    const files = createFilesFake(FOLDERS);
+    const turn = async (disk: FilesFake, day: string, more: Partial<World>): Promise<string> =>
+      run(disk, { ...ask, command: 'sync' }, { ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z`, ...more });
+    await turn(files, '08', first);
+    await turn(fullAfter(files, 0).disk, '09', second);
+    const own = `${recordOf(files, note)}\nAsk Ben\n`;
+    expect(own).toStartWith('---');
+    files.written.set(note, own);
+    await turn(files, '09', second);
+
+    expect(copiesOf(files)).toEqual([own]);
+  });
 });

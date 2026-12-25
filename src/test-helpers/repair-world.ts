@@ -27,6 +27,7 @@ import { createTeamReaderFake } from './team-reader-fake.ts';
 import { createTodoReaderFake } from './todo-reader-fake.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import type { NotebookReader } from '../use-cases/ports/notebook-reader.ts';
 import type { Clock } from '../use-cases/ports/clock.ts';
 import type { Files, FilesError } from '../use-cases/ports/files.ts';
 import { PRUNE_KINDS } from '../domain/prune-settings.ts';
@@ -92,6 +93,7 @@ export type World = {
   readonly mail?: MailReaderSeed;
   readonly drive?: DriveReaderSeed;
   readonly calendar?: CalendarReaderSeed;
+  readonly notebook?: NotebookReader;
   readonly now?: string;
   // One that moves, for a run that works past midnight.
   readonly clock?: Clock;
