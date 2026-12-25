@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
-import { ONE_FOLDER, SUFFIXED, choose, chooseAll, libraryId, update, updateAfterEdit, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
+import { ONE_FOLDER, SUFFIXED, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Ran } from '../test-helpers/whole-copy-world.ts';
 import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, exitCodeOf } from './exit-code.ts';
 
@@ -51,7 +51,7 @@ for (const { kind, folder, first, second } of SUFFIXED) {
         const own = besideOf(disk, folder);
         lost(disk, folder, left);
         const before = under(disk, folder);
-        const ran = await updateAfterEdit(disk, '2026-09-11T08:00:00Z');
+        const ran = await updateSaying(disk, { edited: '2026-09-11T08:00:00Z' });
 
         expect(exitOf(ran)).toBe(EXIT_DONE_WITH_FAILURES);
         expect(ran.shown).toContain(`${folder}/.sync-state.json is damaged and does not say any more what it is the record of.`);
