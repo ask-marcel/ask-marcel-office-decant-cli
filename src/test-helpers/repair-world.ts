@@ -101,6 +101,8 @@ export type World = {
   readonly busy?: ReadonlyArray<string>;
   // When the last post of the group came.
   readonly delivered?: string;
+  // One on which each save of a record is slow, so that the next one waits.
+  readonly saveClock?: () => number;
 };
 
 const FULL: Result<never, FilesError> = { ok: false, error: { kind: 'write-failed', path: '', message: 'the disk is full' } };
@@ -125,6 +127,7 @@ const programOver = (
     isFull = false,
     busy = [],
     delivered = message.received,
+    ...pace
   }: World
 ): Built => {
   const prompt = createPromptFake([]);
@@ -182,6 +185,7 @@ const programOver = (
     list: createListReaderFake(),
     plan: createPlanReaderFake(),
     chat,
+    ...pace,
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
   return { ...deps, shown: prompt.shown };
