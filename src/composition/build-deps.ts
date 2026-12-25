@@ -127,7 +127,11 @@ import { createRenewStates, withRenewed } from '../use-cases/renew-states.ts';
 import type { RenewedState } from '../use-cases/renew-states.ts';
 import { createRereadStore } from '../use-cases/reread-sources.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
-import { refusedState } from '../use-cases/state-file.ts';
+import { STATE_FILE_NAME, refusedState } from '../use-cases/state-file.ts';
+import { namedIn, rootOf } from '../domain/folder-owner.ts';
+import type { NamedSource, OneFolderKind } from '../domain/folder-owner.ts';
+import { createOwnerOf, mayUse } from '../use-cases/folder-owner.ts';
+import type { OwnerOf } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -150,6 +154,8 @@ export type DepOverrides = {
   // How a prune deletes, how the change file of a run grows and how an old run folder goes. A test that has its own disk gives them.
   readonly pruneDisk?: PruneDisk;
   readonly runFolders?: { readonly appendText: AppendText; readonly removeFolder: RemoveFolder };
+  // What is in a folder of the copy. A test that has its own disk gives it.
+  readonly tree?: PruneDisk['tree'];
   readonly reader?: DriveReader;
   readonly mail?: MailReader;
   readonly group?: GroupReader;
@@ -223,9 +229,9 @@ const textOrRefusal = async (files: Files, path: string, refused?: Refused): Ret
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
 // name alone would hand the second site the first one's libraries to refresh.
 const createSavedDrives =
-  (files: Files, logger: Logger, kbRoot: string) =>
+  (files: Files, logger: Logger, kbRoot: string, ownerOf: OwnerOf) =>
   async (site: SiteRef, refused?: Refused): Promise<ReadonlyArray<SavedDrive>> => {
-    const placed = await resolveSite({ files, logger, kbRoot }, site);
+    const placed = await resolveSite({ files, logger, kbRoot, ownerOf }, site);
     if (!placed.ok) refused?.(placed.error);
     return Object.entries(placed.ok ? placed.value.state.drives : {}).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
   };
@@ -400,8 +406,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const pathBudget = config.pathBudget;
   const htmlToMarkdown = createHtmlToMarkdown(convertBytes);
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget, htmlToMarkdown });
+  const pruneDisk = given(overrides.pruneDisk, () => createPruneDisk(removeFile));
+  const ownerOf = createOwnerOf({ files, tree: overrides.tree ?? pruneDisk.tree, kbRoot: config.kbRoot });
   const syncSite = lastTries.fromZero(
-    createSyncSite({ saveState, repairs, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+    createSyncSite({ ownerOf, saveState, repairs, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({
@@ -564,7 +572,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       refusedLinks,
     })
   );
-  const pruneDisk = given(overrides.pruneDisk, () => createPruneDisk(removeFile));
   // What version 0.3.0 left out of the files beside the cards, taken from the disk with no Graph call.
   const bringPictures = createBringPictures({
     repairs,
@@ -586,7 +593,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     const kept = createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
     return async (input) => {
       const done = await kept(input);
-      if (done.ok && !input.dryRun) await renewStates.ended(done.value);
+      if (done.ok && !input.dryRun) renewStates.ended(done.value);
       return done;
     };
   };
@@ -604,12 +611,14 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       })
     );
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
-  const syncNotebook = lastTries.fromZero(createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
+  const syncNotebook = lastTries.fromZero(
+    createSyncNotebook({ ownerOf, lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown })
+  );
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
   const syncLists = createSyncLists({ reader: list, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const plan = given(overrides.plan, () => createPlanReaderFromCall(createMarcelCall(api), config.timezone));
   const syncPlan = lastTries.fromZero(createSyncPlan({ repairs, lastTries, reader: plan, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
-  const savedDrives = createSavedDrives(files, logger, config.kbRoot);
+  const savedDrives = createSavedDrives(files, logger, config.kbRoot, ownerOf);
   const { cached: cachedSites, remember: rememberSites } = siteCacheAt(files, config.kbRoot, clock);
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
   // expression as never executed, so spreading this call out reads as a third of the file going
@@ -624,6 +633,28 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // Said before the first line of the run, since each day the run counts depends on it.
   const warnOfZone = (): void => {
     if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);
+  };
+  // A source of a kind with one folder for each name writes nothing into the folder of another one.
+  const placed = <I>(
+    sourceOf: (input: I) => NamedSource & { readonly kind: OneFolderKind },
+    sync: (input: I) => Promise<Result<SourceRun, StepError>>,
+    isGone: (folder: string) => Promise<boolean> = async () => false
+  ): ((input: I) => Promise<Result<SourceRun, StepError>>) => {
+    const free = async (input: I): Promise<Result<void, StepError>> => {
+      const source = sourceOf(input);
+      const folder = rootOf(source.kind, source.name);
+      return mayUse({ ownerOf, kbRoot: config.kbRoot }, source, folder, async () => isGone(folder));
+    };
+    return async (input) => {
+      const may = await free(input);
+      return may.ok ? sync(input) : may;
+    };
+  };
+  // A To Do list made again under the name of one that is gone takes over its folder.
+  const isListGone = async (folder: string): Promise<boolean> => {
+    const [state, lists] = [await files.readText(`${config.kbRoot}/${folder}/${STATE_FILE_NAME}`), await todo.taskLists()];
+    const held = state.ok ? namedIn(folder, state.value) : undefined;
+    return held !== undefined && lists.ok && !lists.value.some(({ id }) => id === held);
   };
   const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
   const watched = createWatchSources({ waits, states, started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)), stopped: progress.done });
@@ -647,11 +678,26 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       'group',
       watched(
         'group',
-        afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`, syncGroup)
+        placed(
+          ({ group: { id, name } }) => ({ kind: 'group', id, name }),
+          afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`, syncGroup)
+        )
       )
     ),
-    syncTodo: seconds.timed('todo', watched('todo', repaired(syncTodo))),
-    syncTeam: seconds.timed('team', watched('team', repaired(syncTeam))),
+    syncTodo: seconds.timed(
+      'todo',
+      watched(
+        'todo',
+        placed(({ list: { id, name } }) => ({ kind: 'todo', id, name }), repaired(syncTodo), isListGone)
+      )
+    ),
+    syncTeam: seconds.timed(
+      'team',
+      watched(
+        'team',
+        placed(({ team: { id, name } }) => ({ kind: 'team', id, name }), repaired(syncTeam))
+      )
+    ),
     syncPeople: seconds.timed('people', watched('people', repaired(syncPeople))),
     syncCalendar: seconds.timed('calendar', watched('calendar', repaired(syncCalendar))),
     syncChats: seconds.timed(
@@ -662,8 +708,20 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       )
     ),
     syncNotebook: seconds.timed('notebook', watched('notebook', repaired(syncNotebook))),
-    syncLists: seconds.timed('lists', watched('lists', repaired(syncLists))),
-    syncPlan: seconds.timed('plan', watched('plan', repaired(syncPlan))),
+    syncLists: seconds.timed(
+      'lists',
+      watched(
+        'lists',
+        placed(({ site: { id, name } }) => ({ kind: 'lists', id, name }), repaired(syncLists))
+      )
+    ),
+    syncPlan: seconds.timed(
+      'plan',
+      watched(
+        'plan',
+        placed(({ plan: { id, title } }) => ({ kind: 'plan', id, name: title }), repaired(syncPlan))
+      )
+    ),
     plans: plan,
     savedPlan: createSavedPlan(files, config.kbRoot),
     notebooks: notebook,
@@ -694,6 +752,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     renewed = states.value;
     for (const { line } of renewed) prompt.show(line);
     const ran = await waits.between(async () => run(input));
+    if (!input.dryRun) await renewStates.settle();
     seconds.show();
     return ran;
   };

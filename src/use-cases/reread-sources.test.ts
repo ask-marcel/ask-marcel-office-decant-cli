@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { safeSegment } from '../domain/kb-path.ts';
 import { ok } from '../domain/result.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -33,17 +34,43 @@ describe('the sources that are read whole again', () => {
     const all = [{ folder: 'Mailbox', id: 'me' }];
     expect(listed(files)).toEqual(all);
 
-    await run.ended({ id: 'lists:s1', ...DONE });
-    await run.ended({ id: 'me', summary: { ...DONE.summary, failed: 1 } });
-    await run.ended({ id: 'me', ...DONE, refusedParts: [{ id: 'd', status: undefined, message: 'busy' }] });
+    run.ended({ id: 'lists:s1', ...DONE });
+    run.ended({ id: 'me', summary: { ...DONE.summary, failed: 1 } });
+    run.ended({ id: 'me', ...DONE, refusedParts: [{ id: 'd', status: undefined, message: 'busy' }] });
+    await run.settle();
     expect(listed(files)).toEqual(all);
 
     // Damaged one more time, so that nothing says its id any more.
     files.written.set(LISTS, '');
     await run.renew();
     expect(listed(files)).toEqual([...all, { folder: 'SharePoint lists/Papers' }]);
-    await run.ended({ id: 'me', ...DONE });
+    run.ended({ id: 'me', ...DONE });
+    await run.settle();
     expect(listed(files)).toEqual([{ folder: 'SharePoint lists/Papers' }]);
+  });
+
+  it('of which some libraries are still missing are kept by the folders of these, and only their notes are looked through', async () => {
+    const [ROOT, STATE] = ['SharePoint sites/Papers', 'kb/SharePoint sites/Papers/.sync-state.json'];
+    const site = { kind: 'site', id: 's1', name: 'Papers' };
+    const owed = (entry: Readonly<Record<string, unknown>>): string => JSON.stringify({ version: 1, sources: [{ ...site, ...entry }], asked: [] });
+    const files = withFolders(createFilesFake({ texts: { [STATE]: JSON.stringify({ source: site, lastRun: '' }), [LIST]: JSON.stringify([{ folder: ROOT, id: 's1' }]) } }));
+    const settled = async (entry: Readonly<Record<string, unknown>>): Promise<unknown> => {
+      files.written.set('kb/.chosen-sources.json', owed(entry));
+      const run = renewing(files);
+      run.ended({ id: 's1', ...DONE });
+      await run.settle();
+      return listed(files);
+    };
+    // The list of the libraries was not read, so any of them can be missing.
+    expect(await settled({ wanted: ['Documents'] })).toEqual([{ folder: ROOT, id: 's1' }]);
+    expect(await settled({ parts: [{ id: 'd', name: 'Specs: old' }] })).toEqual([{ folder: `${ROOT}/${safeSegment('Specs: old')}`, id: 's1' }]);
+    expect(await settled({ parts: [{ id: 'd', name: 'Specs' }] })).toEqual([{ folder: `${ROOT}/Specs`, id: 's1' }]);
+
+    const { renew, repairs } = renewing(files);
+    await renew();
+    const notes = [`kb/${ROOT}/Specs/_index.md`, `kb/${ROOT}/Specs/Notes/_index.md`, `kb/${ROOT}/Specs/a.md`, `kb/${ROOT}/Documents/a.md`];
+    expect(notes.map((note) => repairs.isNamed(note))).toEqual([false, true, true, false]);
+    expect(await settled({ parts: [] })).toStrictEqual([]);
   });
 
   it('are looked through in the next run too, when their state is whole by then', async () => {
@@ -57,9 +84,10 @@ describe('the sources that are read whole again', () => {
 
   it('are none in a copy without a damaged state, and no file says so', async () => {
     const files = withFolders(createFilesFake({ texts: { [LISTS]: PAPERS } }));
-    const { renew, ended, repairs } = renewing(files);
+    const { renew, ended, settle, repairs } = renewing(files);
     await renew();
-    await ended({ id: 'lists:s1', ...DONE });
+    ended({ id: 'lists:s1', ...DONE });
+    await settle();
     expect([listed(files), files.writeLog, repairs.isNamed('kb/SharePoint lists/Papers/Issues.md')]).toEqual(['none', [], false]);
   });
 
