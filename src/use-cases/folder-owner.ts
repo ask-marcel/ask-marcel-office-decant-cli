@@ -75,6 +75,6 @@ export const mayUse = async (
   if (owner === 'unknown') return unknownOwner(path, source.name);
   if (owner !== 'other' || (await isGone())) return ok(undefined);
   return stop(
-    `${path} holds the files of another source with the name ${source.name}. Nothing was written there. Give one of the two another name in Microsoft 365. If the other one does not exist any more, ${wayOut(path, source.name)}`
+    `${path} holds the files of another source with the name ${source.name}. Nothing was written there. Give this one another name in Microsoft 365, then choose it again. If the other one does not exist any more, ${wayOut(path, source.name)}`
   );
 };

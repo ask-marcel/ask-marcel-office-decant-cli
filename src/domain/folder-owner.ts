@@ -57,11 +57,15 @@ const ID_IN_NOTE: Readonly<Partial<Record<SourceKind, (note: string) => string |
   plan: (note) => fieldOf(note, 'plan_id'),
 };
 
-const withoutHost = (id: string): string => id.slice(id.indexOf(',') + 1).toLowerCase();
+const HEX = '[0-9a-f]';
+const GUID = `${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}`;
+const SITE_AND_WEB = new RegExp(`${GUID},${GUID}$`);
+
+// The part of the id of a source that its notes say. Nothing for a site whose id has another form.
+const idInNotes = ({ kind, id }: Pick<NamedSource, 'kind' | 'id'>): string | undefined => (kind === 'site' ? SITE_AND_WEB.exec(id.toLowerCase())?.[0] : id);
 
 // Whether a note is of this source. Nothing when the note does not say it.
-export const isNoteOf = ({ kind, id }: Pick<NamedSource, 'kind' | 'id'>, note: string): boolean | undefined => {
-  const said = ID_IN_NOTE[kind]?.(note);
-  if (said === undefined) return undefined;
-  return said === (kind === 'site' ? withoutHost(id) : id);
+export const isNoteOf = (source: Pick<NamedSource, 'kind' | 'id'>, note: string): boolean | undefined => {
+  const [said, own] = [ID_IN_NOTE[source.kind]?.(note), idInNotes(source)];
+  return said === undefined || own === undefined ? undefined : said === own;
 };

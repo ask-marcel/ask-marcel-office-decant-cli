@@ -81,7 +81,7 @@ describe('the folder that a source gets', () => {
     expect(await use('unknown', async () => true)).toStartWith(`${STATE} is damaged`);
     expect(await use('other', async () => true)).toBe('yes');
     expect(await use('other')).toBe(
-      `kb/${FOLDER} holds the files of another source with the name Leads. Nothing was written there. Give one of the two another name in Microsoft 365. If the other one does not exist any more, move the folder kb/${FOLDER} out of your copy, then choose Leads again.`
+      `kb/${FOLDER} holds the files of another source with the name Leads. Nothing was written there. Give this one another name in Microsoft 365, then choose it again. If the other one does not exist any more, move the folder kb/${FOLDER} out of your copy, then choose Leads again.`
     );
   });
 });
