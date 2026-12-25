@@ -123,6 +123,8 @@ import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
 import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
+import { createRenewStates, withRenewed } from '../use-cases/renew-states.ts';
+import type { RenewedState } from '../use-cases/renew-states.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -588,8 +590,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
   const writeReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
+  const chosen = createChosenStore(files, config.kbRoot);
+  const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs });
+  let renewed: ReadonlyArray<RenewedState> = [];
   const writeGlobalReport: WriteGlobalReport = async (input) => {
-    const path = await writeReport(input);
+    const path = await writeReport({ ...input, ran: withRenewed(input.ran, renewed) });
     if (path !== undefined) await bringPictures.reported();
     return path;
   };
@@ -622,9 +627,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`, syncGroup)
       )
     ),
-    syncTodo: seconds.timed('todo', watched('todo', syncTodo)),
-    syncTeam: seconds.timed('team', watched('team', syncTeam)),
-    syncPeople: seconds.timed('people', watched('people', syncPeople)),
+    syncTodo: seconds.timed('todo', watched('todo', repaired(syncTodo))),
+    syncTeam: seconds.timed('team', watched('team', repaired(syncTeam))),
+    syncPeople: seconds.timed('people', watched('people', repaired(syncPeople))),
     syncCalendar: seconds.timed('calendar', watched('calendar', repaired(syncCalendar))),
     syncChats: seconds.timed(
       'chats',
@@ -633,8 +638,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         afterPasses('chats', () => `${chatsRoot(config.kbRoot)}/${CHATS_STATE_FILE}`, syncChats)
       )
     ),
-    syncNotebook: seconds.timed('notebook', watched('notebook', syncNotebook)),
-    syncLists: seconds.timed('lists', watched('lists', syncLists)),
+    syncNotebook: seconds.timed('notebook', watched('notebook', repaired(syncNotebook))),
+    syncLists: seconds.timed('lists', watched('lists', repaired(syncLists))),
     syncPlan: seconds.timed('plan', watched('plan', repaired(syncPlan))),
     plans: plan,
     savedPlan: createSavedPlan(files, config.kbRoot),
@@ -649,7 +654,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     ...reach,
     allTodoLists: choiceAt(files, logger, config.kbRoot, ALL_TODO_LISTS),
     peopleByOrder: choiceAt(files, logger, config.kbRoot, PEOPLE_BY_ORDER),
-    chosen: createChosenStore(files, config.kbRoot),
+    chosen,
     today: () => dayIn(clock.nowIso(), config.timezone),
     writeGlobalReport,
   });
@@ -661,6 +666,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!zoned.ok) return zoned;
     if (!input.dryRun) await ledger.retry();
+    const states = input.dryRun ? ok([]) : await renewStates();
+    if (!states.ok) return states;
+    renewed = states.value;
+    for (const { line } of renewed) prompt.show(line);
     const ran = await waits.between(async () => run(input));
     seconds.show();
     return ran;
