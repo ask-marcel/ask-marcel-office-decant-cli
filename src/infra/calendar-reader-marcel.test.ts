@@ -127,6 +127,26 @@ describe('reading the calendar through the ask-marcel library', () => {
     ]);
   });
 
+  it('a file on an event is handed over with its text, from one read, and a mail attached to it has none', async () => {
+    const asked: string[] = [];
+    const attachments = [
+      { '@odata.type': '#microsoft.graph.fileAttachment', id: 'att-file', name: 'Plan.docx', contentBytes: 'AQI=' },
+      { '@odata.type': '#microsoft.graph.itemAttachment', id: 'att-item', name: 'Re: Plan' },
+    ];
+    const reader = createCalendarReaderFromCall(
+      async (name) => (asked.push(name), name === 'get-calendar-event' ? ok({ id: 'AAMkAGI-event', attachments }) : ok({ text: 'Yes.' })),
+      async () => ok({ text: 'The plan' })
+    );
+    const given: Uint8Array[] = [];
+
+    await reader.attachmentMarkdown('AAMkAGI-event', 'att-file', (bytes) => given.push(bytes));
+    const forFile = [...asked];
+    await reader.attachmentMarkdown('AAMkAGI-event', 'att-item', (bytes) => given.push(bytes));
+
+    expect(forFile).toEqual(['get-calendar-event']);
+    expect(given).toEqual([Uint8Array.from([1, 2])]);
+  });
+
   it('a file on an invitation is converted in a child process with its metadata, and an embedded email still by Graph', async () => {
     const recorded: Recorded[] = [];
     const children: Array<{ readonly text: string; readonly name: string; readonly params: Record<string, string> }> = [];
