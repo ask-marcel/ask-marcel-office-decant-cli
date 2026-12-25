@@ -1,7 +1,7 @@
 import { relativeTo } from '../domain/index-page.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { boardWithout } from '../domain/plan-document.ts';
-import { parsePlanState, planRootName, serializePlanState } from '../domain/plan-state.ts';
+import { parsePlanState, serializePlanState } from '../domain/plan-state.ts';
 import type { PlanState } from '../domain/plan-state.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
 import { withPruneMark, withoutAge } from '../domain/prune-mark.ts';
@@ -11,15 +11,14 @@ import { parseTodoState, serializeTodoState } from '../domain/todo-state.ts';
 import type { TodoState } from '../domain/todo-state.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
-import { readState, saveState } from './prune-mailbox.ts';
+import { readState, rootHeld, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import { BOARD_FILE, PLAN_STATE_FILE } from './sync-plan.ts';
-import { TODO_STATE_FILE, todoRoot } from './sync-todo.ts';
+import { TODO_STATE_FILE } from './sync-todo.ts';
 
 export type TaskPruneDeps = SourcePruneDeps & { readonly sources: ListSyncedSources };
 
 type Kind = {
-  readonly rootOf: (deps: SourcePruneDeps, source: SyncedSource) => string;
   readonly stateFile: string;
   readonly page: string;
   // The page without the lines that link to these files, relative to its folder.
@@ -44,11 +43,11 @@ const pageWithout = async (deps: SourcePruneDeps, root: string, { page, without 
 const withoutTasks = <S extends TodoState | PlanState>(state: S, pruned: ReadonlyArray<PruneUnit>): S =>
   pruned.reduce((carried, unit) => withoutAge({ ...carried, tasks: Object.fromEntries(Object.entries(carried.tasks).filter(([id]) => id !== unit.row.key)) }, unit.row.key), state);
 
-const TODO: Kind = { rootOf: (deps, source) => todoRoot(deps.kbRoot, source.name), stateFile: TODO_STATE_FILE, page: INDEX_FILE, without: withoutLinesTo };
-const PLAN: Kind = { rootOf: (deps, source) => `${deps.kbRoot}/${planRootName(source.name)}`, stateFile: PLAN_STATE_FILE, page: BOARD_FILE, without: boardWithout };
+const TODO: Kind = { stateFile: TODO_STATE_FILE, page: INDEX_FILE, without: withoutLinesTo };
+const PLAN: Kind = { stateFile: PLAN_STATE_FILE, page: BOARD_FILE, without: boardWithout };
 
 const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
-  const root = TODO.rootOf(deps, source);
+  const root = await rootHeld(deps, source, 'todo');
   const path = `${root}/${TODO.stateFile}`;
   const loaded = await readState(deps, path, parseTodoState);
   if (loaded === undefined) return [];
@@ -70,7 +69,7 @@ const todoPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
 };
 
 const planPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
-  const root = PLAN.rootOf(deps, source);
+  const root = await rootHeld(deps, source, 'plan');
   const path = `${root}/${PLAN.stateFile}`;
   const loaded = await readState(deps, path, parsePlanState);
   if (loaded === undefined) return [];

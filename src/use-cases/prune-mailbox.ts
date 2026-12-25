@@ -7,6 +7,10 @@ import { withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { foldersOf } from '../domain/folder-owner.ts';
+import type { FiledKind } from '../domain/folder-owner.ts';
+import type { SyncedSource } from '../domain/sync-state.ts';
+import { heldFolder } from './folder-owner.ts';
 import type { OwnerOf } from './folder-owner.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -22,6 +26,12 @@ export type SourcePruneDeps = {
   // The first day that is kept now, noted in each state that the prune marks. Absent when none is kept.
   readonly reach?: KeptReach;
   readonly ownerOf?: OwnerOf;
+};
+
+// The folder of a source of the list: by its name, or its second one when another source has the name.
+export const rootHeld = async (deps: SourcePruneDeps, { id, name }: Pick<SyncedSource, 'id' | 'name'>, kind: FiledKind): Promise<string> => {
+  const folders = foldersOf({ kind, id, name });
+  return `${deps.kbRoot}/${(await heldFolder(deps, { kind, id, name }, folders)) ?? folders.plain}`;
 };
 
 // The state of a source as a prune reads it: none when there is no file, and nothing to prune when the

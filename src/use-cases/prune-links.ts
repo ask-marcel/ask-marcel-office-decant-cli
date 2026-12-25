@@ -1,3 +1,4 @@
+import { rootHeld } from './prune-mailbox.ts';
 import { parseChatsState } from '../domain/chat-state.ts';
 import { parseGroupState } from '../domain/group-state.ts';
 import { relativeTo } from '../domain/index-page.ts';
@@ -10,7 +11,7 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
 import { CHATS_STATE_FILE, chatsRoot } from './sync-chats.ts';
-import { GROUP_STATE_FILE, groupRoot } from './sync-group.ts';
+import { GROUP_STATE_FILE } from './sync-group.ts';
 import { MAIL_STATE_FILE } from './sync-mailbox.ts';
 
 // A state that keeps links, as a prune reads it: `{}` when the source was never synced, and undefined
@@ -36,7 +37,7 @@ export const linkHolders = async (deps: TaskPruneDeps, gone: ReadonlySet<string>
   const listed = await deps.sources();
   const groups = await Promise.all(
     (listed.ok ? listed.value.filter((source) => source.kind === 'group') : []).map(async (source) => {
-      const root = groupRoot(deps.kbRoot, source.name);
+      const root = await rootHeld(deps, source, 'group');
       return { root, read: await readLinks(deps, `${root}/${GROUP_STATE_FILE}`, parseGroupState) };
     })
   );
