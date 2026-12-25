@@ -21,7 +21,7 @@ import type { Change } from '../domain/change-row.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { threadChanges, threadRemoved } from '../domain/mail-changes.ts';
 import type { ThreadSource } from '../domain/mail-changes.ts';
-import { abandonedNow, failedThread, filesOf, isOwed, threadMarkLeft, olderForm, outOfTries, owedFile, spentFiles, storesWithout, threadsLeft } from '../domain/mail-state.ts';
+import { abandonedNow, failedThread, filesOf, filesOfThread, isOwed, olderForm, outOfTries, owedFile, spentFiles, storesWithout, threadsLeft } from '../domain/mail-state.ts';
 import { withGaveUp } from '../domain/report.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from '../domain/mail-state.ts';
 import { dayOfRun, lastTriesLast } from '../domain/retry-policy.ts';
@@ -45,6 +45,8 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { recordAll, recordRows } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
+import type { Repairs } from './repairs.ts';
+import { markAfter } from '../domain/repair-mark.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { busyThread } from './render-thread.ts';
@@ -82,6 +84,8 @@ export type SyncGroupDeps = {
   readonly writeDown?: WriteDown;
   // What asks again for the linked files that the source refused. Absent, none is.
   readonly refusedLinks?: RefusedLinksDeps;
+  // Which notes a one-time repair writes again, and which texts of them are safe. Absent, none.
+  readonly repairs?: Repairs;
 };
 
 export type SyncGroupInput = RunFiles & {
@@ -236,7 +240,9 @@ const renderOne = async (deps: SyncGroupDeps, input: SyncGroupInput, state: Grou
   }
   if (rendered.value.kind === 'empty') return emptied(deps, state, place, thread.id, NO_MESSAGE_LEFT);
   // What the write before held and this one did not write again, put aside as the mailbox does.
-  const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) => owing(deps, state, thread.id, written));
+  const done = await writtenAgain(deps, { root: place.root, threadId }, state.threads[thread.id], rendered.value.thread, (written) =>
+    owing(deps, state, place.root, thread.id, written)
+  );
   return {
     ...done,
     changes: threadChanges(place.source, threadId, state.threads[thread.id], rendered.value.thread.record, place.own),
@@ -271,14 +277,17 @@ const stuckAside = (deps: SyncGroupDeps, state: GroupState, threadId: string, fi
 // to fetch that one file, exactly as the mailbox does, because nothing narrower can be asked for.
 // At the cap the record goes and the files are named once as files: the thread is on disk with a
 // card in its own folder saying what happened, which is not true of a thread that never rendered.
-const owing = (deps: SyncGroupDeps, state: GroupState, threadId: string, done: RenderedThread): Rendered => {
+const owing = (deps: SyncGroupDeps, state: GroupState, root: string, threadId: string, done: RenderedThread): Rendered => {
   const counted = { converted: 1, skipped: done.filesSkipped.length, failed: done.filesFailed.length };
   // The file this thread is still worth coming back for, or nothing: either it carried none, or it has
   // run out of tries on files that no later try can bring.
   const owed = owedFile(state.retry[threadId], done.filesFailed, dayOfRun(deps.clock.nowIso()), state.threads[threadId]?.spent);
   const spent = spentFiles(state.threads[threadId]?.spent, done.filesFailed, owed);
   const apply = (carried: GroupState): GroupState => {
-    const recorded = recordThread(carried, threadId, { ...done, record: { ...done.record, ...spent, ...threadMarkLeft(state.threads[threadId], done.unlisted) } });
+    const recorded = recordThread(carried, threadId, {
+      ...done,
+      record: { ...done.record, ...spent, ...(owed === undefined ? {} : markAfter(filesOfThread(root, done.record), deps.repairs)) },
+    });
     if (owed === undefined) return withoutGroupRetry(recorded, threadId);
     return withGroupRetry(recorded, threadId, owed);
   };

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { CALENDAR_STATE_VERSION, parseCalendarState, serializeCalendarState } from './calendar-state.ts';
 import { CHATS_STATE_VERSION, parseChatsState, serializeChatsState } from './chat-state.ts';
 import { parseGroupState, serializeGroupState } from './group-state.ts';
-import { THREAD_FORM, parseMailboxState, serializeMailboxState, threadMarkLeft } from './mail-state.ts';
+import { parseMailboxState, serializeMailboxState } from './mail-state.ts';
+import { againOf, markAfter, safeTextsIn } from './repair-mark.ts';
 
 type Asked = { readonly mark?: true; readonly isAsked?: boolean; readonly pending?: ReadonlyArray<string> };
 
@@ -84,16 +85,38 @@ describe('the mark of a repair in the state', () => {
   });
 });
 
-describe('the mark of a thread whose list of files was refused', () => {
-  const record = { folder: 't', conversationIds: ['c'], file: 'n.md', messageIds: ['m'], lastMessage: '1', attachments: [], inlineImages: [] };
-  const now = { ...record, form: THREAD_FORM };
-
-  it('says that its files are left, also for a thread of an older form, which had no mark', () => {
-    for (const before of [record, { ...now, again: true as const }, { ...now, again: 'files' as const }]) expect(threadMarkLeft(before, true)).toEqual({ again: 'files' });
+describe('the mark after a write of a note that waits for a file', () => {
+  const [note, one, two] = ['kb/n.md', 'kb/n/a.md', 'kb/n/b.md'];
+  const repairs = (named: string, safe: Readonly<Record<string, string>>): Parameters<typeof markAfter>[1] => ({
+    isNamed: (path) => path === named,
+    safeText: (path) => safe[path],
   });
 
-  it('is none for a thread that no repair writes, for a new one, and when all files were looked at', () => {
-    for (const before of [now, undefined]) expect(threadMarkLeft(before, true)).toStrictEqual({});
-    for (const isUnlisted of [false, undefined]) expect(threadMarkLeft(record, isUnlisted)).toStrictEqual({});
+  it('lists each text that is safe one time, knows none when there is none, and is none when no repair names a file', () => {
+    expect(markAfter([note, one, two, one], repairs(two, { [one]: 'h1', [note]: 'h0' }))).toEqual({
+      again: [
+        { note, text: 'h0' },
+        { note: one, text: 'h1' },
+      ],
+    });
+    expect(markAfter([note, one], repairs(one, {}))).toEqual({ again: true });
+    expect(markAfter([note, one], repairs(two, { [one]: 'h1' }))).toStrictEqual({});
+    expect(markAfter([note, one], undefined)).toStrictEqual({});
+  });
+
+  it('is read back, and one that is damaged stays a mark that knows less', () => {
+    const safe = { note: one, text: 'h1' };
+    expect(againOf({ again: [safe] })).toEqual({ again: [safe] });
+    expect(againOf({ again: [safe, 1, null, { note: two }, { text: 'h' }, { note: 1, text: 'h' }, { note: two, text: 1 }] })).toEqual({ again: [safe] });
+    for (const again of [true, 'files', [], [1], {}, 1]) expect(againOf({ again })).toEqual({ again: true });
+    for (const again of [undefined, null, false]) expect(againOf({ again })).toStrictEqual({});
+  });
+
+  it('gives the texts of all marks', () => {
+    const [first, second] = [
+      { note: one, text: 'h1' },
+      { note: two, text: 'h2' },
+    ];
+    expect(safeTextsIn([{}, { again: true }, { again: [first] }, { again: [second] }])).toEqual([first, second]);
   });
 });

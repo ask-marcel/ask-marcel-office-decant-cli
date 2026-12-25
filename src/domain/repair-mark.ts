@@ -3,17 +3,34 @@
 // no look at it.
 export type SafeText = { readonly note: string; readonly text: string };
 
-// The mark of what a one-time repair still has to write. `files` says that the note is written, and that only the files of
-// it are left.
-export type Mark = true | 'files';
+// The mark of a note, with its files, that a one-time repair writes again and that still waits for one of them. It lists
+// the texts that are safe; `true` knows none. A record that is lost or damaged costs a look, never the words.
+export type Mark = true | ReadonlyArray<SafeText>;
 
 export type Again = { readonly again?: Mark };
 
-export const againOf = (raw: Record<string, unknown>): Again => (raw['again'] === true || raw['again'] === 'files' ? { again: raw['again'] } : {});
+const safeTextOf = (raw: unknown): ReadonlyArray<SafeText> => {
+  if (typeof raw !== 'object' || raw === null || !('note' in raw) || !('text' in raw)) return [];
+  return typeof raw.note === 'string' && typeof raw.text === 'string' ? [{ note: raw.note, text: raw.text }] : [];
+};
 
-// The mark after a write that did not look at all files: the repair wrote the note, and still has those files to write.
-export const markLeft = (before: Again | undefined, unlisted: boolean | undefined): Again => (unlisted === true && before?.again !== undefined ? { again: 'files' } : {});
+const markOf = (texts: ReadonlyArray<SafeText>): Mark => (texts.length === 0 ? true : texts);
 
-// Of a note and its files, those that the repair still writes.
-export const leftOf = (again: Mark | undefined, note: string, files: ReadonlyArray<string>): ReadonlyArray<string> =>
-  again === 'files' ? files.filter((path) => path !== note) : [note, ...files];
+export const againOf = ({ again }: Record<string, unknown>): Again => {
+  if (again === undefined || again === null || again === false) return {};
+  return { again: markOf(Array.isArray(again) ? again.flatMap(safeTextOf) : []) };
+};
+
+type Looked = { readonly isNamed: (path: string) => boolean; readonly safeText: (path: string) => string | undefined };
+
+// The mark after a write of a note with its files that waits for one of them, when a repair names one.
+export const markAfter = (paths: ReadonlyArray<string>, repairs: Looked | undefined): Again => {
+  if (repairs === undefined || !paths.some(repairs.isNamed)) return {};
+  const safe = [...new Set(paths)].flatMap((note) => {
+    const text = repairs.safeText(note);
+    return text === undefined ? [] : [{ note, text }];
+  });
+  return { again: markOf(safe) };
+};
+
+export const safeTextsIn = (marked: ReadonlyArray<Again>): ReadonlyArray<SafeText> => marked.flatMap(({ again }) => (again === undefined || again === true ? [] : again));

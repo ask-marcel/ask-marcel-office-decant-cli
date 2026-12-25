@@ -32,7 +32,6 @@ import {
   threadOfConversation,
   threadsHolding,
   threadsInFolders,
-  threadMarkLeft,
   threadsOfOlderForm,
   withAttachment,
   withConversation,
@@ -54,6 +53,7 @@ import {
   withoutThread,
   keptTitles,
   withTitles,
+  filesOfThread,
 } from '../domain/mail-state.ts';
 import { searchRemark } from '../domain/lost-mail.ts';
 import { joinedUnresolved, notFoundIn, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
@@ -91,6 +91,8 @@ import { dayOfRun, isBusyKind } from '../domain/retry-policy.ts';
 import { withGaveUp } from '../domain/report.ts';
 import { recordAll } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
+import type { Repairs } from './repairs.ts';
+import { markAfter } from '../domain/repair-mark.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -126,6 +128,8 @@ export type SyncMailboxDeps = {
   readonly writeDown?: WriteDown;
   // What asks again for the linked files that the source refused. Absent, none is.
   readonly refusedLinks?: RefusedLinksDeps;
+  // Which notes a one-time repair writes again, and which texts of them are safe. Absent, none.
+  readonly repairs?: Repairs;
 };
 
 export type SyncMailboxInput = RunFiles & {
@@ -820,7 +824,14 @@ const owing = (
   const owed = owedFile(state.retry[threadId], thread.filesFailed, dayOfRun(deps.clock.nowIso()), state.threads[threadId]?.spent);
   const spent = spentFiles(state.threads[threadId]?.spent, thread.filesFailed, owed);
   const apply = (carried: MailboxState): MailboxState => {
-    const recorded = recordThread(carried, threadId, { ...thread, record: { ...thread.record, ...spent, ...threadMarkLeft(state.threads[threadId], thread.unlisted) } });
+    const recorded = recordThread(carried, threadId, {
+      ...thread,
+      record: {
+        ...thread.record,
+        ...spent,
+        ...(owed === undefined ? {} : markAfter(filesOfThread(mailboxRoot(deps.kbRoot), thread.record), deps.repairs)),
+      },
+    });
     if (owed === undefined) return withoutRetry(recorded, threadId);
     return withRetry(recorded, threadId, owed);
   };
