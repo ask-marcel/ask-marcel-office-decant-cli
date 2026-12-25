@@ -26,6 +26,9 @@ export type Repairs = {
   readonly safeText: (path: string) => string | undefined;
   // Why version 0.3.0 left files out, in the words of its notes.
   readonly reasons: () => ReadonlyArray<string>;
+  // The people that a note of a plan showed by an id, and whose names are known now.
+  readonly called: (names: ReadonlyMap<string, string>) => void;
+  readonly names: () => ReadonlyMap<string, string>;
   // The old note, when a write of this source did not settle it: another write of the same note can follow.
   readonly before: (path: string) => Before | undefined;
   readonly remember: (path: string, before: Before) => void;
@@ -55,6 +58,7 @@ export const createRepairs = (): Repairs => {
     path.endsWith(NOTE) && folders.some(({ start, isPart }) => path.startsWith(start) && !isDrawn(path.slice(start.length).split('/'), isPart));
   const held = new Map<string, Before>();
   const reasons = new Set<string>();
+  const people = new Map<string, string>();
   const copies: string[] = [];
   let firstKept = '';
   let isDeleted: ((path: string) => Promise<boolean>) | undefined;
@@ -77,6 +81,10 @@ export const createRepairs = (): Repairs => {
     },
     isNamed: (path) => named.has(path) || isReread(path),
     reasons: () => [...reasons],
+    called: (names) => {
+      for (const [id, name] of names) people.set(id, name);
+    },
+    names: () => people,
     before: (path) => held.get(path),
     remember: (path, before) => {
       held.set(path, before);

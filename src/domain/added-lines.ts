@@ -2,6 +2,7 @@ import { isChangedHead, partsOfCard } from './card-head.ts';
 import { withoutFrontMatter } from './front-matter.ts';
 import { explained } from './person-lines.ts';
 import { withPlanDays } from './plan-days.ts';
+import { withPlanPeople } from './plan-people.ts';
 
 // How a note takes the place of an old one in a repair. `text` is what is written. `keepsOld` says that the old note holds
 // something that the repair does not explain, so it can be of a person: a copy of the old note is kept first.
@@ -60,11 +61,13 @@ const hasOtherStamp = (held: string, next: string): boolean => {
   return old.some((line) => !now.includes(line) && !line.startsWith('synced_at: ') && !(hasMore && OF_MESSAGES.test(line)));
 };
 
+const NOBODY: ReadonlyMap<string, string> = new Map();
+
 // Lines that somebody wrote below the text go below the new one too. They do so only when the stamps agree, so that both
 // are of one version of the file: else the old text can have other last lines. `reasons` are those that version 0.3.0 gave
-// for a file that it left out.
-export const rewritten = (old: string, next: string, reasons: ReadonlyArray<string> = []): Rewritten => {
-  const held = withPlanDays(old, next);
+// for a file that it left out, and `people` the names of those whom a card showed by an id.
+export const rewritten = (old: string, next: string, reasons: ReadonlyArray<string> = [], people: ReadonlyMap<string, string> = NOBODY): Rewritten => {
+  const held = withPlanDays(withPlanPeople(old, people), next);
   const isOther = hasOtherStamp(held, next);
   const { isWhole, end } = explained(bodyOf(held), bodyOf(next), reasons);
   return { text: isOther || end === '' ? next : `${next.trimEnd()}\n\n${end}\n`, keepsOld: isOther || !isWhole || hasOtherHead(held, next, reasons) };

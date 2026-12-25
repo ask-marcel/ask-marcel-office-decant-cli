@@ -19,7 +19,7 @@ const quote = (value: string): string => `"${value.replace(/\\/g, '\\\\').replac
 // row, and folding them named a file that is not on disk.
 const LINE_BREAK = /\r\n|\r|\n/;
 
-const scalar = (raw: string): string => {
+export const scalar = (raw: string): string => {
   const folded = raw
     .split(LINE_BREAK)
     .map((line) => line.trim())

@@ -83,7 +83,7 @@ export type RenderPlanBoardInput = { readonly plan: Plan; readonly rows: Readonl
 
 const BAR = /\|/g;
 
-const cell = (text: string): string => text.replace(BAR, '\\|');
+export const cell = (text: string): string => text.replace(BAR, '\\|');
 
 const rowLine = (row: BoardRow): string =>
   `| ${cell(row.bucket)} | [${cell(row.task.title)}](${linkDestination(row.link)}) | ${progressOf(row.task.percentComplete)} | ${row.assignees.map(cell).join(', ')} | ${row.task.due} | ${priorityOf(row.task.priority)} | ${row.labels.map(cell).join(', ')} |`;

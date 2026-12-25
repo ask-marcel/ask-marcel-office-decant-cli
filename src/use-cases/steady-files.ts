@@ -67,7 +67,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
   return async (path, held, content) => {
     const { note, isKept } = repairs.before(path) ?? { note: held, isKept: false };
     const old = withLineFeeds(note);
-    const { text, keepsOld } = rewritten(old, content, repairs.reasons());
+    const { text, keepsOld } = rewritten(old, content, repairs.reasons(), repairs.names());
     if (keepsOld && !isKept) {
       const kept = await keep(path, note, !isSame(path, old, text));
       if (!kept.ok) return kept;

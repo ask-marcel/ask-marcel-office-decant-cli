@@ -5,7 +5,7 @@ const DAY = /\d{4}-\d{2}-\d{2}/g;
 // Where a note of Planner has a day of its task: its stamp, and the table of the board.
 const HAS_DAY = /^(?:(?:start|due|completed): |\| )/;
 
-const isOfPlanner = (note: string): boolean => /^---\nsource: "?https:\/\/planner\.cloud\.microsoft\//.test(note);
+export const isOfPlanner = (note: string): boolean => /^---\nsource: "?https:\/\/planner\.cloud\.microsoft\//.test(note);
 
 // The days that can be right for a wrong one. Version 0.3.0 cut each time in UTC: a day with no time of its own came out a day
 // early in the east, and the moment a task was completed a day early there and a day late in the west.
