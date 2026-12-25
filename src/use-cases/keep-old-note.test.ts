@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { textHash } from '../domain/content-hash.ts';
 import { renderLinkCard } from '../domain/link-card.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
@@ -202,5 +203,81 @@ describe('a note with a line that somebody added', () => {
     expect(await steady(disk).writeText(NOTE, held.replace('\n\nAsk Ben', ''))).toEqual({ ok: true, value: undefined });
     expect(disk.writeLog).toEqual([COPY]);
     expect(disk.written.get(COPY)).toBe(held);
+  });
+});
+
+describe('the text of a note that is safe to write over', () => {
+  const CARD = 'kb/a/_linked/Old.msg.md';
+  const cardOf = (body: string): string =>
+    renderLinkCard({
+      threadId: 't',
+      title: 'Old.msg',
+      url: 'https://contoso.sharepoint.com/Old.msg',
+      inMessage: '2026-09-08T09:00:00Z',
+      zone: 'UTC',
+      lastModified: '2026-09-08T09:00:00Z',
+      body,
+    });
+  const RAW = '---\nsource: https://contoso.sharepoint.com/Old.msg\n---\n\nYes.\n';
+  const own = `${NEW}\nAsk Ben\n`;
+
+  it('is written over with no look when a run before said that exactly this text is safe, and with a look when it is another one', async () => {
+    for (const [held, copies] of [
+      [OLD, []],
+      [`${OLD}\nAsk Ben\n`, [COPY]],
+    ] as const) {
+      const [disk, repairs] = [holding(held), createRepairs()];
+      repairs.name([NOTE], [], [{ note: NOTE, text: textHash(OLD) }]);
+      await steady(disk, repairs).writeText(NOTE, NEW);
+
+      expect(repairs.copies()).toEqual([...copies]);
+      expect(disk.written.get(NOTE)).toContain('| Café |');
+      expect(repairs.safeText(NOTE)).toBe(textHash(disk.written.get(NOTE) ?? ''));
+    }
+  });
+
+  it('is the one on the disk after a write, also one with the words of a person, which are in a copy then, but none when the disk refused it', async () => {
+    const after = async (held: string, next: string, over: Partial<Files> = {}): Promise<string | undefined> => {
+      const [disk, repairs] = [holding(held), named(NOTE)];
+      await steady({ ...disk, ...over }, repairs).writeText(NOTE, next);
+      return repairs.safeText(NOTE);
+    };
+
+    expect(await after(OLD, NEW)).toBe(textHash(NEW));
+    expect(await after(NEW, NEW)).toBe(textHash(NEW));
+    expect(await after(own, NEW)).toBe(textHash(own));
+    expect(await after(OLD, NEW, { writeText: async (path) => ({ ok: false, error: { kind: 'write-failed', path, message: 'full' } }) })).toBeUndefined();
+  });
+
+  it('is known of a card only when its text did not come from an unsafe card itself', async () => {
+    const card = `${cardOf('Yes.\n\nAsk Ann')}`;
+    for (const isNamed of [true, false]) {
+      const [disk, repairs] = [createFilesFake({ texts: { [CARD]: card } }), isNamed ? named(CARD) : createRepairs()];
+      await steady(disk, repairs).writeText(CARD, card);
+      expect(repairs.safeText(CARD)).toBeUndefined();
+      repairs.makeSafe(CARD, card);
+      await steady(disk, repairs).writeText(CARD, card);
+      expect(repairs.safeText(CARD)).toBe(textHash(card));
+    }
+  });
+
+  it('is known of a card that the converter wrote first, and of one that is new', async () => {
+    for (const texts of [undefined, { [CARD]: cardOf('Yes.') }]) {
+      const [disk, repairs] = [createFilesFake({ texts }), named(CARD)];
+      await steady(disk, repairs).writeText(CARD, RAW);
+      await steady(disk, repairs).writeText(CARD, cardOf('Yes.'));
+      expect(repairs.safeText(CARD)).toBe(textHash(cardOf('Yes.')));
+      expect(repairs.copies()).toStrictEqual([]);
+    }
+  });
+
+  it('is not known of a card that no repair names and that takes the place of an unknown one, nor of a file that is no note', async () => {
+    const [disk, repairs] = [createFilesFake({ texts: { [CARD]: cardOf('Yes. Ask Ann.') } }), createRepairs()];
+    await steady(disk, repairs).writeText(CARD, cardOf('Yes.'));
+    await steady(disk, repairs).writeText('kb/a.json', '{}');
+    const closed: FilesFake = { ...disk, readText: async (path) => ({ ok: false, error: { kind: 'read-failed', path, message: 'held open' } }) };
+    await steady(closed, repairs).writeText('kb/b.md', cardOf('Yes.'));
+
+    expect([CARD, 'kb/a.json', 'kb/b.md'].map(repairs.safeText)).toEqual([undefined, undefined, undefined]);
   });
 });

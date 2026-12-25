@@ -103,7 +103,7 @@ export type SyncSiteDeps = {
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
   // Where the notes are named that a one-time repair writes again.
-  readonly repairs?: Pick<Repairs, 'name'>;
+  readonly repairs?: Pick<Repairs, 'name' | 'doubt'>;
   readonly lastRun?: string;
 };
 

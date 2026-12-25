@@ -1,3 +1,8 @@
+// The text that a note had after a write of this version, by its hash. It stands for a promise: this tool wrote or read
+// exactly this text, and each word of a person in it is in a copy too. So only a note with this text is written over with
+// no look at it.
+export type SafeText = { readonly note: string; readonly text: string };
+
 // The mark of what a one-time repair still has to write. `files` says that the note is written, and that only the files of
 // it are left.
 export type Mark = true | 'files';

@@ -1,4 +1,5 @@
-import { isCardOver, rewritten } from '../domain/added-lines.ts';
+import { isCardOver, isOfCard, rewritten } from '../domain/added-lines.ts';
+import type { Rewritten } from '../domain/added-lines.ts';
 import { err, ok } from '../domain/result.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
@@ -13,9 +14,17 @@ export type KeepOld = { readonly clock: Clock; readonly kbRoot: string; readonly
 
 type Write = (path: string, held: string, content: string) => Promise<Result<void, FilesError>>;
 
+// The one place that says which note is written over with no look at it: one with a text that is safe, by a record.
+// `before` holds what a write of this run found, and then each later one starts from that.
+const isFree = (repairs: Repairs, path: string, held: string): boolean => repairs.before(path) === undefined && repairs.isSafe(path, held);
+
 // Only a note carries the time of its sync. Any other text, a state of many megabytes too, is compared
 // as it is.
 const isSame = (path: string, held: string, text: string): boolean => (path.endsWith('.md') ? sameWrite(held, text) : held === text);
+
+// Whether a new text that agrees with the old note says that nobody wrote in it. The text of a card is read back from the
+// disk, so it can hold the words of a person itself: it says so only when what was there before is safe.
+const isProof = (repairs: Repairs, path: string, held: string, content: string): boolean => !isOfCard(content) || repairs.isSafe(path, held);
 
 // The write of a note that a repair makes again. A copy of the old one that cannot be made stops it. One is made also when
 // the note stays the same with the words of a person, since a later write of it does not look for them. A repair can write a
@@ -46,6 +55,15 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
     if (kept.ok) repairs.copied(copy);
     return kept;
   };
+  // Writes the text, and says that it is safe when a copy has the words, or when there are none. Lines that go below the
+  // new text are always in a copy too.
+  const put = async (path: string, held: string, content: string, { text, keepsOld: isCopied }: Rewritten): Promise<Result<void, FilesError>> => {
+    const isSafe = isCopied || isProof(repairs, path, held, content);
+    const isThere = isSame(path, held, text);
+    const written = isThere ? ok(undefined) : await files.writeText(path, text);
+    if (written.ok && isSafe) repairs.makeSafe(path, isThere ? held : text);
+    return written;
+  };
   return async (path, held, content) => {
     const { note, isKept } = repairs.before(path) ?? { note: held, isKept: false };
     const old = withLineFeeds(note);
@@ -54,8 +72,9 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
       const kept = await keep(path, note, !isSame(path, old, text));
       if (!kept.ok) return kept;
     }
-    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: keepsOld || isKept });
-    return isSame(path, held, text) ? ok(undefined) : files.writeText(path, text);
+    const isCopied = keepsOld || isKept;
+    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isCopied });
+    return put(path, held, content, { text, keepsOld: isCopied });
   };
 };
 
@@ -64,17 +83,35 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
 // when its bytes changed: a run that found nothing new changes no file. Markdown is written with line
 // feeds alone, whatever the source sent. With `keepOld`, the notes that a repair names are looked through first.
 export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
+  const repairs = keepOld?.repairs;
   const repair = keepOld === undefined ? undefined : createRepair(files, keepOld);
+  const isSafeAfter = (path: string, held: string | undefined, text: string): boolean =>
+    repairs !== undefined && path.endsWith('.md') && (held === undefined || isProof(repairs, path, held, text));
+  // A write with nothing to look for.
+  const plain = async (path: string, held: string | undefined, text: string): Promise<Result<void, FilesError>> => {
+    const isSafe = isSafeAfter(path, held, text);
+    const written = await files.writeText(path, text);
+    if (written.ok && isSafe) repairs?.makeSafe(path, text);
+    return written;
+  };
+  const over: Write = async (path, held, text) => {
+    if (isSame(path, held, text)) {
+      if (isSafeAfter(path, held, text)) repairs?.makeSafe(path, held);
+      return ok(undefined);
+    }
+    if (repair === undefined || repairs?.isNamed(path) !== true) return plain(path, held, text);
+    if (!isFree(repairs, path, held)) return repair(path, held, text);
+    return plain(path, held, text);
+  };
   return {
     ...files,
     writeText: async (path, content) => {
       const text = path.endsWith('.md') ? withLineFeeds(content) : content;
       const held = await files.readText(path);
-      if (held.ok && isSame(path, held.value, text)) return ok(undefined);
-      if (repair === undefined || keepOld?.repairs.isNamed(path) !== true) return files.writeText(path, text);
-      if (held.ok) return repair(path, held.value, text);
+      if (held.ok) return over(path, held.value, text);
       // Nobody knows what somebody wrote in a note that the disk does not give now, so it stays for a later run.
-      return held.error.kind === 'not-found' ? files.writeText(path, text) : err({ kind: 'write-failed', path, message: held.error.message });
+      if (repairs?.isNamed(path) === true && held.error.kind !== 'not-found') return err({ kind: 'write-failed', path, message: held.error.message });
+      return plain(path, held.error.kind === 'not-found' ? undefined : '', text);
     },
     writeBytes: async (path, bytes) => {
       const held = await files.readBytes(path);

@@ -5,3 +5,5 @@ export const contentHash = (bytes: Uint8Array): string => new Bun.CryptoHasher('
 
 // Enough of the address to name a folder in the shared store without collision inside one mailbox.
 export const shortHash = (hash: string): string => hash.slice(0, 12);
+
+export const textHash = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex');
