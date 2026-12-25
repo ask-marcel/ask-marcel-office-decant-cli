@@ -44,7 +44,19 @@ export const mergeCursor = (state: unknown, cursor: unknown): unknown => {
 const stateHash = (stateText: string): string => new Bun.CryptoHasher('sha256').update(stateText).digest('hex');
 
 // The cursor is saved with a hash of the state text it belongs to.
-export const serializeCursor = (stateText: string, cursor: Json): string => `${JSON.stringify({ state: stateHash(stateText), cursor }, undefined, 2)}\n`;
+export const serializeCursor = (stateText: string, cursor: Json, names?: Json): string => `${JSON.stringify({ state: stateHash(stateText), cursor, names }, undefined, 2)}\n`;
+
+const NAMING_KEYS: ReadonlySet<string> = new Set(['source', 'plan', 'notebook', 'follow']);
+
+// What a state says of the source itself. Kept a second time, beside the state, for the day the state is damaged.
+export const namesIn = (state: unknown): Json => Object.fromEntries(Object.entries(isRecord(state) ? state : {}).filter(([key]) => NAMING_KEYS.has(key)));
+
+// The first lines of the state, from what is kept beside it. Empty when nothing is.
+export const namesKept = (cursorText: string): string => {
+  const saved = parseJson(cursorText);
+  const names = saved.ok && isRecord(saved.value) ? saved.value['names'] : undefined;
+  return isRecord(names) ? JSON.stringify(names, undefined, 2) : '';
+};
 
 // Read back only beside the state it was saved with. A state put back from a backup or from git is
 // older than the cursor beside it, and a delta read on from that cursor would miss what changed in

@@ -4,6 +4,8 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { StepError } from './ports/step-error.ts';
 
+export const STATE_FILE_NAME = '.sync-state.json';
+
 type Fault = { readonly kind: string; readonly message: string };
 
 // Said to a person who never opened the file: what happened, the likely reason, and what comes next.

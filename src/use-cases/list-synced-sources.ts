@@ -1,15 +1,17 @@
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { kindOfFolder, restartOf } from '../domain/source-states.ts';
+import { compareText } from '../domain/utilities/compare-text.ts';
+import { kindOfFolder } from '../domain/source-states.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
 import { parseSyncedSource } from '../domain/sync-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { StepError } from './ports/step-error.ts';
-import { refusedFolder, refusedState } from './state-file.ts';
+import { STATE_FILE_NAME, refusedFolder, refusedState } from './state-file.ts';
+import { restartAt } from './cursor-files.ts';
 
-export const STATE_FILE_NAME = '.sync-state.json';
+export { STATE_FILE_NAME };
 
 export type ListSyncedSourcesDeps = {
   readonly files: Files;
@@ -26,14 +28,31 @@ type Tell = (folder: string, error: StepError) => void;
 
 const nameOf = (folder: string): string => folder.split('/').at(-1) ?? folder;
 
-const damagedState = (path: string, folder: string, text: string): StepError => ({
-  step: 'readState',
-  cause: 'damaged',
-  message:
-    restartOf(folder, text) === undefined
-      ? `${path} is damaged and does not say any more what it is the record of. The files of ${nameOf(folder)} stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose ${nameOf(folder)} again.`
-      : `${path} is damaged. A run that is no dry run keeps a copy of it and reads everything of this source again.`,
-});
+const ARCHIVE_FOLDER = '_archive';
+
+// The newest copy of a record that an earlier run put aside.
+const archivedState = async ({ files, kbRoot }: ListSyncedSourcesDeps, folder: string): Promise<string | undefined> => {
+  const days = await files.listDirectoryNames(`${kbRoot}/${ARCHIVE_FOLDER}`);
+  for (const day of days.ok ? days.value.toSorted(compareText).toReversed() : []) {
+    const path = `${kbRoot}/${ARCHIVE_FOLDER}/${day}/${folder}/${STATE_FILE_NAME}`;
+    const there = await files.exists(path);
+    if (there.ok && there.value) return path;
+  }
+  return undefined;
+};
+
+const damagedState = async (deps: ListSyncedSourcesDeps, folder: string, text: string): Promise<StepError> => {
+  const path = `${deps.kbRoot}/${folder}/${STATE_FILE_NAME}`;
+  if ((await restartAt(deps.files, deps.kbRoot, folder, text)) !== undefined)
+    return { step: 'readState', cause: 'damaged', message: `${path} is damaged. A run that is no dry run keeps a copy of it and reads everything of this source again.` };
+  const kept = await archivedState(deps, folder);
+  const where = kept === undefined ? '' : ` The damaged one is kept in ${kept}.`;
+  return {
+    step: 'readState',
+    cause: 'damaged',
+    message: `${path} is damaged and does not say any more what it is the record of.${where} The files of ${nameOf(folder)} stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose ${nameOf(folder)} again.`,
+  };
+};
 
 const readOne = async (deps: ListSyncedSourcesDeps, folder: string, tell: Tell): Promise<SyncedSource | undefined> => {
   const path = `${deps.kbRoot}/${folder}/${STATE_FILE_NAME}`;
@@ -45,7 +64,7 @@ const readOne = async (deps: ListSyncedSourcesDeps, folder: string, tell: Tell):
   const parsed = parseJson(text.value);
   const source = parsed.ok ? parseSyncedSource(parsed.value) : parsed;
   if (source.ok) return source.value;
-  tell(folder, damagedState(path, folder, text.value));
+  tell(folder, await damagedState(deps, folder, text.value));
   return warnUnreadable(deps, folder, source.error.kind);
 };
 
