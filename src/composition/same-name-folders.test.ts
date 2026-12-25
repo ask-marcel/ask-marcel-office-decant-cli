@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { compareText } from '../domain/utilities/compare-text.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
-import { ONE_FOLDER, SUFFIXED, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
+import { TWINS, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Ran } from '../test-helpers/whole-copy-world.ts';
 import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, exitCodeOf } from './exit-code.ts';
 
@@ -36,7 +36,7 @@ const withoutFrontMatter = (disk: FilesFake, folder: string): void => {
   for (const path of notesUnder(disk, folder)) disk.written.set(path, 'words of a person');
 };
 
-for (const { kind, folder, first, second } of SUFFIXED) {
+for (const { kind, folder, first, second } of TWINS) {
   const both = async (): Promise<FilesFake> => {
     const disk = withFolders(copyOf(MADE));
     await choose(disk, second);
@@ -108,43 +108,9 @@ for (const { kind, folder, first, second } of SUFFIXED) {
   });
 }
 
-for (const { kind, folder, first, second } of ONE_FOLDER) {
-  describe(`two of the kind ${kind} with one name`, () => {
-    for (const [how, left] of [['whole', undefined] as const, ...LEFT]) {
-      it(`leaves the folder to the first one when its record is ${how}`, async () => {
-        const disk = withFolders(copyOf(MADE));
-        if (left !== undefined) lost(disk, folder, left);
-        const before = under(disk, folder);
-        const ran = await choose(disk, second);
-
-        expect(exitOf(ran)).not.toBe(EXIT_DONE);
-        expect(JSON.stringify([ran.outcome, ran.shown])).toContain(`${folder} holds the files of another source with the name`);
-        expect(under(disk, folder)).toEqual(left === undefined ? before : { ...before, [`${folder}/.sync-state.json`]: '' });
-
-        await choose(disk, first);
-        expect(notesUnder(disk, folder)).toEqual(notesUnder(MADE, folder));
-        const next = await update(disk);
-        expect(next.shown).not.toContain('is damaged');
-        // The second one was chosen, so each update says why it is not there.
-        expect(next.shown).toContain('holds the files of another source with the name');
-      });
-    }
-
-    it('stops one whose folder it cannot tell, and writes nothing', async () => {
-      const disk = withFolders(copyOf(MADE));
-      lost(disk, folder, '');
-      withoutFrontMatter(disk, folder);
-      const before = under(disk, folder);
-      const ran = await choose(disk, first);
-      expect(JSON.stringify([ran.outcome, ran.shown])).toContain('nothing says any more whose files are in this folder.');
-      expect(under(disk, folder)).toEqual(before);
-    });
-  });
-}
-
 describe('a site whose record was damaged', () => {
   const WORDS = 'Ask Ben first.';
-  const [papers] = SUFFIXED;
+  const [papers] = TWINS;
   const root = papers?.folder ?? '';
 
   it('keeps the words of a person in a library that a run did not read', async () => {

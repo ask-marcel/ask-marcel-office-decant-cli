@@ -34,10 +34,9 @@ import { createSyncLists } from '../use-cases/sync-lists.ts';
 import { createPlanReaderFromCall } from '../infra/plan-reader-marcel.ts';
 import type { PlanReader } from '../use-cases/ports/plan-reader.ts';
 import { createSyncPlan } from '../use-cases/sync-plan.ts';
-import { parsePlanState, planRootName } from '../domain/plan-state.ts';
+import { parsePlanState } from '../domain/plan-state.ts';
 import type { Plan } from '../domain/planner.ts';
-import { parseNotebookState, notebookRootName } from '../domain/notebook-state.ts';
-import { disambiguateSegment, idHash } from '../domain/kb-path.ts';
+import { parseNotebookState } from '../domain/notebook-state.ts';
 import type { Notebook } from '../domain/onenote.ts';
 import type { ChannelSummary, TeamReader, TeamSummary } from '../use-cases/ports/team-reader.ts';
 import { createMailReaderFromCall } from '../infra/mail-reader-marcel.ts';
@@ -89,7 +88,7 @@ import type { RunSync } from '../use-cases/run-sync.ts';
 import { createRenderThread } from '../use-cases/render-thread.ts';
 import { GROUP_STATE_FILE, createSyncGroup, groupRoot } from '../use-cases/sync-group.ts';
 import { createSyncTodo } from '../use-cases/sync-todo.ts';
-import { createSyncTeam, teamRoot } from '../use-cases/sync-team.ts';
+import { createSyncTeam } from '../use-cases/sync-team.ts';
 import { parseTeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { createSyncMailbox, mailStatePath } from '../use-cases/sync-mailbox.ts';
@@ -128,10 +127,13 @@ import type { RenewedState } from '../use-cases/renew-states.ts';
 import { createRereadStore } from '../use-cases/reread-sources.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
 import { STATE_FILE_NAME, refusedState } from '../use-cases/state-file.ts';
-import { namedIn, rootOf } from '../domain/folder-owner.ts';
-import type { NamedSource, OneFolderKind } from '../domain/folder-owner.ts';
-import { createOwnerOf, mayUse } from '../use-cases/folder-owner.ts';
-import type { OwnerOf } from '../use-cases/folder-owner.ts';
+import { foldersOf, namedIn } from '../domain/folder-owner.ts';
+import type { FiledKind } from '../domain/folder-owner.ts';
+import type { SyncGroupInput } from '../use-cases/sync-group.ts';
+import type { SyncPlanInput } from '../use-cases/sync-plan.ts';
+import { createPlaceSource } from '../use-cases/place-source.ts';
+import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
+import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -236,46 +238,46 @@ const createSavedDrives =
     return Object.entries(placed.ok ? placed.value.state.drives : {}).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
   };
 
+// The state file of a source, in the folder whose record names it: two sources can have one name.
+const statePathOf = async (places: PlaceDeps, kind: FiledKind, { id, name }: { readonly id: string; readonly name: string }): Promise<string> => {
+  const folders = foldersOf({ kind, id, name });
+  return `${places.kbRoot}/${(await heldFolder(places, { kind, id, name }, folders)) ?? folders.plain}/${STATE_FILE_NAME}`;
+};
+
 // The channels the earlier run recorded for this team, read off its own state file, the way a
 // site's libraries are. A state that cannot be read answers no channels, and `syncTeam` refuses to
 // run on none, which is the honest outcome for a team whose record is gone.
 const createSavedChannels =
-  (files: Files, kbRoot: string) =>
+  (files: Files, places: PlaceDeps) =>
   async (team: TeamSummary, refused?: Refused): Promise<ReadonlyArray<ChannelSummary>> => {
-    const text = await textOrRefusal(files, `${teamRoot(kbRoot, team)}/.sync-state.json`, refused);
+    const text = await textOrRefusal(files, await statePathOf(places, 'team', team), refused);
     if (!text.ok) return [];
     const parsed = parseJson(text.value);
     const state = parsed.ok ? parseTeamState(parsed.value) : parsed;
-    return state.ok ? Object.entries(state.value.channels).map(([id, channel]) => ({ id, name: channel.name })) : [];
+    return state.ok && state.value.source.id === team.id ? Object.entries(state.value.channels).map(([id, channel]) => ({ id, name: channel.name })) : [];
   };
 
 // The plan as its own state file recorded it, found the way a notebook is.
 const createSavedPlan =
-  (files: Files, kbRoot: string) =>
+  (files: Files, places: PlaceDeps) =>
   async (source: { readonly id: string; readonly name: string }, refused?: Refused): Promise<Plan | undefined> => {
-    const text = await textOrRefusal(files, `${kbRoot}/${planRootName(source.name)}/.sync-state.json`, refused);
+    const text = await textOrRefusal(files, await statePathOf(places, 'plan', source), refused);
     if (!text.ok) return undefined;
     const parsed = parseJson(text.value);
     const state = parsed.ok ? parsePlanState(parsed.value) : parsed;
     return state.ok && state.value.plan.id === source.id ? state.value.plan : undefined;
   };
 
-const notebookAt = async (files: Files, root: string, id: string, refused?: Refused): Promise<Notebook | undefined> => {
-  const text = await textOrRefusal(files, `${root}/.sync-state.json`, refused);
-  if (!text.ok) return undefined;
-  const parsed = parseJson(text.value);
-  const state = parsed.ok ? parseNotebookState(parsed.value) : parsed;
-  return state.ok && state.value.notebook.id === id ? state.value.notebook : undefined;
-};
-
-// The notebook as its own state file recorded it, site and all. Read from the plain folder the name
-// gives, then from the id-suffixed folder a notebook takes when another holds the name; the id in the
-// state says which is this one, since two states cannot claim one folder.
+// The notebook as its own state file recorded it, site and all.
 const createSavedNotebook =
-  (files: Files, kbRoot: string) =>
-  async (source: { readonly id: string; readonly name: string }, refused?: Refused): Promise<Notebook | undefined> =>
-    (await notebookAt(files, `${kbRoot}/${notebookRootName(source.name)}`, source.id, refused)) ??
-    notebookAt(files, `${kbRoot}/${notebookRootName(disambiguateSegment(source.name, idHash(source.id)))}`, source.id, refused);
+  (files: Files, places: PlaceDeps) =>
+  async (source: { readonly id: string; readonly name: string }, refused?: Refused): Promise<Notebook | undefined> => {
+    const text = await textOrRefusal(files, await statePathOf(places, 'notebook', source), refused);
+    if (!text.ok) return undefined;
+    const parsed = parseJson(text.value);
+    const state = parsed.ok ? parseNotebookState(parsed.value) : parsed;
+    return state.ok && state.value.notebook.id === source.id ? state.value.notebook : undefined;
+  };
 
 // Kept beside the knowledge base it describes, so clearing `kb/` clears it too: a list of sites is
 // only ever a convenience, never something to carry over a deliberate reset.
@@ -408,6 +410,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget, htmlToMarkdown });
   const pruneDisk = given(overrides.pruneDisk, () => createPruneDisk(removeFile));
   const ownerOf = createOwnerOf({ files, tree: overrides.tree ?? pruneDisk.tree, kbRoot: config.kbRoot });
+  const places = { ownerOf, files, kbRoot: config.kbRoot };
   const syncSite = lastTries.fromZero(
     createSyncSite({ ownerOf, saveState, repairs, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
@@ -634,21 +637,16 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const warnOfZone = (): void => {
     if (config.zoneWarning !== undefined) prompt.show(config.zoneWarning);
   };
-  // A source of a kind with one folder for each name writes nothing into the folder of another one.
-  const placed = <I>(
-    sourceOf: (input: I) => NamedSource & { readonly kind: OneFolderKind },
-    sync: (input: I) => Promise<Result<SourceRun, StepError>>,
-    isGone: (folder: string) => Promise<boolean> = async () => false
-  ): ((input: I) => Promise<Result<SourceRun, StepError>>) => {
-    const free = async (input: I): Promise<Result<void, StepError>> => {
-      const source = sourceOf(input);
-      const folder = rootOf(source.kind, source.name);
-      return mayUse({ ownerOf, kbRoot: config.kbRoot }, source, folder, async () => isGone(folder));
-    };
-    return async (input) => {
-      const may = await free(input);
-      return may.ok ? sync(input) : may;
-    };
+  const place = createPlaceSource(places);
+  // A plan with a new title comes from the folder of its former one.
+  const planInto = async (input: SyncPlanInput, folder: string): Promise<SyncPlanInput> => {
+    const {
+      formerTitle,
+      plan: { id },
+    } = input;
+    if (formerTitle === undefined) return { ...input, folder };
+    const former = { kind: 'plan', id, name: formerTitle } as const;
+    return { ...input, folder, formerFolder: await heldFolder(places, former, foldersOf(former)) };
   };
   // A To Do list made again under the name of one that is gone takes over its folder.
   const isListGone = async (folder: string): Promise<boolean> => {
@@ -678,9 +676,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       'group',
       watched(
         'group',
-        placed(
-          ({ group: { id, name } }) => ({ kind: 'group', id, name }),
-          afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
+        place(
+          { sourceOf: ({ group: { id, name } }) => ({ kind: 'group', id, name }), into: (input, folder) => ({ ...input, group: { ...input.group, folder } }) },
+          afterPasses('group', (input: SyncGroupInput) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
         )
       )
     ),
@@ -688,14 +686,17 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       'todo',
       watched(
         'todo',
-        placed(({ list: { id, name } }) => ({ kind: 'todo', id, name }), repaired(syncTodo), isListGone)
+        place(
+          { sourceOf: ({ list: { id, name } }) => ({ kind: 'todo', id, name }), into: (input, folder) => ({ ...input, list: { ...input.list, folder } }), isGone: isListGone },
+          repaired(syncTodo)
+        )
       )
     ),
     syncTeam: seconds.timed(
       'team',
       watched(
         'team',
-        placed(({ team: { id, name } }) => ({ kind: 'team', id, name }), repaired(syncTeam))
+        place({ sourceOf: ({ team: { id, name } }) => ({ kind: 'team', id, name }), into: (input, folder) => ({ ...input, team: { ...input.team, folder } }) }, repaired(syncTeam))
       )
     ),
     syncPeople: seconds.timed('people', watched('people', repaired(syncPeople))),
@@ -712,24 +713,21 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       'lists',
       watched(
         'lists',
-        placed(({ site: { id, name } }) => ({ kind: 'lists', id, name }), repaired(syncLists))
+        place(
+          { sourceOf: ({ site: { id, name } }) => ({ kind: 'lists', id, name }), into: (input, folder) => ({ ...input, site: { ...input.site, folder } }) },
+          repaired(syncLists)
+        )
       )
     ),
-    syncPlan: seconds.timed(
-      'plan',
-      watched(
-        'plan',
-        placed(({ plan: { id, title } }) => ({ kind: 'plan', id, name: title }), repaired(syncPlan))
-      )
-    ),
+    syncPlan: seconds.timed('plan', watched('plan', place({ sourceOf: ({ plan: { id, title } }) => ({ kind: 'plan', id, name: title }), into: planInto }, repaired(syncPlan)))),
     plans: plan,
-    savedPlan: createSavedPlan(files, config.kbRoot),
+    savedPlan: createSavedPlan(files, places),
     notebooks: notebook,
-    savedNotebook: createSavedNotebook(files, config.kbRoot),
+    savedNotebook: createSavedNotebook(files, places),
     groups: group,
     todo,
     teams: team,
-    savedChannels: createSavedChannels(files, config.kbRoot),
+    savedChannels: createSavedChannels(files, places),
     cachedSites,
     rememberSites,
     ...reach,
