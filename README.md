@@ -2437,8 +2437,9 @@ case, `node:fs` in `src/` outside infra, the fakes and the tests, a `@ts-` comme
 ignore marker, and `toEqual([])` in a test, which passes on `[undefined]`; a comment disabling a rule
 does nothing but get reported itself.
 `eslint.config.test.ts` lints a violation of each gate through the real config, so a gate that
-stops firing turns the suite red. Stryker runs `bun test src`, which leaves those fixtures out:
-they exercise the config, not a line of `src/`.
+stops firing turns the suite red. Stryker runs the tests of `src/` only, which leaves those
+fixtures out: they exercise the config, not a line of `src/`. For each fault that it puts in, it runs the tests
+that reach the changed file first, and all others only when these pass (`scripts/run-mutant.sh`).
 
 ### Layout
 
