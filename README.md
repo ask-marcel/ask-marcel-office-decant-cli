@@ -942,8 +942,8 @@ on the disk in a file that you can open.
 The source does not accept the file types of Office 97-2003: `doc`, `xls` and `ppt`. A plain-text
 file has no pictures.
 
-A document carries more than the text it shows. Every conversion, in SharePoint and on mail
-attachments alike, also asks for the side channel the rendered body hides: comments and threaded
+A document carries more than the text it shows. Every conversion, in SharePoint, on the attachments
+of mails and group posts, and in a zip or a saved mail, also asks for the side channel the rendered body hides: comments and threaded
 replies, tracked insertions and deletions, hidden text, external hyperlinks, and a flag for embedded
 macros. It arrives as a metadata section under the document's text. Office formats (and their
 macro-enabled and template variants) and OpenDocument carry one; on every other kind of file there

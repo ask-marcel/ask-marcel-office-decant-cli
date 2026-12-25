@@ -517,8 +517,16 @@ describe('reading SharePoint through the ask-marcel library', () => {
 
     expect(asked).toEqual([
       { includeMetadata: 'true', keepQuoted: 'true' },
-      { path: 'kb/Venue.msg', keepQuoted: 'true' },
+      { path: 'kb/Venue.msg', includeMetadata: 'true', keepQuoted: 'true' },
     ]);
+  });
+
+  it('the files of an archive are asked for with their comments and headers, and with the mails that they quote', async () => {
+    const { reader, recorded } = readerFor({ 'convert-local-file-to-markdown': [ok({ count: 0, files: [] })] });
+
+    await reader.localArchive('kb/Files.zip');
+
+    expect(recorded.map((call) => call.params)).toEqual([{ path: 'kb/Files.zip', includeMetadata: 'true', keepQuoted: 'true' }]);
   });
 
   it('a web page of an archive that came as plain text says what it lacks, and no other file of it does', async () => {
