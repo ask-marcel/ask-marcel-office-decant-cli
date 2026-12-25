@@ -289,7 +289,3 @@ export const wholeCopy = async (): Promise<FilesFake> => {
   await chooseAll(files, '2026-09-10T10:00:00Z');
   return files;
 };
-
-export const SUFFIXED: ReadonlyArray<Twin> = TWINS.slice(0, 2);
-
-export const ONE_FOLDER: ReadonlyArray<Twin> = TWINS.slice(2);
