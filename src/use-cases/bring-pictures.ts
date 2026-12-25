@@ -23,12 +23,13 @@ import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive
 import type { Files, FilesError } from './ports/files.ts';
 import type { RunFiles } from './record-rows.ts';
 import { knownReasons } from './known-reasons.ts';
-import { saveStateWith } from './paced-states.ts';
+import { saveStateTwice } from './paced-states.ts';
 import type { SavesState } from './paced-states.ts';
 import type { Repairs } from './repairs.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
+import type { StepError } from './ports/step-error.ts';
 
 // What brings the pictures that version 0.3.0 left out: the disk, and no call to Microsoft 365.
 export type BringPicturesDeps = SavesState & {
@@ -124,9 +125,12 @@ const loaded = async <S>(deps: BringPicturesDeps, kept: Kept<S>): Promise<S | un
   return state?.ok === true ? state.value : undefined;
 };
 
-const save = async <S>(deps: BringPicturesDeps, kept: Kept<S>, state: S): Promise<void> => {
-  const wrote = await saveStateWith(deps, kept.path, () => kept.serialize(state));
-  if (!wrote.ok) deps.logger.warn('pictures.unsaved', { path: kept.path, cause: wrote.error.kind });
+// Hands back why the disk did not take the record.
+const save = async <S>(deps: BringPicturesDeps, kept: Kept<S>, state: S): Promise<{ readonly unsaved?: StepError }> => {
+  const wrote = await saveStateTwice(deps, kept.path, () => kept.serialize(state));
+  if (wrote.ok) return {};
+  deps.logger.warn('pictures.unsaved', { path: kept.path, cause: wrote.error.kind });
+  return { unsaved: { step: 'saveState', cause: wrote.error.kind, message: wrote.error.message } };
 };
 
 const COUNTED = 'Pictures from the files on the disk';
@@ -166,8 +170,9 @@ const workOf = <S extends PicturesMark>(kept: Kept<S>, state: S): ReadonlyArray<
 };
 
 // What the report says of the files that the pass left, and of the ones that the disk refused and a later
-// run tries again. `inReport` is called when the notes are in what the source hands to the report.
-export type BroughtNotes = PicturesToName & { readonly failed: ReadonlyArray<ReportEntry>; readonly inReport: () => void };
+// run tries again. `inReport` is called when the notes are in what the source hands to the report. `unsaved` is why the
+// record did not take what the look found: the next run looks again.
+export type BroughtNotes = PicturesToName & { readonly failed: ReadonlyArray<ReportEntry>; readonly inReport: () => void; readonly unsaved?: StepError };
 
 const NO_NOTES: BroughtNotes = { skipped: [], failed: [], givenUp: [], inReport: () => undefined };
 
@@ -218,8 +223,8 @@ const bring = async <S extends PicturesMark>(deps: BringPicturesDeps, kept: Kept
   const over = tries + 1 >= MOST_TRIES;
   const entries = pass.refused.map(({ card, reason }) => ({ path: relativeTo(deps.kbRoot, card), reason: `its pictures could not be saved: ${reason}` }));
   const toName = joined(pass.state.picturesToName, over ? { givenUp: entries } : {});
-  await save(deps, kept, { ...pass.state, ...markOf(tries + 1, over ? [] : pass.refused.map((one) => one.card)), ...toName });
-  return { ...NO_NOTES, ...toName.picturesToName, ...(over ? {} : { failed: entries }), ...named };
+  const saved = await save(deps, kept, { ...pass.state, ...markOf(tries + 1, over ? [] : pass.refused.map((one) => one.card)), ...toName });
+  return { ...NO_NOTES, ...toName.picturesToName, ...(over ? {} : { failed: entries }), ...saved, ...named };
 };
 
 const filesOfThreads = (state: { readonly threads: Readonly<Record<string, ThreadRecord>> }): ReadonlyArray<ReadonlyArray<string>> =>
@@ -273,15 +278,17 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
 
 // A sync with its pictures brought first, and the files that the disk refused named with what it says
 // itself. A dry run writes nothing. The names of a sync that stops stay in its state too, so the next run gives them again.
+// When the record did not take what was found, the source is told as failed after its sync, as for a refused last save.
 export const syncAfter = async <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
   input: I,
   bringFirst: () => Promise<BroughtNotes>,
   sync: (input: I) => Promise<Result<SourceRun, E>>
-): Promise<Result<SourceRun, E>> => {
+): Promise<Result<SourceRun, E | StepError>> => {
   if (input.dryRun) return sync(input);
-  const { skipped, failed, givenUp, inReport } = await bringFirst();
+  const { skipped, failed, givenUp, inReport, unsaved } = await bringFirst();
   input.beforeStop?.({ notes: { skipped, failed, givenUp } });
   const done = await sync(input);
+  if (done.ok && unsaved !== undefined) return err(unsaved);
   if (!done.ok || skipped.length + failed.length + givenUp.length === 0) return done;
   inReport();
   const { summary, notes } = done.value;
