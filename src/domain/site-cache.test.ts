@@ -50,4 +50,35 @@ describe('remembering the sites a run listed', () => {
   it('a cache naming no sites is ignored, so an empty list never stands in for a real one', () => {
     expect(parseSiteCache(serializeSiteCache([], '2026-08-27T20:14:00Z'))).toBeUndefined();
   });
+
+  it('an entry that is null is left out, and the sites beside it stay', () => {
+    expect(parseSiteCache(JSON.stringify({ version: 1, listedAt: '2026-08-27T20:14:00Z', sites: [null, ...SITES] }))?.sites).toEqual(SITES);
+  });
+
+  it('a cache that holds null in place of a list is ignored rather than crashing the picker', () => {
+    expect(parseSiteCache('null')).toBeUndefined();
+  });
+});
+
+describe('remembering which parts of the list Microsoft refused', () => {
+  const PARTS = [
+    { id: 'sites:/me/drives', name: 'your OneDrive' },
+    { id: 'sites:/me/joinedTeams', name: 'sites of your teams' },
+  ];
+  const cacheWith = (short: unknown): string => JSON.stringify({ version: 1, listedAt: '2026-08-27T20:14:00Z', sites: SITES, short });
+
+  it('the refused parts one run wrote are read back unchanged by the next', () => {
+    expect(parseSiteCache(serializeSiteCache(SITES, '2026-08-27T20:14:00Z', PARTS))?.short).toEqual(PARTS);
+  });
+
+  it('a list that came whole says so, and a file of an older version says nothing of it', () => {
+    expect(parseSiteCache(serializeSiteCache(SITES, '2026-08-27T20:14:00Z', []))?.short).toStrictEqual([]);
+    expect(Object.keys(parseSiteCache(serializeSiteCache(SITES, '2026-08-27T20:14:00Z')) ?? {})).toEqual(['listedAt', 'sites']);
+  });
+
+  it('a part without its id or its name is left out, and so is one that is no part at all', () => {
+    const text = cacheWith([PARTS[0], { id: 'no-name' }, { name: 'no id' }, {}, null, 'not a part', { id: 5, name: 'an id that is no text' }, PARTS[1]]);
+
+    expect(parseSiteCache(text)?.short).toEqual(PARTS);
+  });
 });
