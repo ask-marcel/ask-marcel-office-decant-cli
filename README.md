@@ -2378,7 +2378,8 @@ the file. You can delete this file.
 `.sync-state.json` is the record of what was copied from a source. When it is there and cannot be read, for example
 because another program has it open or you have no right to read it, ask-marcel-office-sync leaves the source as it is,
 names the file and the reason, ends with exit code 3, and tries again in the next run. The same is true for its
-`.sync-cursor.json` and for the `_agenda.jsonl` of the calendar. When `kb/.sync-settings.json` cannot be read, the whole run stops
+`.sync-cursor.json`. When the `_agenda.jsonl` of the calendar cannot be read, the events are still updated, but the
+agenda is not written over and is named as failed. When `kb/.sync-settings.json` cannot be read, the whole run stops
 and names it. A `_sync-report.md` that cannot be read is not written over.
 
 When the record is damaged (empty, or cut off), the next run that is not a dry run copies it to `_archive/<day of the run>/`, reads the
