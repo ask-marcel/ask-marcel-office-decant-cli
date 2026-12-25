@@ -1,4 +1,3 @@
-import type { CarriedMail } from '../domain/carried-mails.ts';
 import { serializeChatsState } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
 import { chatsAskedAgain, chatsGivenUp, threadsAskedAgain } from '../domain/cut-files.ts';
@@ -14,17 +13,17 @@ import { parseJson } from '../domain/utilities/parse-json.ts';
 import { readableChats } from './bring-pictures.ts';
 import { countRepairedCards, findCutCards, notesToRepair } from './find-cut-cards.ts';
 import { knownReasons } from './known-reasons.ts';
-import type { CutCards } from './find-cut-cards.ts';
+import type { CutCards, TriedNote } from './find-cut-cards.ts';
 import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
-import type { MendCarriedDeps, Mended } from './mend-carried.ts';
+import type { MendCarriedDeps, Mended, WrongPage } from './mend-carried.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
 export type MendSourcesDeps = MendCarriedDeps & { readonly kbRoot: string };
 
 // What the sync that follows writes again: `whole` with all its files, and of `tried`, which failed
-// before, only the cards that lack a part.
-type Owed = { readonly whole: ReadonlyArray<string>; readonly tried: ReadonlyArray<string> };
+// before, only the cards that lack a part and the note that names them.
+type Owed = { readonly whole: ReadonlyArray<string>; readonly tried: ReadonlyArray<TriedNote> };
 
 type Kept<S> = {
   readonly parse: (raw: unknown) => Result<S, unknown>;
@@ -44,7 +43,7 @@ const NOTHING: MendedFirst = { mended: 0, refused: [] };
 
 // `pages` are the notes of a saved mail with wrong letters. The sync that follows reads the mail again, and what it does
 // not bring is made from the disk after it, so the mark waits for that.
-type Pass<S> = { readonly state: S; readonly done: Mended; readonly pages: ReadonlyArray<CarriedMail> };
+type Pass<S> = { readonly state: S; readonly done: Mended; readonly pages: ReadonlyArray<WrongPage> };
 
 const carriedPass = async <S extends CarriedMark>(deps: MendSourcesDeps, state: S, kept: Kept<S>): Promise<Pass<S>> => {
   if (state.carriedMended === true) return { state, done: NOTHING, pages: [] };
@@ -118,7 +117,7 @@ const owedThreads = ({ threads, retry }: Threads, root: string): Owed => {
   const all = Object.entries(threads);
   return {
     whole: all.flatMap(([, thread]) => (isWhole(thread) ? filesOfThread(root, thread) : [])),
-    tried: all.flatMap(([id, thread]) => (isWhole(thread) || retry[id] === undefined ? [] : filesOfThread(root, thread))),
+    tried: all.flatMap(([id, thread]) => (isWhole(thread) || retry[id] === undefined ? [] : [{ note: `${root}/${thread.file}`, files: filesOfThread(root, thread) }])),
   };
 };
 
@@ -126,7 +125,7 @@ const owedDays = (state: ChatsState): Owed => {
   const days = Object.values(state.chats).flatMap((chat) => Object.values(chat.days));
   return {
     whole: days.flatMap((day) => (day.again === undefined ? [] : leftOf(day.again, day.file, day.held ?? []))),
-    tried: days.flatMap((day) => (day.hash === '' && day.again === undefined ? (day.held ?? []) : [])),
+    tried: days.flatMap((day) => (day.hash === '' && day.again === undefined ? [{ note: day.file, files: day.held ?? [] }] : [])),
   };
 };
 

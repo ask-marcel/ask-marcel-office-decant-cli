@@ -151,6 +151,16 @@ describe('a table that a saved mail carried and that version 0.3.0 read in the w
     expect(await wrongPages(createFilesFake({ texts: { [`${card}.md`]: PAGE_NOTE } }), [card, `${card}.md`])).toStrictEqual([]);
   });
 
+  it('counts as found when the disk does not give its note, is not told as made again when it was good, and stays refused till the disk gives it', async () => {
+    const closed = createFilesFake({ failReadWith: { kind: 'read-failed', path: '', message: 'held open' } });
+    const pages = await wrongPages(closed, HELD);
+
+    expect(pages).toEqual([{ file: PAGE, note: `${PAGE}.md`, isUnread: true }]);
+    expect(await mendPages(mendOver(closed), pages)).toEqual({ mended: 0, refused: [{ note: `${PAGE}.md`, reason: 'read-failed: held open' }] });
+    expect(await mendPages(mendOver(holding('Café')), pages)).toEqual({ mended: 0, refused: [] });
+    expect(await mendPages(mendOver(holding()), pages)).toEqual({ mended: 1, refused: [] });
+  });
+
   it('is made again from the disk when the sync did not do it, and counted when it did', async () => {
     const files = holding();
     const pages = await wrongPages(files, HELD);
