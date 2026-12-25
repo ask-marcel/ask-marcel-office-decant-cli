@@ -82,6 +82,33 @@ describe.each([
     expect(await noteOf({ localArchive: async () => err({ kind: 'permanent', message: 'not a valid zip archive' }) })).toEndWith(`\n\n${UNOPENED_ZIP_NOTE}\n`);
   });
 
+  describe('an invitation', () => {
+    const SAYS = 'We meet at the lake house on Monday and leave again on Tuesday.';
+    const INVITE = MAIL.replace('Papers.ZIP', 'Offsite.ics');
+    const calendar = (...lines: ReadonlyArray<string>): string => ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'].join('\r\n');
+    const EVENT = calendar('BEGIN:VEVENT', 'SUMMARY:Offsite', 'DTSTART:20270104T090000Z', `DESCRIPTION:${SAYS}`, 'END:VEVENT');
+
+    it('has a note with its fields and its text, and no raw calendar', async () => {
+      const note = await noteOf({ localMarkdown: async () => ok(EVENT) }, INVITE, 'Offsite.ics');
+
+      expect(note).toContain('Offsite');
+      expect(note).toContain(SAYS);
+      expect(note).not.toContain('VEVENT');
+    });
+
+    it('does not say again what the saved mail says', async () => {
+      const note = await noteOf({ localMarkdown: async () => ok(EVENT) }, INVITE.replace('See the zip.', SAYS), 'Offsite.ics');
+
+      expect(note).toContain('has the same text');
+      expect(note).not.toContain(SAYS);
+    });
+
+    it('with no meeting sends its reader to the file, and a file that is no calendar keeps its words', async () => {
+      expect(await noteOf({ localMarkdown: async () => ok(calendar('VERSION:2.0')) }, INVITE, 'Offsite.ics')).toEndWith(`\n\n${NO_TEXT_BESIDE_NOTE}\n`);
+      expect(await noteOf({ localMarkdown: async () => ok('no calendar') }, INVITE, 'Offsite.ics')).toEndWith('\n\nno calendar\n');
+    });
+  });
+
   it('a zip that was not read for another reason has a note with that reason', async () => {
     const localArchive: CarriedReader['localArchive'] = async () => err({ kind: 'permanent', message: 'the conversion took longer than 120 s and was stopped' });
 

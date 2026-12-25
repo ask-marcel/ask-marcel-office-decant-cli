@@ -1,4 +1,5 @@
 import { extensionOf } from '../domain/conversion-plan.ts';
+import { isCalendar, renderCalendar } from '../domain/icalendar.ts';
 import { UNOPENED_ZIP_NOTE, isUnopenedZip, zipUnreadNote } from '../domain/kb-document.ts';
 import { readOrSaid } from '../domain/nothing-read.ts';
 import { ok } from '../domain/result.ts';
@@ -23,12 +24,15 @@ export const carriedZipText = async (reader: Pick<CarriedReader, 'localArchive'>
   return isUnopenedZip(entries.error.message) ? ok(UNOPENED_ZIP_NOTE) : entries;
 };
 
-// The text for the note of a file that a saved mail carried.
-export const carriedText = async (reader: CarriedReader, path: string): Promise<Result<string, Refusal>> => {
+// The text for the note of a file that a saved mail carried. An invitation is read as one on any mail is; `mail` is the
+// text of the saved mail, so the note does not say it twice.
+export const carriedText = async (reader: CarriedReader, path: string, mail: string): Promise<Result<string, Refusal>> => {
   if (extensionOf(path) === 'zip') {
     const zip = await carriedZipText(reader, path);
     return zip.ok ? zip : ok(zipUnreadNote(zip.error.message));
   }
   const text = await reader.localMarkdown(path);
-  return text.ok ? ok(readOrSaid(text.value, { name: path, where: 'beside' })) : text;
+  if (!text.ok) return text;
+  const read = extensionOf(path) === 'ics' && isCalendar(text.value) ? renderCalendar(text.value, mail) : text.value;
+  return ok(readOrSaid(read, { name: path, where: 'beside' }));
 };
