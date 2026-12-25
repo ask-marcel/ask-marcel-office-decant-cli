@@ -4,6 +4,7 @@ import { readConfig } from '../composition/config.ts';
 import type { PlanTask } from '../domain/planner.ts';
 import { ok } from '../domain/result.ts';
 import type { Files } from '../use-cases/ports/files.ts';
+import { changeState } from './change-state.ts';
 import { createClockFake } from './clock-fake.ts';
 import { createFilesFake } from './files-fake.ts';
 import type { FilesFake } from './files-fake.ts';
@@ -45,7 +46,6 @@ export const runPlan = async (held: FilesFake, disk: Files, { day, completed, na
 export const planOf030 = async ({ completed, names }: Pick<PlanTurn, 'completed' | 'names'>): Promise<FilesFake> => {
   const files = createFilesFake(PLAN_FOLDERS);
   await runPlan(files, files, { day: '20', completed, names, command: 'sync' });
-  const state = JSON.parse(files.written.get(PLAN_STATE) ?? '', (key, value: unknown) => (['unnamed', 'names'].includes(key) ? undefined : value));
-  files.written.set(PLAN_STATE, JSON.stringify(state));
+  await changeState(files, PLAN_STATE, (text) => JSON.stringify(JSON.parse(text, (key, value: unknown) => (['unnamed', 'names'].includes(key) ? undefined : value))));
   return files;
 };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { createFilesFake } from '../src/test-helpers/files-fake.ts';
+import { changeState } from '../src/test-helpers/change-state.ts';
 import type { FilesFake } from '../src/test-helpers/files-fake.ts';
 import { BUSY, FOLDERS, MEETING, SOURCES, WHOLE, copiesOf, failing, givenUp, holding, isMarked, run, waiting, withoutMarks, worldOf } from '../src/test-helpers/repair-world.ts';
 import type { Source, World } from '../src/test-helpers/repair-world.ts';
@@ -48,7 +49,7 @@ const lost = async (source: Source, own: string): Promise<{ readonly files: File
   const { files, path } = await holding(source, (note) => `${note} `);
   files.written.clear();
   await run(files, { ...source.ask, command: 'sync' }, failing(source, BUSY));
-  files.written.set(source.state, givenUp(files.written.get(source.state) ?? ''));
+  await changeState(files, source.state, givenUp);
   const held = `${files.written.get(path) ?? ''}${own}`;
   files.written.set(path, held);
   return { files, path, held };
@@ -138,7 +139,7 @@ describe('the note of a workbook beside a mail that a repair of a meeting asks f
         const cut = 'Yes.\n\n[Quoted reply chain removed — pass --keep-quoted true to include it]';
         await run(files, { calendar: true, command: 'sync' }, withBudget(cut, '10', [{ id: 'e1', removed: false }]));
         const state = 'kb/Calendar/.sync-state.json';
-        files.written.set(state, withoutMarks(files.written.get(state) ?? ''));
+        await changeState(files, state, withoutMarks);
         const path = [...files.written.keys()].find((one) => one.endsWith('/Budget.xlsx.md')) ?? '';
         const held = `${files.written.get(path)}${own}`;
         files.written.set(path, held);

@@ -10,6 +10,7 @@ import { createClockFake } from './clock-fake.ts';
 import { createDriveReaderFake } from './drive-reader-fake.ts';
 import type { DriveReaderSeed } from './drive-reader-fake.ts';
 import { createFilesFake } from './files-fake.ts';
+import { changeState } from './change-state.ts';
 import type { FilesFake } from './files-fake.ts';
 import { createGroupReaderFake } from './group-reader-fake.ts';
 import { createListReaderFake } from './list-reader-fake.ts';
@@ -244,7 +245,7 @@ export const holding = async (source: Source, written: (note: string) => string)
   const held = written(old);
   if (held === old) throw new Error(`nothing to write into: ${path}`);
   files.written.set(path, held);
-  files.written.set(source.state, withoutMarks(files.written.get(source.state) ?? ''));
+  await changeState(files, source.state, withoutMarks);
   return { files, path, held };
 };
 
@@ -262,11 +263,13 @@ const marked = (state: string): string =>
 export const waiting = async (source: Source): Promise<{ readonly files: FilesFake; readonly path: string; readonly held: string }> => {
   // A card with a refusal, which nothing but the mark tells from one of this version.
   const one = await holding(source, (note) => note.replace(/\n\n(?:<html><body><p>)?Yes\.[^]*/, ' throttled: busy\n\nAsk Ben\n'));
-  const state = JSON.parse(marked(one.files.written.get(source.state) ?? ''));
   const entry = { attempts: 3, asked: '1970-01-01', version: 'v', name: 'a', reason: 'throttled: busy', newest: message.received };
-  const ids = Object.keys(state.threads ?? state.events ?? state.chats);
   const without = { attachments: {}, linked: {}, cutAsked: true, carriedMended: true, wholeLists: true };
-  one.files.written.set(source.state, JSON.stringify({ ...state, ...without, retry: Object.fromEntries(ids.map((id) => [id, entry])) }));
+  await changeState(one.files, source.state, (text) => {
+    const state = JSON.parse(marked(text));
+    const ids = Object.keys(state.threads ?? state.events ?? state.chats);
+    return JSON.stringify({ ...state, ...without, retry: Object.fromEntries(ids.map((id) => [id, entry])) });
+  });
   return one;
 };
 

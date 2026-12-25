@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { changeState } from '../test-helpers/change-state.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { BUSY, MEETING, SOURCES, copiesOf, failing, givenUp, holding, message, run, waiting, worldOf } from '../test-helpers/repair-world.ts';
 import type { Refused, World } from '../test-helpers/repair-world.ts';
@@ -76,7 +77,7 @@ describe('a file that version 0.3.0 gave up and that comes at last', () => {
         const { files } = await holding(source, (note) => `${note} `);
         files.written.clear();
         await run(files, { ...source.ask, command: 'sync' }, failing(source, refused));
-        files.written.set(source.state, givenUp(files.written.get(source.state) ?? ''));
+        await changeState(files, source.state, givenUp);
         const notes = [...files.written].filter(([path]) => path.endsWith('.md') && !(path.split('/').at(-1) ?? '').startsWith('_'));
         const own = notes.map(([path, text]) => [path, text.replace(reason, `${reason} Ask Ben.`)] as const).filter(([, text]) => text.includes('Ask Ben'));
         if (source.note !== 'Talk.msg' || !source.state.includes('Calendar')) expect(own.length).toBeGreaterThan(0);
@@ -97,7 +98,7 @@ describe('a file that version 0.3.0 gave up and that is refused in other words b
       const { files } = await holding(source, (note) => `${note} `);
       files.written.clear();
       await run(files, { ...source.ask, command: 'sync' }, failing(source, BUSY));
-      files.written.set(source.state, givenUp(files.written.get(source.state) ?? ''));
+      await changeState(files, source.state, givenUp);
       const told: string[] = [];
       for (const day of ['11', '12', '13', '14']) {
         const world = day < '13' ? failing(source, { kind: 'transient', message: 'other words' }) : worldOf('Yes.');
