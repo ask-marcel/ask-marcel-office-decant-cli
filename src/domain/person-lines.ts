@@ -169,6 +169,9 @@ const withoutReason = (line: string, reasons: ReadonlyArray<string>): string => 
   return reason === undefined ? line : line.slice(0, -reason.length - 2);
 };
 
+// A line that names a file and says no more of it than its size.
+const NAMES_FILE = /^- \[.*\]\((?:<[^>]*>|[^()\s]*)\)(?: \([\d.,]+ \w+\))?$/;
+
 // A line of the new text without the reason, also when it gives another one than the old text for the same file.
 const withoutNewReason = (line: string, files: ReadonlyArray<string>): string => files.find((one) => line.startsWith(`${one}, `) || line.startsWith(`${one}: `)) ?? line;
 
@@ -176,7 +179,7 @@ const withoutNewReason = (line: string, files: ReadonlyArray<string>): string =>
 export const explained = (held: string, next: string, reasons: ReadonlyArray<string> = []): Explained => {
   const raw = held.split('\n');
   const bare = raw.map((line) => withoutReason(line.trimEnd(), reasons));
-  const files = bare.filter((line, at) => line !== raw[at]?.trimEnd());
+  const files = bare.filter((line, at) => line !== raw[at]?.trimEnd() || NAMES_FILE.test(line));
   const old = bare.map(inOneForm);
   const now = next.split('\n').map((line) => inOneForm(withoutNewReason(withoutReason(line.trimEnd(), reasons), files)));
   const { isWhole, last, others } = matchedIn(old, now, blockIn(old, now));
