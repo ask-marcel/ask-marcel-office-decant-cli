@@ -30,6 +30,13 @@ describe.each([
     expect(mail.parts.map((part) => part.name)).toEqual(['Plan.pdf']);
   });
 
+  it('is read by the headers of its parts also when an empty line too many comes before them', () => {
+    const mail = read('Subject: Offsite', ...within('B', ['', 'content-type: text/html', '', '<p>Lunch</p>'], ['', ...PDF]));
+
+    expect(mail.rich?.html).toBe('<p>Lunch</p>');
+    expect(mail.parts).toEqual([{ name: 'Plan.pdf', contentType: 'application/pdf', bytes: new TextEncoder().encode('ABC') }]);
+  });
+
   it('keeps each paragraph when it has no headers at all, also after an empty line', () => {
     const words = ['We meet at 12:30', '', 'Bring the plan'];
 
