@@ -510,6 +510,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const chat = given(overrides.chat, () => createChatReaderFromCall(createMarcelCall(api), convertBytes));
   const syncChats = lastTries.fromZero(
     createSyncChats({
+      repairs,
       saveState,
       lastTries,
       reader: chat,

@@ -1,3 +1,6 @@
+import { rewritten } from '../domain/added-lines.ts';
+import type { Rewritten } from '../domain/added-lines.ts';
+import { markLeft } from '../domain/repair-mark.ts';
 import type { ChatKind } from '../domain/chat.ts';
 import { renderDayNote } from '../domain/chat-document.ts';
 import type { DayMessages, FileLine, NotedMessage, PictureLink } from '../domain/chat-document.ts';
@@ -21,6 +24,7 @@ import type { Logger } from './ports/logger.ts';
 import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { heldInPlace, lastAside, letGo, putAside, putBack, setAside } from './put-aside.ts';
+import type { Repairs } from './repairs.ts';
 import type { WriteDown } from './put-aside.ts';
 import { linkedFiles, refusedForGood, writeLinkCards } from './thread-links.ts';
 import type { LinkedTally } from './thread-links.ts';
@@ -43,6 +47,8 @@ export type ChatDayDeps = {
   // Where the files a day lets go that would not move under the archive are written down.
   readonly writeDown?: WriteDown;
   readonly lastRun?: string;
+  // Which notes a one-time repair writes again. Absent, none.
+  readonly repairs?: Pick<Repairs, 'isNamed' | 'reasons' | 'copied'>;
 };
 
 // The chat a day belongs to: what the note says of it, where its folder is, and what the progress
@@ -222,17 +228,30 @@ const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | 
 const writtenByStopped = (before: DayRecord | undefined, messages: ReadonlyArray<ChatMessage>): boolean =>
   before?.ids !== undefined && JSON.stringify(before.ids) !== JSON.stringify(dayIds(messages));
 
+// The note to write, with the lines that somebody wrote below the one that a repair writes again.
+const nextOf = async ({ files, repairs }: ChatDayDeps, before: DayRecord | undefined, document: string): Promise<Rewritten> => {
+  const held = before !== undefined && repairs?.isNamed(before.file) === true ? await files.readText(before.file) : undefined;
+  return held?.ok === true ? rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs?.reasons()) : { text: document, keepsOld: false };
+};
+
+// Where the note before went, told as a copy when somebody had written in it.
+const archivedAt = ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived: string | undefined): string | undefined => {
+  if (keepsOld && archived !== undefined) repairs?.copied(archived);
+  return archived;
+};
+
 // The note as it was goes aside first, under the day of the run, and comes back when the write fails.
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
 // the day waits.
 const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string, messages: ReadonlyArray<ChatMessage>): Promise<NoteWritten> => {
-  if (await saysTheSame(deps, file, before, document)) return { unchanged: true, archived: writtenByStopped(before, messages) ? await lastAside(deps, file) : undefined };
+  const next = await nextOf(deps, before, document);
+  if (await saysTheSame(deps, file, before, next.text)) return { unchanged: true, archived: writtenByStopped(before, messages) ? await lastAside(deps, file) : undefined };
   const aside = await setAside(deps, before === undefined ? [] : [before.file]);
   for (const missed of aside.failed) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });
-  const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, document));
+  const refused = (await heldInPlace(deps, aside)) ?? (await writeRefused(deps, file, next.text));
   if (refused === undefined) {
     await letGo(deps, aside);
-    return { archived: aside.moved[0]?.to };
+    return { archived: archivedAt(deps, next, aside.moved[0]?.to) };
   }
   for (const missed of await putBack(deps, aside)) deps.logger.warn('restore.failed', { path: missed.path, cause: missed.error.kind });
   return { refused };
@@ -303,6 +322,7 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
     links: waiting ? { ...before?.links, ...pulled.tally.names } : pulled.tally.names,
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
+    ...markLeft(before, waiting && failed.length > 0),
   };
   const refusedLinks = [...resolved.filter((one) => one.again === true).map((one) => ({ url: one.file.url })), ...pulled.tally.refused];
   return { record, failed, skipped: inDay(place, day.day, [...refused, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged, refusedLinks };
