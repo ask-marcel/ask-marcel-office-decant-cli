@@ -46,6 +46,14 @@ describe('a prune after an earlier day that no run has read back to yet', () => 
       });
     }
 
+    it(`sets its own mark in ${source}, and not the later one of a prune before the day was given`, async () => {
+      const files = createFilesFake({ texts: { [path]: JSON.stringify({ ...JSON.parse(state), prunedBefore: '2026-11-30', pruneOwed: ['kb/old.md'] }) } });
+
+      await pruneCopy(files, synced === undefined ? [] : [synced], EARLIER);
+
+      expect(stateOf(files, path)).toMatchObject(MARK);
+    });
+
     it(`gives way in ${source} to a day that is given after the prune`, async () => {
       const files = createFilesFake({ texts: { [path]: JSON.stringify({ ...JSON.parse(state), pruneOwed: ['kb/old.md'] }) } });
       await pruneCopy(files, synced === undefined ? [] : [synced], READ_BACK_TO);
