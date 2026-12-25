@@ -1003,15 +1003,15 @@ from those of the file. This is for all of them: large tables, quoted mails, sav
 and a wrong day of a Planner task. Lines that you added below the end of the text also go to the end of the new note,
 when they cannot be taken for a line of the file. They do not stay there for good: the next time that the note is
 written, for example because its source changed, they are gone from the note. The copy stays in `_archive/` until a
-prune deletes that day of the archive. A note that a repair leaves as it is gets no copy, and lines that you added to it
-are lost at its next write. All other words are only in the copy: take them from there. The report and the screen say
-how many notes were copied, and where. A note that you did not write into is not copied, but for two cases. One is when
-a file comes at last that 0.3.0 gave up and you deleted the `_sync-report.md` of its source. The other is when Microsoft
-refuses the list of the files of a mail in that first `update`: the new note has no lines on the files until the list
-comes, so the old note is copied, one time. The old note of a chat day always goes to `_archive/` when the day changes,
-as before. Two things are not seen: a word inside a tag, and another title, of a web page that 0.3.0 left as it is
-written. Every other run writes a note over when its source changed, as before, so keep your own remarks in a file of
-your own.
+prune deletes that day of the archive. All other words are only in the copy: take them from there. The report and the
+screen say how many notes were copied, and where. A note that you did not write into is not copied, but for three cases.
+One is when a file comes at last that 0.3.0 gave up and you deleted the `_sync-report.md` of its source. Another is when
+Microsoft refuses the list of the files of a mail in that first `update`: the new note has no lines on the files until
+the list comes, so the old note is copied, one time. The last one is a file or a meeting that changed at the source
+since the last run of 0.3.0: its old text cannot be told from yours. The old note of a chat day always goes to
+`_archive/` when the day changes, as before. Two things are not seen: a word inside a tag, and another title, of a web
+page that 0.3.0 left as it is written. Every other run writes a note over when its source changed, as before, so keep
+your own remarks in a file of your own.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
