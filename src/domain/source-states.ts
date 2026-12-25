@@ -11,7 +11,7 @@ import { emptyPeopleState, serializePeopleState } from './people-state.ts';
 import { emptyPlanState, serializePlanState } from './plan-state.ts';
 import type { Plan } from './planner.ts';
 import { emptySiteState, serializeSiteState } from './site-state.ts';
-import { parseSyncedSource, sourceKey } from './sync-state.ts';
+import { NEVER_RUN, parseSyncedSource, sourceKey } from './sync-state.ts';
 import type { SourceKind } from './sync-state.ts';
 import { emptyTeamState, serializeTeamState } from './team-state.ts';
 import { emptyTodoState, serializeTodoState } from './todo-state.ts';
@@ -43,6 +43,13 @@ export const recordedId = (text: string): string | undefined => {
   const raw = parseJson(text);
   const source = raw.ok ? parseSyncedSource(raw.value) : raw;
   return source.ok ? sourceKey(source.value) : undefined;
+};
+
+// Whether a run has read the source of this record to its end. A source that starts again has a record without it.
+export const hasRun = (text: string): boolean => {
+  const raw = parseJson(text);
+  const source = raw.ok ? parseSyncedSource(raw.value) : raw;
+  return source.ok && !['', NEVER_RUN].includes(source.value.lastRun);
 };
 
 const LINE = '\n';
