@@ -21,7 +21,8 @@ const noteOf = (disk: FilesFake, { folder, note }: KindOfCopy): string =>
   under(disk, folder).find(([path]) => path.toLowerCase().endsWith(`/${note.toLowerCase()}.md`))?.[0] ?? `no note ${note}`;
 
 // All that hold what came from the source, and no page that the tool draws from them.
-const notesOf = (disk: FilesFake, { folder }: KindOfCopy): ReadonlyArray<string> => pathsUnder(disk, folder).filter((path) => /\/[^_][^/]*\.md$/.test(path));
+const notesOf = (disk: FilesFake, { folder }: KindOfCopy): ReadonlyArray<string> =>
+  pathsUnder(disk, folder).filter((path) => path.endsWith('.md') && !/\/_(?:index|members|board|org-chart|sync-report)\.md$/.test(path));
 
 // The words of a person, at the end of the last line of each note.
 const WORDS = 'Ask Ben first.';
@@ -36,6 +37,12 @@ const damaged = (source: KindOfCopy, change: (state: string) => string): FilesFa
 
 const cut = (state: string): string => state.slice(0, Math.floor(state.length * 0.9));
 const empty = (): string => '';
+
+// The file beside it says the same names. Without it, nothing but the notes does.
+const withoutCursor = (disk: FilesFake, { folder }: KindOfCopy): FilesFake => {
+  disk.written.delete(`${folder}/.sync-cursor.json`);
+  return disk;
+};
 
 const archived = (disk: FilesFake, path: string): ReadonlyArray<string> => {
   const end = path.slice('kb/'.length);
@@ -138,13 +145,13 @@ describe('an update with a damaged state', () => {
       }
     });
 
-    if (!LOST_WITHOUT_TEXT.has(source.name))
-      it(`that is empty reads ${source.name} whole`, async () => {
-        await again(source, empty);
-      });
-    else
-      it(`that is empty names ${source.name} in each run until it is chosen again`, async () => {
-        const disk = damaged(source, empty);
+    it(`that is empty reads ${source.name} whole`, async () => {
+      await again(source, empty);
+    });
+
+    if (LOST_WITHOUT_TEXT.has(source.name))
+      it(`that is empty, with nothing beside it, names ${source.name} in each run until it is chosen again`, async () => {
+        const disk = withoutCursor(damaged(source, empty), source);
         const first = await update(disk);
         const second = await update(disk);
 
