@@ -144,9 +144,22 @@ export const reportHeading = (source: string): string => `# What did not reach t
 // The Graph code after it stays, for a report to the maintainer.
 const PERMANENT = /(^|: )permanent: /g;
 
+// A file that the disk does not let go: one of the copy that is open in Word, most often. A move gives the code
+// alone, and the write of a file of a meeting gives the whole message. A path that is too long is no such case.
+const HELD_BY_THE_DISK = /(?:would not move to _archive\/: write-failed|the file could not be kept): (EBUSY|EPERM|EACCES)\b(?!.*\(the path has )/;
+const IS_OPEN = 'The file is probably open in another program: close it, and a later run brings the new version';
+const IS_OPEN_OR_NO_RIGHT = 'The file is open in another program, or you have no right to write there: close it or get the right, and a later run brings the new version';
+
+const withAdvice = (plain: string, code: string): string => `${plain}. ${code === 'EBUSY' ? IS_OPEN : IS_OPEN_OR_NO_RIGHT}`;
+
 // The reason as a person reads it: in a report, and in the answer of `ask-marcel-office-sync get`, which must give
-// the same words for the same failure.
-export const readableReason = (reason: string): string => reason.replaceAll(PERMANENT, '$1');
+// the same words for the same failure. What a person can do comes after the cause, since the Ask Marcel skill
+// knows a cause by its first words.
+export const readableReason = (reason: string): string => {
+  const plain = reason.replaceAll(PERMANENT, '$1');
+  const code = HELD_BY_THE_DISK.exec(plain)?.[1];
+  return code === undefined ? plain : withAdvice(plain, code);
+};
 
 // Two inline images of one conversation can carry the same name and be left out for the same
 // reason. Repeating the line tells the reader nothing the count above has not already said.
