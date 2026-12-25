@@ -1467,7 +1467,7 @@ After `--todo-lists all`, or after `all` in the picker, each `update` lists To D
 - A list that you made since the last run is synced.
 - A list that you deleted puts its notes under `_archive/`.
 - A list with a new name keeps its folder in `kb/`.
-- A second list with the name of another one is refused, and the report names it. Give it another name.
+- A second list with the name of another one gets a folder of its own.
 
 The choice is `"todoLists": "all"` in `kb/.sync-settings.json`. Remove that line to stay with the lists
 that `kb/` holds. For a knowledge base made before this version, give the option one time:
