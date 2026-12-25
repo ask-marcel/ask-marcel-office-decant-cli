@@ -2396,8 +2396,15 @@ the file. You can delete this file.
 because another program has it open or you have no right to read it, ask-marcel-office-sync leaves the source as it is,
 names the file and the reason, ends with exit code 3, and tries again in the next run. The same is true for its
 `.sync-cursor.json`. When the `_agenda.jsonl` of the calendar cannot be read, the events are still updated, but the
-agenda is not written over and is named as failed. When `kb/.sync-settings.json` cannot be read, the whole run stops
-and names it. A `_sync-report.md` that cannot be read is not written over.
+agenda is not written over and is named as failed. When `kb/.sync-settings.json` cannot be read, or is
+damaged (empty, cut off or not JSON), each command stops before it copies, moves or deletes anything, names the file and
+ends with exit code 2. For a damaged one, put an earlier version back. If you
+have none, delete it, and let the next run be `ask-marcel-office-sync update --since <day>` with each other choice that you
+had made: `--timezone`, `--prune-older-than` with `--prune-skip` and `--prune-keep-folder`, `--todo-lists all`. Prune only
+after it: without the file, a prune leaves out only what its own options name. A value of `pruneDays`, `pruneSkip` or
+`pruneKeepFolders` that ask-marcel-office-sync does not know, for example a kind with a typing error, stops a run in the same
+way, until you correct it or run `update --prune-older-than off`.
+A `_sync-report.md` that cannot be read is not written over.
 
 When the record is damaged (empty, or cut off), the next run that is not a dry run copies it to `_archive/<day of the run>/`, reads the
 whole source again, and says so on the screen and in `kb/_sync-report.md`. A large source can need several runs for

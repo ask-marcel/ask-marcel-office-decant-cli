@@ -307,8 +307,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A record that cannot be read no longer makes a source start from nothing.** When another program held the
   `.sync-state.json` of a source open, or you had no right to read it, 0.3.0 took it for missing: it read the source
   whole, wrote the record over, or `update` left the source out without a word. Now the source stays as it is, the file
-  and the reason are named, the exit code is 3, and the next run tries again. Settings that cannot be read stop the run,
-  also for a prune, and a report or an agenda that cannot be read is not written over.
+  and the reason are named, the exit code is 3, and the next run tries again. Settings that cannot be read, or that
+  are damaged, stop each command before it changes anything: before, `prune --older-than` went on without what the settings
+  leave out, and could count the days in another time zone. The same is true for a kept prune value with a typing error, for
+  example `"pruneSkip": ["mailbx"]`: before, it was passed over, and the prune deleted what it was to leave out.
+  A report or an agenda that cannot be read is not written over.
 - **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
   forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
   read again, and the report says so. Known limits: a note that a prune deleted can come back, and a note of something

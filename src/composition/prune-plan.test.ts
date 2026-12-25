@@ -79,6 +79,56 @@ describe('the prune a run gets ready before its lock', () => {
     );
   });
 
+  it('refuses each command when the settings are damaged, and says what to do', async () => {
+    for (const name of ['kb/.sync-settings.json', 'kb/.decant.json']) {
+      for (const text of ['', '{"sinceDays": 7, "pruneDa', '[]', 'null', '7']) {
+        for (const line of [
+          'prune --older-than 2',
+          'prune --older-than 2 --dry-run',
+          'update',
+          'update --since 2026-11-01 --prune-older-than 90',
+          '--mailbox --since 2026-11-01',
+          'get AAMkAGI=',
+        ]) {
+          const refused = await preparePrune(options(line), 'kb', read({ [name]: text }), '2026-12-02');
+          expect(refused.ok ? 'goes on' : refused.error).toStartWith(`${name} is damaged, so ask-marcel-office-sync does not know any more`);
+          expect(refused.ok ? '' : refused.error).toMatch(
+            /No note was .*the next run must be "ask-marcel-office-sync update --since <day>".*Delete this file, then run that\. Prune only after it/
+          );
+        }
+      }
+    }
+    expect((await preparePrune(options('prune --older-than 2'), 'kb', read({ 'kb/.sync-settings.json': '{}' }), '2026-12-02')).ok).toBe(true);
+  });
+
+  it('refuses a kept prune value that it does not know, and names it with the known ones', async () => {
+    const KEPT = 'kb/.sync-settings.json';
+    const refusalOf = async (line: string, settings: Readonly<Record<string, unknown>>): Promise<string> => {
+      const prepared = await preparePrune(options(line), 'kb', read({ [KEPT]: JSON.stringify(settings) }), '2026-12-02');
+      return prepared.ok ? 'goes on' : prepared.error;
+    };
+    const kinds = 'mailbox, calendar, todo, plan, site, loop, notebook, team, group, chats, archive, picked';
+    const unknown: ReadonlyArray<readonly [Readonly<Record<string, unknown>>, string]> = [
+      [{ pruneDays: 90, pruneSkip: ['mailbx'] }, `"pruneSkip" in ${KEPT} is ["mailbx"], and ask-marcel-office-sync knows only a list of kinds from ${kinds}.`],
+      [{ pruneDays: 90, pruneSkip: 'mailbox' }, `"pruneSkip" in ${KEPT} is "mailbox", and`],
+      [{ pruneDays: '90', pruneSkip: ['mailbox'] }, `"pruneDays" in ${KEPT} is "90", and ask-marcel-office-sync knows only a whole number of days from 1 to 36500.`],
+      [{ pruneDays: 90, pruneKeepFolders: 'Projects' }, `"pruneKeepFolders" in ${KEPT} is "Projects", and ask-marcel-office-sync knows only a list of folder names.`],
+      [{ pruneDays: 90, pruneKeepFolders: [3] }, `"pruneKeepFolders" in ${KEPT} is [3], and`],
+    ];
+    for (const [settings, start] of unknown) {
+      for (const line of ['prune --older-than 2', 'prune --older-than 2 --dry-run', 'update', '--mailbox']) expect(await refusalOf(line, settings)).toStartWith(start);
+      expect(await refusalOf('update --prune-older-than off', settings)).toBe('goes on');
+      expect(await refusalOf('get AAMkAGI=', settings)).toBe('goes on');
+    }
+  });
+
+  it('goes on with each kept value that it knows, and with a key that it does not know', async () => {
+    const kept = { pruneDays: 90, pruneSkip: ['mailbox', 'archive'], pruneKeepFolders: ['Projects'], pruneOnlyOn: 'Sunday' };
+    const settings = [kept, { pruneDays: 1, pruneSkip: [], pruneKeepFolders: [] }, { pruneOnlyOn: 'Sunday' }];
+    for (const one of settings)
+      expect((await preparePrune(options('prune --older-than 2'), 'kb', read({ 'kb/.sync-settings.json': JSON.stringify(one) }), '2026-12-02')).ok).toBe(true);
+  });
+
   it('a run with no prune gets none, and a refusal comes before the keep list is read', async () => {
     expect(await preparePrune(options('--mailbox'), 'kb', read({}), '2026-12-02')).toEqual(ok({}));
     expect(await preparePrune(options('update --since-days 14 --prune-older-than 7 --prune-keep-list absent.txt'), 'kb', read({}), '2026-12-02')).toEqual(

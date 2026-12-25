@@ -1,9 +1,9 @@
-import { parseKeptPrune, windowRefusal, withKeptPrune } from '../domain/prune-settings.ts';
+import { isSettingsFile, parseKeptPrune, unknownPruneValue, windowRefusal, withKeptPrune } from '../domain/prune-settings.ts';
 import { parseKeepList } from '../domain/prune-rule.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { PruneRequest } from '../use-cases/run-prune.ts';
 import { readSettings } from './old-names.ts';
-import type { KeptPrune } from '../domain/prune-settings.ts';
+import type { KeptPrune, UnknownPruneValue } from '../domain/prune-settings.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { SETTINGS_FILE, parseSettings } from '../domain/sync-window.ts';
@@ -73,6 +73,25 @@ const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefin
   return list.ok ? list : err(`--prune-keep-list: line ${list.error.line} of ${file} is not "<source_kind> <source> <key>"`);
 };
 
+const damaged = (path: string): string =>
+  `${path} is damaged, so ask-marcel-office-sync does not know any more how far back the runs reach, in which time zone they count the days, and what a prune leaves out. ` +
+  'No note was copied, moved or deleted. Put an earlier version of this file back, then run again. If you have none, the next run must be ' +
+  '"ask-marcel-office-sync update --since <day>", with each other choice that you had made: --timezone, --prune-older-than with --prune-skip and --prune-keep-folder, --todo-lists all. ' +
+  'Delete this file, then run that. Prune only after it: without this file, a prune leaves out only what its own options name.';
+
+const unknownValue = (path: string, { key, value, known }: UnknownPruneValue): string =>
+  `"${key}" in ${path} is ${value}, and ask-marcel-office-sync knows only ${known}. A run that passes over it could delete what you want to keep. ` +
+  'No note was copied, moved or deleted. Correct the value in this file, then run again.';
+
+// What the kept file says that no run can follow. `--prune-older-than off` takes the prune keys out, and a get
+// prunes nothing, so neither of them asks what they say.
+const settingsRefusal = (options: Options, path: string, text: string): string | undefined => {
+  if (!isSettingsFile(text)) return damaged(path);
+  if (options.command === 'get' || options.pruneOlderThan === 'off') return undefined;
+  const unknown = unknownPruneValue(text);
+  return unknown === undefined ? undefined : unknownValue(path, unknown);
+};
+
 // Read and checked before any Graph call, so a refusal costs nothing.
 export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
@@ -80,6 +99,9 @@ export const preparePrune = async (options: Options, kbRoot: string, files: Pick
   // Read as none, a prune would delete by other rules than the ones that are kept.
   if (!kept.ok && kept.error.kind !== 'not-found')
     return err(`ask-marcel-office-sync cannot read ${kept.error.path}: ${kept.error.message}. Close each program that uses this file, then run again.`);
+  // Read as none, it would do the same, and count the days in the zone of this computer.
+  const refusal = kept.ok ? settingsRefusal(options, kept.value.path, kept.value.text) : undefined;
+  if (refusal !== undefined) return err(refusal);
   const planned = kept.ok ? prunePlanOf(options, kept.value.text, today, kept.value.path) : prunePlanOf(options, undefined, today, path);
   if (!planned.ok) return planned;
   const keepList = await keepListOf(files, options.pruneKeepList);
