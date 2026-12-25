@@ -2,9 +2,10 @@ import { describe, expect, it } from 'bun:test';
 import { err } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
-import { copyOf } from '../test-helpers/killed-files.ts';
+import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
 import { TWINS, choose, update, updateSaying, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Said, Twin } from '../test-helpers/whole-copy-world.ts';
+import type { Files } from '../use-cases/ports/files.ts';
 
 const WORDS = 'Ask Ben about this.';
 const RENAMED: Partial<Said> = { called: (name) => `New ${name}` };
@@ -123,4 +124,49 @@ describe('a source with a damaged record, a new name and one refusal of the disk
       }, 60_000);
     }
   }
+});
+
+describe('a plan that is chosen under its new name and gets its old name back', () => {
+  const chosenAgain = async (): Promise<{ readonly start: FilesFake; readonly pages: ReadonlyArray<string> }> => {
+    const [plan] = TWINS.filter(({ kind }) => kind === 'plan');
+    if (plan === undefined) throw new Error('no plan');
+    const start = withFolders(createFilesFake());
+    await choose(start, plan.first);
+    await update(start);
+    const pages = [...start.written.keys()].filter((path) => path.startsWith('kb/Planner/Move/') && path.endsWith('.md') && !path.endsWith('/_sync-report.md'));
+    for (const path of pages) start.written.set(path, `${(start.written.get(path) ?? '').trimEnd()}\n\n${WORDS}\n`);
+    await choose(start, plan.first, DAYS[0], RENAMED);
+    return { start, pages };
+  };
+
+  it('keeps the words of a person in the cards and the board of its first folder in each update after it', async () => {
+    const { start, pages } = await chosenAgain();
+    expect(pages).toEqual(['kb/Planner/Move/To do/Book.md', 'kb/Planner/Move/_board.md']);
+    for (const day of DAYS.slice(1)) {
+      await updateSaying(start, {}, day);
+      expect({ day, kept: kept(start, pages) }).toEqual({ day, kept: pages });
+    }
+  });
+
+  it('keeps them when the first of these updates is killed after any write, or the disk refuses one thing', async () => {
+    const { start, pages } = await chosenAgain();
+    const [, moved = '', next = '', last = ''] = DAYS;
+    const play = async (over: (disk: FilesFake) => Files): Promise<boolean> => {
+      const disk = withFolders(copyOf(start));
+      await updateSaying(over(disk), {}, moved).catch(() => undefined);
+      await updateSaying(disk, {}, next);
+      await updateSaying(disk, {}, last);
+      return kept(disk, pages).length === pages.length;
+    };
+    const counted = refusingOne(withFolders(copyOf(start)), 'kb/Planner', 0);
+    await updateSaying(counted.files, {}, moved);
+    const writes = killedAfter(withFolders(copyOf(start)), 1000);
+    await updateSaying(writes.files, {}, moved);
+
+    const lost: string[] = [];
+    for (let place = 1; place <= counted.asked(); place += 1) if (!(await play((disk) => refusingOne(disk, 'kb/Planner', place).files))) lost.push(`refusal ${place}`);
+    for (let most = 1; most <= writes.writes(); most += 1) if (!(await play((disk) => killedAfter(disk, most).files))) lost.push(`kill ${most}`);
+    expect([counted.asked() > 10, writes.writes() > 5]).toEqual([true, true]);
+    expect(lost).toStrictEqual([]);
+  }, 60_000);
 });
