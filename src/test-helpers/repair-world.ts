@@ -97,6 +97,8 @@ const FULL: Result<never, FilesError> = { ok: false, error: { kind: 'write-faile
 
 export const copiesOf = (files: FilesFake): ReadonlyArray<string> => [...files.written].filter(([path]) => path.includes('/_archive/')).map(([, text]) => text);
 
+const archiveDays = (files: FilesFake): ReadonlyArray<string> => [...new Set([...files.written.keys()].flatMap((path) => /^kb\/_archive\/([^/]+)\//.exec(path)?.[1] ?? []))];
+
 export const run = async (
   files: FilesFake,
   over: Partial<RunSyncInput>,
@@ -139,7 +141,7 @@ export const run = async (
     ...chats,
   });
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
-    files: { ...files, writeText: write },
+    files: { ...files, writeText: write, listDirectoryNames: async (path) => (path === 'kb/_archive' ? ok(archiveDays(files)) : files.listDirectoryNames(path)) },
     runFolders: { appendText: async (path, content) => write(path, `${files.written.get(path) ?? ''}${content}`), removeFolder: async () => ok(undefined) },
     prompt,
     logger: createLoggerFake(),
