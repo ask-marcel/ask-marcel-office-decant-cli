@@ -10,6 +10,7 @@ import type { StepError } from './ports/step-error.ts';
 import type { RunFiles } from './record-rows.ts';
 import { createRunSync } from './run-sync.ts';
 import type { RunSyncInput } from './run-sync.ts';
+import { namingRun } from './stopped-run.ts';
 import type { SourceRun } from './sync-site.ts';
 
 type Refused = Result<never, StepError & { readonly kind: 'permanent' }>;
@@ -69,5 +70,18 @@ describe('a source that stops before it recorded anything', () => {
     for (const { reported } of [await update(kind), await update(kind, { ...asked, command: 'sync' })]) {
       expect(reported.map((ran) => [ran.kind, ran.source, ran.notes.putAside])).toEqual([[kind, name, LINE]]);
     }
+  });
+});
+
+describe('a source that only copied a note, in a run that stops after it', () => {
+  const ran: SourceRun = {
+    ...{ id: 'x', kind: 'plan', source: 'Offsite', summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 } },
+    notes: { skipped: [], failed: [], givenUp: [], archived: [] },
+  };
+
+  it('is named in the report for that copy, and not without one', () => {
+    const copied = { ...ran, notes: { ...ran.notes, putAside: LINE } };
+    expect(namingRun(copied)).toEqual([copied]);
+    expect(namingRun(ran)).toStrictEqual([]);
   });
 });
