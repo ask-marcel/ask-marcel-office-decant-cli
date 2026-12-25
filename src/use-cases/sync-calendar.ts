@@ -799,7 +799,8 @@ const repairedOf = async (repaired: () => Promise<number>): Promise<Pick<SourceR
 
 // The events to write again are saved as owed before the first of their files is on the disk. A run that is
 // killed later leaves notes that look whole beside a record that lacks their files, and the next one looks at
-// the notes. The cursor and the day of the last run stay as they were.
+// the notes. The cursor, the day of the last run and the
+// mark of a prune stay as they were: this run did not read further back yet.
 const saveOwed = async (deps: SyncCalendarDeps, before: CalendarState, state: CalendarState): Promise<Result<void, StepError>> => {
   if (state.events === before.events) return ok(undefined);
   const written = await deps.files.writeText(`${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, serializeCalendarState(state));
@@ -821,7 +822,7 @@ export const createSyncCalendar =
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
     const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
-    const owed = await saveOwed(deps, kept, state);
+    const owed = await saveOwed(deps, kept, { ...state, prunedBefore: loaded.prunedBefore });
     if (!owed.ok) return owed;
     const repaired = async (): Promise<number> => countRepairedCards(deps.files, cut, { before: [], now: [] });
     input.beforeStop?.({ mended: repaired });

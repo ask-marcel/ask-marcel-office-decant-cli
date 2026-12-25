@@ -52,7 +52,7 @@ const WHOLE: Readonly<Record<string, string>> = {
 };
 
 // One run on this disk. Version 0.3.0 cut two of the notes and kept no file beside a note.
-const sync = async (files: Files, now: string, by030 = false): Promise<Result<SourceRun, StepError>> => {
+const sync = async (files: Files, now: string, by030 = false, since?: string): Promise<Result<SourceRun, StepError>> => {
   const fake = createCalendarReaderFake({
     changes: by030 ? [{ id: 'a', removed: false }] : [],
     deltaLink: by030 ? 'first' : 'next',
@@ -74,7 +74,7 @@ const sync = async (files: Files, now: string, by030 = false): Promise<Result<So
     progress: createProgressFake(),
     kbRoot: 'kb',
     timezone: 'UTC',
-  })({ dryRun: false, concurrency: 1, recordChanges: async () => ok(undefined) });
+  })({ dryRun: false, concurrency: 1, since, recordChanges: async () => ok(undefined) });
 };
 
 const stateOf = (files: FilesFake): Readonly<Record<string, unknown>> => JSON.parse(files.written.get(STATE) ?? '{}');
@@ -122,6 +122,15 @@ describe('the repair of a meeting whose notes version 0.3.0 cut, when the run is
 
     expect(files.binary.size).toBe(0);
     expect(stateOf(files)).toMatchObject({ lastRun: before['lastRun'], deltaLink: 'first', wholeLists: true, events: { a: { owed: true } } });
+  });
+
+  it('keeps the mark of a prune when the run reaches further back and is killed before it read so far', async () => {
+    const files = await leftBy030();
+    files.written.set(STATE, JSON.stringify({ ...stateOf(files), since: '2026-09-01', prunedBefore: '2026-09-05' }));
+
+    await sync(killedAfter(files, 1).files, UPDATE, false, '2026-01-01').catch(() => undefined);
+
+    expect(stateOf(files)).toMatchObject({ since: '2026-09-01', prunedBefore: '2026-09-05', deltaLink: 'first', events: { a: { owed: true } } });
   });
 
   it('starts with no file when the disk does not take that state, and says why', async () => {
