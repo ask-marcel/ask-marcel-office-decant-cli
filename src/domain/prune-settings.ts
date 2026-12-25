@@ -39,6 +39,12 @@ export type KeptPrune = { readonly days: number; readonly skip: ReadonlyArray<Pr
 
 const PRUNE_KEYS = ['pruneDays', 'pruneSkip', 'pruneKeepFolders'] as const;
 
+// Whether a settings file is one at all: empty, cut or no JSON object says nothing of what was chosen.
+export const isSettingsFile = (text: string): boolean => {
+  const raw = parseJson(text);
+  return raw.ok && typeof raw.value === 'object' && raw.value !== null && !Array.isArray(raw.value);
+};
+
 const objectOf = (text: string | undefined): Record<string, unknown> => {
   const raw = text === undefined ? undefined : parseJson(text);
   return raw?.ok === true && typeof raw.value === 'object' && raw.value !== null && !Array.isArray(raw.value) ? { ...raw.value } : {};
@@ -56,6 +62,24 @@ export const parseKeptPrune = (text: string | undefined): KeptPrune | undefined 
     skip: texts(kept['pruneSkip']).filter((kind): kind is PruneKind => (PRUNE_KINDS as ReadonlyArray<string>).includes(kind)),
     keepFolders: texts(kept['pruneKeepFolders']),
   };
+};
+
+// A value of a prune key that this version does not know, as it stands in the file, and what it knows.
+export type UnknownPruneValue = { readonly key: string; readonly value: string; readonly known: string };
+
+const isTextList = (raw: unknown): raw is ReadonlyArray<string> => Array.isArray(raw) && raw.every((entry) => typeof entry === 'string');
+
+const KNOWN_VALUES: Readonly<Record<(typeof PRUNE_KEYS)[number], { readonly knows: (raw: unknown) => boolean; readonly known: string }>> = {
+  pruneDays: { knows: isPruneDays, known: PRUNE_DAYS_SHAPE },
+  pruneSkip: { knows: (raw) => isTextList(raw) && raw.every(isPruneKind), known: `a list of kinds from ${PRUNE_KINDS.join(', ')}` },
+  pruneKeepFolders: { knows: isTextList, known: 'a list of folder names' },
+};
+
+// The first one, or none. A key that this version does not know is passed over: a newer version wrote it.
+export const unknownPruneValue = (text: string): UnknownPruneValue | undefined => {
+  const kept = objectOf(text);
+  const key = PRUNE_KEYS.find((name) => kept[name] !== undefined && !KNOWN_VALUES[name].knows(kept[name]));
+  return key === undefined ? undefined : { key, value: JSON.stringify(kept[key]), known: KNOWN_VALUES[key].known };
 };
 
 const asText = (kept: Record<string, unknown>): string => `${JSON.stringify(kept, undefined, 2)}\n`;
