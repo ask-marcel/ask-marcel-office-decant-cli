@@ -43,7 +43,13 @@ const inSandbox = (scenario: (sandbox: Sandbox) => void, files = FILES): void =>
     mkdirSync(join(repo.dir, 'scripts'));
     for (const name of ['near-tests.ts', 'run-mutant.sh']) repo.run(['cp', join(import.meta.dir, name), `scripts/${name}`]);
     const calls = join(repo.dir, 'calls');
-    const base = { PATH: `${join(repo.dir, 'bin')}:${process.env['PATH'] ?? ''}`, REAL_BUN: process.execPath, CALLS: calls, __STRYKER_ACTIVE_MUTANT__: '' };
+    const base = {
+      PATH: `${join(repo.dir, 'bin')}:${process.env['PATH'] ?? ''}`,
+      REAL_PATH: process.env['PATH'] ?? '',
+      REAL_BUN: process.execPath,
+      CALLS: calls,
+      __STRYKER_ACTIVE_MUTANT__: '',
+    };
     scenario({
       repo,
       run: (number = '', env = {}) => {
@@ -66,6 +72,22 @@ describe('the tests that Stryker runs for a mutant', () => {
         expect(run('1', { FAILS: `1 ${REACH_A}` })).toEqual({ code: 1, calls: [`1 ${REACH_A}`] });
         expect(run('2', { FAILS: '2 src' })).toEqual({ code: 1, calls: [`2 ${REACH_B}`, '2 src'] });
         expect(run('12')).toEqual({ code: 0, calls: [`12 ${REACH_A}`, '12 src'] });
+      });
+    },
+    SCRATCH_REPO_MS
+  );
+
+  // A disk gives the files of a folder in its own order, and so does grep.
+  it(
+    'are tried in the order of the paths, in whatever order the disk gives the files',
+    () => {
+      inSandbox(({ repo, run }) => {
+        for (const order of ['sort', 'sort -r']) {
+          repo.write('bin/grep', `#!/usr/bin/env bash\nset -o pipefail\nPATH="$REAL_PATH" grep "$@" | ${order}\n`);
+          chmodSync(join(repo.dir, 'bin', 'grep'), 0o755);
+
+          expect(run()).toEqual({ code: 0, calls: [`none ${REACH_A}`, `none ${REACH_B}`, 'none src'] });
+        }
       });
     },
     SCRATCH_REPO_MS
