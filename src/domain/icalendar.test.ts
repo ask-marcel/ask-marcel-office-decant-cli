@@ -244,6 +244,7 @@ describe('a name between quotes in a calendar file', () => {
 
 describe('what an invitation says and points at', () => {
   const event = (...lines: ReadonlyArray<string>): string => ['BEGIN:VEVENT', 'SUMMARY:Offsite', ...lines, 'END:VEVENT'].join('\r\n');
+  const SAID_IN_THE_MAIL = '_The mail or the event that it came with has the same text._';
 
   it('gives its link and each file it names', () => {
     const rendered = renderCalendar(event('URL:https://example.com/offsite', 'ATTACH:https://example.com/plan.pdf', 'ATTACH;FMTTYPE=application/pdf:https://example.com/map.pdf'));
@@ -332,6 +333,29 @@ describe('what an invitation says and points at', () => {
     const wrapped = JOIN.replace(LINK, `https://eur01.safelinks.protection.outlook.com/?url=${encodeURIComponent(LINK)}&data=05`);
 
     expect(renderCalendar(event(`DESCRIPTION:Bring boots\\n${wrapped}`))).toBe(`## Offsite\n\nBring boots\nOnline meeting: ${LINK}`);
+  });
+
+  it.each([
+    ['see https://example.com/agenda', 'https://example.com/agenda'],
+    ['see https://example.com/my_agenda', '[https://example.com/my\\_agenda](https://example.com/my_agenda)'],
+    ['see https://example.com/agenda<https://example.com/agenda>', '[https://example.com/agenda](https://example.com/agenda)'],
+    ['see https://example.com/agenda <https://example.com/agenda>', 'https://example.com/agenda'],
+    ['see https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fexample.com%2Fagenda&data=05', 'https://example.com/agenda'],
+    ['see the agenda<https://example.com/agenda>', '[the agenda](https://example.com/agenda)'],
+  ])('text that the mail has too is not given again, however the mail writes it: %s', (link, inTheMail) => {
+    const described = event(`DESCRIPTION:Bring boots_and\\, please\\n${link} for all`);
+
+    expect(renderCalendar(described, `Hello,\n\n**Bring** boots\\_and, please  \nsee ${inTheMail} for all\n\nNina`)).toBe(`## Offsite\n\n${SAID_IN_THE_MAIL}`);
+  });
+
+  it('text that the mail has only in part is given whole', () => {
+    expect(renderCalendar(event('DESCRIPTION:Bring boots and a coat, for it rains on the hill'), 'Bring boots and a coat, for it rains')).toBe(
+      '## Offsite\n\nBring boots and a coat, for it rains on the hill'
+    );
+  });
+
+  it('an invitation that says only how to join keeps the link, whatever the mail says', () => {
+    expect(renderCalendar(event(`DESCRIPTION:${JOIN}`), 'Bring boots')).toBe('## Offsite\n\nOnline meeting: https://teams.microsoft.com/meet/123?p=abc');
   });
 });
 

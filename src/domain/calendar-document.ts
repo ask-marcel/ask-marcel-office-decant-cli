@@ -125,12 +125,12 @@ const attachmentFields = (input: RenderEventAttachmentInput): ReadonlyArray<Fron
 // An invitation an event carried is read, as one a mail carried is: the library passes an `.ics`
 // through as text, a timezone block, vendor properties and the body again in HTML, around a handful
 // of fields worth keeping. A calendar file that holds no meeting says so, as the mail side does.
-const invitationOf = (text: string): string => {
-  const read = renderCalendar(text);
+const invitationOf = (text: string, event: CalendarEvent): string => {
+  const read = renderCalendar(text, `${htmlToText(event.body)}\n${event.joinUrl}`);
   return read.length === 0 ? NO_TEXT_NOTE : read;
 };
 
-const saidBy = (text: string): string => (isCalendar(text) ? invitationOf(text) : text);
+const saidBy = (text: string, event: CalendarEvent): string => (isCalendar(text) ? invitationOf(text, event) : text);
 
 export const renderEventAttachment = (input: RenderEventAttachmentInput): string =>
-  withFrontMatter(renderFrontMatter(attachmentFields(input)), unwrapSafelinks(saidBy(withoutFrontMatter(input.text))));
+  withFrontMatter(renderFrontMatter(attachmentFields(input)), unwrapSafelinks(saidBy(withoutFrontMatter(input.text), input.event)));
