@@ -22,7 +22,9 @@ import { lacksRefusedPart } from '../domain/retry-policy.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import { ATTACHMENTS_FOLDER } from './thread-files.ts';
-import type { Files } from './ports/files.ts';
+import type { Result } from '../domain/result.ts';
+import { convertedText } from './thread-documents.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { LinkedFile, MailReader, UnopenedLink } from './ports/mail-reader.ts';
 import type { Logger } from './ports/logger.ts';
 
@@ -533,16 +535,17 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   return leftOutNow(name, skipReason(outcome.reason, maxBytes, found.value.name), room);
 };
 
-// The card of a document.
-const linkCard = async (deps: LinkDeps, threadId: string, folder: string, entry: MessageLink): Promise<string> => {
+// Writes the card of a document.
+const writeLinkCard = async (deps: LinkDeps, threadId: string, folder: string, entry: MessageLink): Promise<Result<void, FilesError>> => {
   // Read, then written back over the same path, the way an attachment card is: the converter puts
   // the document's text at `<name>.md` in this folder and the card wants that exact name, so a
   // reader opening the folder finds ONE document per thing the thread pointed at. Reading first
   // is what makes the overwrite safe, the text coming forward under the thread's own facts.
   const text = entry.paths.find((path) => path.endsWith('.md'));
-  const stored = text === undefined ? undefined : await deps.files.readText(text);
+  const stored = await convertedText(deps.files, text);
+  if (!stored.ok) return stored;
   const original = entry.paths.find((path) => path.endsWith(`/${entry.asName}`));
-  return renderLinkCard({
+  const card = renderLinkCard({
     threadId,
     title: entry.link.name,
     url: entry.link.url,
@@ -550,10 +553,11 @@ const linkCard = async (deps: LinkDeps, threadId: string, folder: string, entry:
     zone: deps.timezone,
     lastModified: entry.lastModified,
     modifiedBy: entry.modifiedBy,
-    body: stored?.ok === true ? unwrapSafelinks(withoutFrontMatter(stored.value)) : undefined,
+    body: stored.value === undefined ? undefined : unwrapSafelinks(withoutFrontMatter(stored.value)),
     original: original === undefined ? undefined : pathBetween(folder, original),
     note: entry.note,
   });
+  return deps.files.writeText(`${folder}/${entry.asName}.md`, card);
 };
 
 // One card per document the thread pointed at, beside the thread rather than in the store the
@@ -588,7 +592,7 @@ export const writeLinkCards = async (
       written.push(`${folder}/${name}`);
       continue;
     }
-    const saved = await deps.files.writeText(`${folder}/${name}`, await linkCard(deps, threadId, folder, entry));
+    const saved = await writeLinkCard(deps, threadId, folder, entry);
     const isHeld = held?.includes(`${folder}/${name}`) === true;
     if (saved.ok || isHeld) written.push(`${folder}/${name}`);
     if (saved.ok) continue;
