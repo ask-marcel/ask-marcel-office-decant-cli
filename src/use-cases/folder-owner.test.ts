@@ -45,7 +45,9 @@ describe('the owner of a folder', () => {
   });
 
   it('is not said when the disk refuses the record', async () => {
-    expect(await ownerWith({}, { failReadWith: { kind: 'read-failed', path: STATE, message: 'EBUSY' } })).toBe('refused');
+    expect(await ownerWith({}, { failReadWith: { kind: 'read-failed', path: STATE, message: 'EBUSY' } })).toEqual({
+      refused: expect.objectContaining({ cause: 'read-failed', message: expect.stringContaining('EBUSY') }),
+    });
   });
 
   it('is unknown when the files cannot be listed', async () => {
@@ -56,6 +58,8 @@ describe('the owner of a folder', () => {
 
 describe('the folder that a source gets', () => {
   const FOLDERS = { plain: 'Teams/Leads', suffixed: 'Teams/Leads-1234' };
+
+  const REFUSED = { refused: { step: 'readState', cause: 'read-failed', message: 'locked' } };
 
   type Seen = Readonly<Record<string, Owner>>;
 
@@ -72,7 +76,7 @@ describe('the folder that a source gets', () => {
 
   it('is the one whose record names it, wherever that is', async () => {
     expect(await placed({ 'Teams/Leads': 'recorded', 'Teams/Leads-1234': 'recorded' })).toBe('Teams/Leads');
-    for (const plain of ['own', 'free', 'unknown', 'other', 'refused'] as const)
+    for (const plain of ['own', 'free', 'unknown', 'other', REFUSED] as const)
       expect(await placed({ 'Teams/Leads': plain, 'Teams/Leads-1234': 'recorded' })).toBe('Teams/Leads-1234');
     expect(await placed({ 'Teams/Leads': 'other', 'Teams/LEADS': 'recorded' })).toBe('Teams/LEADS');
     expect(await placed({ 'Teams/Leads': 'other', 'Teams/LEADS-1234': 'recorded' })).toBe('Teams/LEADS-1234');
@@ -82,8 +86,6 @@ describe('the folder that a source gets', () => {
     expect(await placed({})).toBe('Teams/Leads');
     for (const plain of ['own', 'free'] as const) expect(await placed({ 'Teams/Leads': plain })).toBe('Teams/Leads');
     expect(await placed({ 'Teams/leads': 'own' })).toBe('Teams/leads');
-    // The sync itself says that the disk refuses it.
-    expect(await placed({ 'Teams/Leads': 'refused' })).toBe('Teams/Leads');
   });
 
   it('is the second one when another source has the name, in any case of its letters', async () => {
@@ -100,6 +102,20 @@ describe('the folder that a source gets', () => {
     expect(await placed({ 'Teams/Leads': 'other', 'Teams/Leads-1234': 'other' })).toBe(
       'kb/Teams/Leads-1234 holds the files of another source with the name Leads. Nothing was written there. To go on, move the folder kb/Teams/Leads-1234 out of your copy, then choose Leads again.'
     );
+  });
+
+  it('is none while the disk refuses a record that can be of another source', async () => {
+    expect(await placed({ 'Teams/Leads': REFUSED })).toBe('locked');
+    expect(await placed({ 'Teams/leads': REFUSED })).toBe('locked');
+    expect(await placed({ 'Teams/Leads': 'other', 'Teams/Leads-1234': REFUSED })).toBe('locked');
+    expect(await heldFolder(depsOf({ 'Teams/Leads': REFUSED }), LEADS, FOLDERS)).toBe('Teams/Leads');
+    expect(await heldFolder(depsOf({ 'Teams/Leads': REFUSED, 'Teams/Leads-1234': REFUSED }), LEADS, FOLDERS)).toBe('Teams/Leads-1234');
+  });
+
+  it('is none while the disk refuses the list of the folders', async () => {
+    const files = { listDirectoryNames: async (path: string) => err({ kind: 'read-failed' as const, path, message: 'EACCES' }) };
+    const folder = await folderFor({ ownerOf: async () => 'free', files, kbRoot: 'kb' }, LEADS, FOLDERS);
+    expect(folder.ok ? folder.value : folder.error.message).toContain('EACCES');
   });
 
   it('is the plain one where nobody can tell the owner', async () => {

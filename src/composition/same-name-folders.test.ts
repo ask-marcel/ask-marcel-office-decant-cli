@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { compareText } from '../domain/utilities/compare-text.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createOwnerOf } from '../use-cases/folder-owner.ts';
 import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
@@ -58,6 +58,7 @@ const CHANGES: ReadonlyArray<readonly [string, Partial<Said>]> = [
   ['Microsoft lists them in the other order', { listed: (both) => both.toReversed() }],
   ['the first one is deleted', { listed: (both) => both.slice(1) }],
   ['the first one gets another name', { called: (name, which) => (which === 'first' ? `Old ${name}` : name) }],
+  ['both get another name', { called: (name, which) => `${which} ${name}` }],
   ['the second one gets another name', { called: (name, which) => (which === 'second' ? `New ${name}` : name) }],
 ];
 
@@ -108,8 +109,9 @@ for (const { kind, folder, first, second } of TWINS) {
           return kind === 'plan' && called !== name ? path.replace(from, `${parent}/${called}`) : path;
         };
         await updateSaying(disk, { ...said, edited: EDITED });
-        await choose(disk, first, NEXT_DAY, said);
-        await choose(disk, second, NEXT_DAY, said);
+        const chosen = [await choose(disk, first, NEXT_DAY, said), await choose(disk, second, NEXT_DAY, said)];
+        // One that is deleted cannot be chosen.
+        expect(chosen.map((ran) => exitOf(ran)).slice(said.listed?.([1, 2]).length === 1 ? 1 : 0)).not.toContain(EXIT_DONE_WITH_FAILURES);
         const { shown } = await updateSaying(disk, { ...said, edited: EDITED });
 
         expect(shown).not.toMatch(/Nothing was written there|damaged/);
@@ -117,6 +119,32 @@ for (const { kind, folder, first, second } of TWINS) {
         expect(ofSecond.filter((path) => !disk.written.has(at(path, 'second')))).toStrictEqual([]);
       });
     }
+
+    it('never share a folder when the disk refuses one read of a record', async () => {
+      const [parent, start] = [folder.slice(0, folder.lastIndexOf('/')), copyOf(MADE)];
+      const isRecord = (path: string): boolean => path.startsWith(`${parent}/`) && path.endsWith('.sync-state.json');
+      for (const made of [start, await both()]) {
+        let reads = Infinity;
+        for (let refused = 1; refused <= reads; refused += 1) {
+          const disk = withFolders(copyOf(made));
+          let read = 0;
+          const readText: FilesFake['readText'] = async (path) => {
+            if (!isRecord(path)) return disk.readText(path);
+            read += 1;
+            return read === refused ? err({ kind: 'read-failed', path, message: 'EBUSY' }) : disk.readText(path);
+          };
+          const before = under(disk, folder);
+          await choose({ ...disk, readText }, second);
+          reads = read;
+          expect(under(disk, folder)).toEqual(before);
+
+          expect(exitOf(await choose(disk, second))).toBe(EXIT_DONE);
+          expect(exitOf(await update(disk))).toBe(EXIT_DONE);
+          expect([notesUnder(disk, folder), foldersBeside(disk, folder).length]).toEqual([notesUnder(MADE, folder), 2]);
+        }
+        expect(reads).toBeGreaterThan(1);
+      }
+    });
 
     it('are two folders also when their names differ in capitals only', async () => {
       const disk = withFolders(copyOf(MADE));
