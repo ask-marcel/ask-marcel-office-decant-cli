@@ -106,19 +106,3 @@ export const folderFor = async (deps: PlaceDeps, source: NamedSource, folders: F
   const held = await heldFolder(deps, source, folders);
   return held === undefined ? newFolder(deps, ownerOf, source, folders, isGone) : ok(held);
 };
-
-// Whether a source of a kind with one folder for each name can use it. `isGone` tells of the one that has it now.
-export const mayUse = async (
-  { ownerOf, kbRoot }: { readonly ownerOf: OwnerOf; readonly kbRoot: string },
-  source: NamedSource,
-  folder: string,
-  isGone: () => Promise<boolean> = async () => false
-): Promise<Result<void, StepError>> => {
-  const owner = await ownerOf(folder, source);
-  const path = `${kbRoot}/${folder}`;
-  if (owner === 'unknown') return unknownOwner(path, source.name);
-  if (owner !== 'other' || (await isGone())) return ok(undefined);
-  return stop(
-    `${path} holds the files of another source with the name ${source.name}. Nothing was written there. Give this one another name in Microsoft 365, then choose it again. If the other one does not exist any more, ${wayOut(path, source.name)}`
-  );
-};

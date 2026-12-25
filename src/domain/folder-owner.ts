@@ -80,8 +80,3 @@ export const isNoteOf = (source: Pick<NamedSource, 'kind' | 'id'>, note: string)
   const [said, own] = [idOfNote(source.kind, note), idInNotes(source)];
   return said === undefined || own === undefined ? undefined : said === own;
 };
-
-// The folder of a source of a kind that has one folder for each name.
-export type OneFolderKind = 'group' | 'todo' | 'team' | 'lists' | 'plan';
-
-export const rootOf = (kind: OneFolderKind, name: string): string => safeRelPath([CATEGORY_FOLDER[kind], name]);
