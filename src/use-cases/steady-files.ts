@@ -17,7 +17,8 @@ type Write = (path: string, held: string, content: string) => Promise<Result<voi
 // as it is.
 const isSame = (path: string, held: string, text: string): boolean => (path.endsWith('.md') ? sameWrite(held, text) : held === text);
 
-// The write of a note that a repair makes again. A copy of the old one that cannot be made stops it. A repair can write a
+// The write of a note that a repair makes again. A copy of the old one that cannot be made stops it. One is made also when
+// the note stays the same with the words of a person, since a later write of it does not look for them. A repair can write a
 // note more than one time: the converter writes its own note over a card before the new card comes. So an old note with
 // words of a person is held till the source is done, and each write starts from it.
 const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write => {
@@ -38,12 +39,11 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
     const { note, isKept } = repairs.before(path) ?? { note: held, isKept: false };
     const old = withLineFeeds(note);
     const { text, keepsOld } = rewritten(old, content, repairs.reasons());
-    const isLost = keepsOld && !isSame(path, old, text);
-    if (isLost && !isKept) {
+    if (keepsOld && !isKept) {
       const kept = await keep(path, note);
       if (!kept.ok) return kept;
     }
-    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isKept || isLost });
+    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: keepsOld || isKept });
     return isSame(path, held, text) ? ok(undefined) : files.writeText(path, text);
   };
 };

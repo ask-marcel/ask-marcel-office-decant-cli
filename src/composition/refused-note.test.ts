@@ -66,6 +66,7 @@ describe('a line below each note of a source, when the disk refuses one of them 
           const files = copyOf(start, FOLDERS);
           for (const day of ['10', '11', '12', '13']) {
             await onDay(files, day < '12' ? over(files, refused) : {}, day);
+            if (day < '12' && name === 'to give the note') expect(files.written.get(refused)).toBe(start.written.get(refused) ?? '');
             const gone = notes.filter((path) => files.written.get(path)?.includes('Ask Ann') !== true && !copiesOf(files).includes(start.written.get(path) ?? ''));
             lost.push(...gone.map((path) => `${day}: ${path}, refused ${name}: ${refused}`));
           }
