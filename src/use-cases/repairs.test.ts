@@ -93,4 +93,11 @@ describe('what a run says of the old notes that it copied', () => {
     expect(notes.filter((path) => repairs.isNamed(`kb/Teams/Leads/${path}`))).toEqual(notes);
     expect(['kb/Teams/Leads/a.pdf', 'kb/Teams/Leads-2/a.md'].map((path) => repairs.isNamed(path))).toEqual([false, false]);
   });
+
+  it.each(['To Do/Tasks', 'OneNote/Work', 'Planner/Move', 'Calendar'])('are also a note of %s with the title of such a page, one folder below the source', (source) => {
+    const repairs = createRepairs();
+    repairs.rereads(`kb/${source}`);
+
+    expect([`kb/${source}/2026-09-12/_index.md`, `kb/${source}/_index.md`].map((path) => repairs.isNamed(path))).toEqual([true, false]);
+  });
 });
