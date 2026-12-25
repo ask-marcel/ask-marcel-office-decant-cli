@@ -17,6 +17,8 @@ const LIST = 'kb/.reread-sources.json';
 const MAIL = 'kb/Mailbox/.sync-state.json';
 const LISTS = 'kb/SharePoint lists/Papers/.sync-state.json';
 const PAPERS = '{"source":{"kind":"lists","id":"s1","name":"Papers"},"lastRun":"2026-09-10"}';
+// As a run that came to the end of the mailbox leaves it.
+const READ = '{"source":{"kind":"mailbox","id":"me","name":"Mailbox"},"lastRun":"2026-09-11"}';
 const DONE = { summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 } };
 
 const renewing = (files: FilesFake): RenewStates & { readonly repairs: Repairs } => {
@@ -55,14 +57,42 @@ describe('the sources that are read whole again', () => {
     expect(listed(files)).toEqual([...all, { folder: 'SharePoint lists/Papers' }]);
     run.ended({ id: 'me', ...DONE });
     await run.settle();
+    // Its record says nothing of a run, so another folder was read under this id.
+    expect(listed(files)).toEqual([...all, { folder: 'SharePoint lists/Papers' }]);
+
+    files.written.set(MAIL, READ);
+    await run.settle();
     expect(listed(files)).toEqual([{ folder: 'SharePoint lists/Papers' }]);
+  });
+
+  it('are kept when one of two folders of a source was refused something, in whatever order they ran', async () => {
+    const failed = { summary: { ...DONE.summary, failed: 1 } };
+    for (const [one, other] of [
+      [DONE, failed],
+      [failed, DONE],
+    ]) {
+      const files = withFolders(createFilesFake({ texts: { [MAIL]: READ, [LIST]: '[{"folder":"Mailbox","id":"me"}]' } }));
+      const run = renewing(files);
+      await run.renew();
+      run.ended({ id: 'me', ...(one ?? DONE) });
+      run.ended({ id: 'me', ...(other ?? DONE) });
+      await run.settle();
+      expect(listed(files)).toEqual([{ folder: 'Mailbox', id: 'me' }]);
+
+      await run.renew();
+      run.ended({ id: 'me', ...DONE });
+      await run.settle();
+      expect(listed(files)).toStrictEqual([]);
+    }
   });
 
   it('of which some libraries are still missing are kept by the folders of these, and only their notes are looked through', async () => {
     const [ROOT, STATE] = ['SharePoint sites/Papers', 'kb/SharePoint sites/Papers/.sync-state.json'];
     const site = { kind: 'site', id: 's1', name: 'Papers' };
     const owed = (entry: Readonly<Record<string, unknown>>): string => JSON.stringify({ version: 1, sources: [{ ...site, ...entry }], asked: [] });
-    const files = withFolders(createFilesFake({ texts: { [STATE]: JSON.stringify({ source: site, lastRun: '' }), [LIST]: JSON.stringify([{ folder: ROOT, id: 's1' }]) } }));
+    const files = withFolders(
+      createFilesFake({ texts: { [STATE]: JSON.stringify({ source: site, lastRun: '2026-09-11' }), [LIST]: JSON.stringify([{ folder: ROOT, id: 's1' }]) } })
+    );
     const settled = async (entry: Readonly<Record<string, unknown>>): Promise<unknown> => {
       files.written.set('kb/.chosen-sources.json', owed(entry));
       const run = renewing(files);

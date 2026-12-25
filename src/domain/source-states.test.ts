@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { ASKED_SOURCES } from '../test-helpers/ask-again-sources.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import { isCategoryFolder, kindOfFolder, recordedId, restartOf } from './source-states.ts';
+import { hasRun, isCategoryFolder, kindOfFolder, recordedId, restartOf } from './source-states.ts';
 
 const STATE = '/.sync-state.json';
 
@@ -89,5 +89,13 @@ describe('a folder of the copy', () => {
     const team = '{"version":1,"source":{"kind":"team","id":"t","name":"Leads"},"channels":{}}';
     expect([team, team.replace('1', '9'), team.replace('team', 'lists')].map(recordedId)).toEqual(['t', 't', 'lists:t']);
     expect(['', '{}', '{"source":{"kind":"team"}}', '\u0000\u0000'].map(recordedId)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe('a record of a source that a run has read to its end', () => {
+  it('has the time of that run, and one that starts again or cannot be used has none', () => {
+    const record = '{"version":1,"source":{"kind":"team","id":"t","name":"Leads"},"lastRun":"2026-09-10T10:00:00Z","channels":{}}';
+    const without = [record.replace('2026-09-10T10:00:00Z', ''), record.replace(/"lastRun":"[^"]*",/, ''), record.slice(0, -5), ''];
+    expect([record, ...without].map(hasRun)).toEqual([true, false, false, false, false]);
   });
 });

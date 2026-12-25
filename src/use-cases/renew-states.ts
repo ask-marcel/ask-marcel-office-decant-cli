@@ -2,7 +2,7 @@ import { safeSegment } from '../domain/kb-path.ts';
 import { isDone, owesItsList, sourceOfKey, withSource } from '../domain/chosen-sources.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
-import { isCategoryFolder, kindOfFolder, recordedId } from '../domain/source-states.ts';
+import { hasRun, isCategoryFolder, kindOfFolder, recordedId } from '../domain/source-states.ts';
 import type { Restart } from '../domain/source-states.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { ChosenSource } from '../domain/chosen-sources.ts';
@@ -108,16 +108,19 @@ const idOf = (whole: string | undefined, restart: Restart | undefined): Pick<Rer
 // one without a record takes its place, so the source is read whole. Each step can be the last one of a run that is
 // killed: the damaged state stays until its copy is there, and the next run begins again. One that does not say any more
 // what it is the record of stays, empty, and the list of an update names it until the source is chosen again.
+const sourceFolderOf = (folder: string): string => folder.split('/').slice(0, SOURCE_DEPTH).join('/');
+
 // The folders of a source that still wait. All of it does while nobody knows which libraries or channels are missing.
 const stillWaiting = (entry: ChosenSource | undefined, one: Reread): ReadonlyArray<Reread> => {
   if (entry === undefined || isDone(entry)) return [];
   if (owesItsList(entry)) return [one];
-  const folder = one.folder.split('/').slice(0, SOURCE_DEPTH).join('/');
+  const folder = sourceFolderOf(one.folder);
   return (entry.parts ?? []).map(({ name }) => ({ ...one, folder: `${folder}/${safeSegment(name)}` }));
 };
 
 export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rereads, refusals }: RenewStatesDeps): RenewStates => {
-  const over = new Set<string>();
+  // By source: whether every run of it came to its end with nothing refused.
+  const over = new Map<string, boolean>();
   // Which libraries or channels were copied is in the lost record. Their folders still say it.
   const keepParts = async (folder: string, restart: Restart | undefined): Promise<Result<void, StepError>> => {
     if (restart === undefined || !isParted(restart)) return ok(undefined);
@@ -165,9 +168,16 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
     const renewed = whole === undefined ? await renew(folder, path, text.value, restart) : ok([]);
     return renewed.ok ? ok({ again, done: renewed.value }) : renewed;
   };
+  const isOver = ({ id }: Reread): boolean => id !== undefined && over.get(id) === true;
+  // A source with a new name is written into a new folder, and the run that ends then read nothing of the old one.
+  const wasRead = async ({ folder }: Reread): Promise<boolean> => {
+    const state = await files.readText(`${kbRoot}/${sourceFolderOf(folder)}/${STATE_FILE_NAME}`);
+    return state.ok && hasRun(state.value);
+  };
   return {
     renew: async () => {
       refusals.start();
+      over.clear();
       const held = await rereads.load();
       if (!held.ok) return held;
       const folders = await sourceFolders({ files, kbRoot, refusals });
@@ -184,14 +194,18 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
       return ok(done);
     },
     ended: ({ id, summary, refusedParts = [] }) => {
-      if (summary.failed + refusedParts.length === 0) over.add(id);
+      over.set(id, over.get(id) !== false && summary.failed + refusedParts.length === 0);
     },
     settle: async () => {
       const held = await rereads.load();
-      if (!held.ok || !held.value.some(({ id }) => id !== undefined && over.has(id))) return;
+      if (!held.ok || !held.value.some(isOver)) return;
       const owed = await chosen.load();
       if (!owed.ok) return;
-      const left = held.value.flatMap((one) => (one.id !== undefined && over.has(one.id) ? stillWaiting(sourceOfKey(owed.value, one.id), one) : [one]));
+      const left: Reread[] = [];
+      for (const one of held.value) {
+        const isRead = isOver(one) && (await wasRead(one));
+        left.push(...(isRead ? stillWaiting(sourceOfKey(owed.value, one.id ?? ''), one) : [one]));
+      }
       await rereads.save(left.filter(({ folder }, at) => left.findIndex((other) => other.folder === folder) === at));
     },
   };
