@@ -29,6 +29,9 @@ const lineOf = (folder: string, channels: ReadonlyArray<Channel>): string =>
   `${folder} held the channels of two teams with one name. These are of the other team and are read again into a folder of its own: ` +
   `${channels.map(({ state }) => state.name).join(', ')}. The notes that they have in ${folder} stay there, and nothing new comes to them.`;
 
+const laterLine = (folder: string): string =>
+  `${folder} holds the channels of two teams with one name. Microsoft did not give the list of the channels, so the two are separated in a later run.`;
+
 const without = (state: TeamState, channels: ReadonlyArray<Channel>): TeamState => {
   const gone = new Set(channels.map(({ id }) => id));
   return { ...state, channels: Object.fromEntries(Object.entries(state.channels).filter(([id]) => !gone.has(id))) };
@@ -49,12 +52,15 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     return undefined;
   };
   // A channel without a note is of the other team when the first one does not list it.
-  const othersOf = async (folder: string, { source, channels }: TeamState): Promise<ReadonlyArray<Channel>> => {
+  // Undefined when Microsoft does not give that list.
+  const othersOf = async (folder: string, { source, channels }: TeamState): Promise<ReadonlyArray<Channel> | undefined> => {
     const told = await Promise.all(Object.entries(channels).map(async ([id, state]) => ({ id, state, team: await teamOf(folder, state) })));
     const other = told.find(({ team }) => team !== undefined && team !== source.id)?.team;
     if (other === undefined) return [];
-    const listed = await teams.listChannels(source.id);
-    const own = new Set(listed.ok ? listed.value.map(({ id }) => id) : Object.keys(channels));
+    const silent = told.some(({ team }) => team === undefined);
+    const listed = silent ? await teams.listChannels(source.id) : ok([]);
+    if (!listed.ok) return undefined;
+    const own = new Set(listed.value.map(({ id }) => id));
     return told.map(({ id, state, team }) => ({ id, state, team: team ?? (own.has(id) ? source.id : other) })).filter(({ team }) => team !== source.id);
   };
   const choose = async (name: string, channels: ReadonlyArray<Channel>): Promise<Result<void, StepError>> => {
@@ -72,6 +78,7 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     if (!state.ok) return ok([]);
     const { source } = state.value;
     const others = await othersOf(folder, state.value);
+    if (others === undefined) return ok([{ id: sourceKey(source), source, line: laterLine(folder) }]);
     if (others.length === 0) return ok([]);
     const kept = await choose(source.name, others);
     if (!kept.ok) return kept;
