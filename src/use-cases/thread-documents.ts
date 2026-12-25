@@ -6,6 +6,8 @@ import { rewriteMessageBody } from '../domain/mail-body.ts';
 import { isCard, renderThreadCard, textOfStored } from '../domain/thread-card.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { ThreadPart } from '../domain/thread.ts';
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -117,6 +119,20 @@ const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undef
   return read.value.trim().length > 0 ? saidText(body, unwrapSafelinks(read.value)) : body;
 };
 
+// The text that the converter wrote, from the disk, or none when no file is there. A disk that does not give it says nothing
+// of the file: that is a refusal like the one of a write, so the card stays and the file is asked for again.
+export const convertedText = async (files: Pick<Files, 'readText'>, path: string | undefined): Promise<Result<string | undefined, FilesError>> => {
+  if (path === undefined) return ok(undefined);
+  const text = await files.readText(path);
+  if (text.ok) return text;
+  return text.error.kind === 'not-found' ? ok(undefined) : err({ kind: 'write-failed', path, message: text.error.message });
+};
+
+const cardFailed = (deps: DocumentDeps, file: MessageFile, error: FilesError): FilesError => {
+  deps.logger.warn('card.failed', { filename: file.attachment.name, cause: error.kind });
+  return error;
+};
+
 // Why the card could not be written, which is logged, or nothing when it was.
 const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, file: MessageFile, name: string): Promise<FilesError | undefined> => {
   const folder = cards.folder;
@@ -133,7 +149,8 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
   // forward, and the arrival facts, who sent it and under which message, replace a stamp that
   // said which library it came from, which is the wrong question for mail. What is stored is the
   // card itself once a write before this one made it, so its own heading is left behind.
-  const stored = file.primary === undefined ? undefined : await deps.files.readText(file.primary);
+  const stored = await convertedText(deps.files, file.primary);
+  if (!stored.ok) return cardFailed(deps, file, stored.error);
   const card = renderThreadCard({
     threadId: cards.threadId,
     messageId: part.message.id,
@@ -142,14 +159,12 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
     received: part.message.received,
     zone: deps.timezone,
     bytes: file.attachment.size,
-    body: stored?.ok === true ? await trueOfPdf(deps, stored.value, raw) : undefined,
+    body: stored.value === undefined ? undefined : await trueOfPdf(deps, stored.value, raw),
     original: raw === undefined ? undefined : pathBetween(folder, raw),
     note: file.note,
   });
   const saved = await deps.files.writeText(`${folder}/${name}`, card);
-  if (saved.ok) return undefined;
-  deps.logger.warn('card.failed', { filename: file.attachment.name, cause: saved.error.kind });
-  return saved.error;
+  return saved.ok ? undefined : cardFailed(deps, file, saved.error);
 };
 
 // The card of a file as the thread has it after the write, or nothing when it has none. A file the write could not read
