@@ -1,7 +1,9 @@
 import type { Result } from '../domain/result.ts';
 import { putAsideLine } from '../domain/mended-notes.ts';
 import type { SafeText } from '../domain/repair-mark.ts';
+import { CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { textHash } from '../domain/content-hash.ts';
+import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
@@ -46,8 +48,11 @@ export type Repairs = {
 const NOTE = '.md';
 
 // A page that the tool draws from all the others: nothing of it is lost when it is drawn again. It is in the folder of
-// the source, or in the one of a library, a channel or a chat. Any other file with such a name came from the source.
+// the source, or in the one of a library, a channel or a chat. Any other file with such a name came from the source: a task,
+// a page of a notebook or a card can have such a title too, one folder below its source.
 const DRAWN: ReadonlySet<string> = new Set(['_index.md', '_members.md', '_board.md', '_org-chart.md', '_sync-report.md']);
+const TITLED = [CATEGORY_FOLDER.todo, CATEGORY_FOLDER.notebook, CATEGORY_FOLDER.plan];
+const isTitled = (folder: string): boolean => TITLED.includes(folder.split('/').at(-2) ?? '') || folder.split('/').at(-1) === CALENDAR_NAME;
 const isDrawn = (place: ReadonlyArray<string>, isPart: boolean): boolean => DRAWN.has(place.at(-1) ?? '') && place.length <= (isPart ? 1 : 2);
 
 export const createRepairs = (): Repairs => {
@@ -77,7 +82,7 @@ export const createRepairs = (): Repairs => {
     isSafe: (path, text) => texts.get(path) === textHash(text),
     safeText: (path) => texts.get(path),
     rereads: (folder, isPart = false) => {
-      folders.push({ start: `${folder}/`, isPart });
+      folders.push({ start: `${folder}/`, isPart: isPart || isTitled(folder) });
     },
     isNamed: (path) => named.has(path) || isReread(path),
     reasons: () => [...reasons],
