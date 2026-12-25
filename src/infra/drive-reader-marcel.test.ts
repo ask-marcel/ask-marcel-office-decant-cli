@@ -521,6 +521,26 @@ describe('reading SharePoint through the ask-marcel library', () => {
     ]);
   });
 
+  it('the file itself is handed over with its text, from one download, and not when Microsoft refuses it', async () => {
+    const downloads = [ok({ base64: 'AQI=' }), err({ type: 'api_error' as const, status: 403, message: 'denied' })];
+    let asked = 0;
+    const commands = {
+      'get-drive-item': { execute: async () => ok({ id: '01A', name: 'Plan.docx' }) },
+      'download-drive-item-content': { execute: async () => downloads[asked++] ?? ok({}) },
+    };
+    const reader = createDriveReaderFromApi({ graph: {}, fs: {}, commands, sleep: async () => undefined, convertBytes: async () => ok({ text: 'The plan' }) });
+    const given: Uint8Array[] = [];
+    const options = { onBytes: (bytes: Uint8Array): void => void given.push(bytes) };
+
+    await reader.markdown({ driveId: 'b!1', itemId: '01A' }, options);
+    const forOne = asked;
+    const refused = await reader.markdown({ driveId: 'b!1', itemId: '01A' }, options);
+
+    expect(forOne).toBe(1);
+    expect(refused.ok).toBe(false);
+    expect(given).toEqual([Uint8Array.from([1, 2])]);
+  });
+
   it('the files of an archive are asked for with their comments and headers, and with the mails that they quote', async () => {
     const { reader, recorded } = readerFor({ 'convert-local-file-to-markdown': [ok({ count: 0, files: [] })] });
 
