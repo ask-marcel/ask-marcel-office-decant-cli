@@ -190,3 +190,79 @@ describe('the saves of a state that takes long to write', () => {
     expect(at.disk.written.get(STATE)).toBe('three');
   });
 });
+
+describe('a save that notes depend on', () => {
+  type Shaky = { readonly disk: FilesFake; readonly states: PacedStates; readonly tries: ReadonlyArray<string>; readonly turn: (full: boolean) => void };
+
+  // A slow disk that can be full for a while.
+  const shaky = (): Shaky => {
+    let time = 0;
+    let full = false;
+    const tries: string[] = [];
+    const disk = createFilesFake({ texts: { [STATE]: 'before' } });
+    const writeText: FilesFake['writeText'] = async (path, text) => {
+      time += 100;
+      tries.push(text);
+      return full ? err({ kind: 'write-failed', path, message: 'disk full' }) : disk.writeText(path, text);
+    };
+    return {
+      disk,
+      tries,
+      states: createPacedStates({ ...disk, writeText }, () => time),
+      turn: (next) => {
+        full = next;
+      },
+    };
+  };
+  const refused = { ok: false, error: { message: 'disk full' } };
+
+  it('lands at once while other saves of the state wait, and no older text comes over it', async () => {
+    const { states, disk, tries } = shaky();
+    await states.during(async () => {
+      for (const text of ['1', '2']) await states.files.writeText(STATE, text);
+      expect(disk.written.get(STATE)).toBe('1');
+      expect(await states.saveNow(STATE, () => 'mark')).toEqual(ok(undefined));
+      expect(disk.written.get(STATE)).toBe('mark');
+      expect(await states.files.readText(STATE)).toEqual(ok('mark'));
+    });
+    expect(disk.written.get(STATE)).toBe('mark');
+    expect(tries).toEqual(['1', 'mark']);
+  });
+
+  it('goes to the disk in each try, and when the disk refuses it, it is told and no read gives it', async () => {
+    const { states, tries, turn } = shaky();
+    turn(true);
+    const { saved } = await states.during(async () => {
+      expect(await states.saveNow(STATE, () => 'mark')).toMatchObject(refused);
+      expect(await states.saveNow(STATE, () => 'mark')).toMatchObject(refused);
+      expect(await states.files.readText(STATE)).toEqual(ok('before'));
+    });
+    expect(tries).toEqual(['mark', 'mark']);
+    expect(saved).toEqual(ok(undefined));
+  });
+
+  it('leaves the text that waited before it when the disk refuses it, and that text lands later', async () => {
+    const { states, disk, turn } = shaky();
+    await states.during(async () => {
+      for (const text of ['1', '2']) await states.files.writeText(STATE, text);
+      turn(true);
+      expect(await states.saveNow(STATE, () => 'mark')).toMatchObject(refused);
+      expect(await states.files.readText(STATE)).toEqual(ok('2'));
+      turn(false);
+    });
+    expect(disk.written.get(STATE)).toBe('2');
+  });
+
+  it('puts no older text over one that came while the disk still refused it', async () => {
+    const { states, disk, turn } = shaky();
+    await states.during(async () => {
+      for (const text of ['1', '2']) await states.files.writeText(STATE, text);
+      turn(true);
+      const mark = states.saveNow(STATE, () => 'mark');
+      await states.files.writeText(STATE, '3');
+      expect(await mark).toMatchObject(refused);
+      turn(false);
+    });
+    expect(disk.written.get(STATE)).toBe('3');
+  });
+});
