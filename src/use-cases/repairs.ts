@@ -13,6 +13,9 @@ export type Before = { readonly note: string; readonly isKept: boolean };
 // written over. `copied` tells of each old note that was copied under the archive for that.
 export type Repairs = {
   readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>, safe?: ReadonlyArray<SafeText>) => void;
+  // The notes of a source whose record is lost: all of it is read again, and nobody knows which note holds the words of a
+  // person. It holds for the whole run.
+  readonly rereads: (folder: string) => void;
   readonly isNamed: (path: string) => boolean;
   // The note has this text on the disk now, and no word of a person is in this text alone.
   readonly makeSafe: (path: string, text: string) => void;
@@ -39,9 +42,13 @@ export type Repairs = {
 
 const NOTE = '.md';
 
+// A page that the tool draws from all the others, as `_index.md`: nothing of it is lost when it is drawn again.
+const isNote = (path: string): boolean => path.endsWith(NOTE) && !path.slice(path.lastIndexOf('/') + 1).startsWith('_');
+
 export const createRepairs = (): Repairs => {
   const named = new Set<string>();
   const texts = new Map<string, string>();
+  const folders: string[] = [];
   const held = new Map<string, Before>();
   const reasons = new Set<string>();
   const copies: string[] = [];
@@ -53,7 +60,6 @@ export const createRepairs = (): Repairs => {
       for (const reason of said) reasons.add(reason);
       for (const path of paths) if (path.endsWith(NOTE)) named.add(path);
     },
-    isNamed: (path) => named.has(path),
     makeSafe: (path, text) => {
       texts.set(path, textHash(text));
     },
@@ -62,6 +68,10 @@ export const createRepairs = (): Repairs => {
     },
     isSafe: (path, text) => texts.get(path) === textHash(text),
     safeText: (path) => texts.get(path),
+    rereads: (folder) => {
+      folders.push(`${folder}/`);
+    },
+    isNamed: (path) => named.has(path) || (isNote(path) && folders.some((folder) => path.startsWith(folder))),
     reasons: () => [...reasons],
     before: (path) => held.get(path),
     remember: (path, before) => {

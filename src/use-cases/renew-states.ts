@@ -1,0 +1,122 @@
+import { withSource } from '../domain/chosen-sources.ts';
+import { err, ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
+import { conditionOf, isCategoryFolder, kindOfFolder, restartOf } from '../domain/source-states.ts';
+import type { Restart } from '../domain/source-states.ts';
+import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
+import type { ChosenStore } from './chosen-store.ts';
+import { STATE_FILE_NAME } from './list-synced-sources.ts';
+import type { Clock } from './ports/clock.ts';
+import type { Files } from './ports/files.ts';
+import type { StepError } from './ports/step-error.ts';
+import { placeAside } from './put-aside.ts';
+import type { Repairs } from './repairs.ts';
+import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
+
+export type RenewStatesDeps = {
+  readonly files: Files;
+  readonly clock: Clock;
+  readonly kbRoot: string;
+  readonly chosen: ChosenStore;
+  readonly repairs: Pick<Repairs, 'rereads'>;
+};
+
+// A source whose damaged state was put aside, and what is said of it to the person.
+export type RenewedState = { readonly id: string; readonly source: Restart['source']; readonly line: string };
+
+export type RenewStates = () => Promise<Result<ReadonlyArray<RenewedState>, StepError>>;
+
+const NOTHING_DONE: RunSummary = { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
+
+const NO_NOTES: RunNotes = { skipped: [], failed: [], givenUp: [], archived: [] };
+
+type Renewed = Result<ReadonlyArray<RenewedState>, StepError>;
+
+const isParted = ({ source }: Restart): boolean => source.kind === 'site' || source.kind === 'team';
+
+const NEXT: Readonly<Partial<Record<string, string>>> = {
+  site: ' If a library is missing afterwards, choose it again.',
+  team: ' If a channel is missing afterwards, choose it again.',
+  people: ' No update asks for the people by itself, so ask for them again.',
+};
+
+const lineOf = ({ source }: Restart, aside: string): string =>
+  `The record of what was copied from ${sourceLabel(source)} was damaged. It is kept in ${aside}, and everything of this source is read again. ` +
+  `A note that a prune deleted can come back, and a note of something deleted at the source since then stays.${NEXT[source.kind] ?? ''}`;
+
+const namesIn = async (files: Files, path: string): Promise<ReadonlyArray<string>> => {
+  const listed = await files.listDirectoryNames(path);
+  return listed.ok ? listed.value : [];
+};
+
+// The report names each one, also when its source did not run or was stopped.
+export const withRenewed = (ran: ReadonlyArray<SourceRun>, renewed: ReadonlyArray<RenewedState>): ReadonlyArray<SourceRun> => {
+  const lines = new Map(renewed.map(({ id, line }) => [id, line]));
+  const told = ran.map((run) => {
+    const said = [lines.get(run.id), run.notes.putAside].filter((line) => line !== undefined);
+    lines.delete(run.id);
+    return said.length === 0 ? run : { ...run, notes: { ...run.notes, putAside: said.join('\n\n') } };
+  });
+  const others = renewed
+    .filter(({ id }) => lines.has(id))
+    .map(({ id, source, line }) => ({ id, kind: source.kind, source: sourceLabel(source), summary: NOTHING_DONE, notes: { ...NO_NOTES, putAside: line } }));
+  return [...told, ...others];
+};
+
+// The folders that can hold the state of a source: one of a source that stands alone, and each below a category.
+const sourceFolders = async (files: Files, kbRoot: string): Promise<ReadonlyArray<string>> => {
+  const top = await namesIn(files, kbRoot);
+  const below = await Promise.all(top.filter(isCategoryFolder).map(async (category) => (await namesIn(files, `${kbRoot}/${category}`)).map((name) => `${category}/${name}`)));
+  return [...top.filter((folder) => kindOfFolder(folder) !== undefined), ...below.flat()];
+};
+
+// Run before any source reads. A state that is empty, cut off or no state at all is copied under the archive, byte for byte, and a new
+// one without a record takes its place, so the source is read whole. Each step can be the last one of a run that is
+// killed: the damaged state stays until its copy is there, and the next run begins again. One that does not say any more
+// what it is the record of stays, empty, and the list of an update names it until the source is chosen again.
+export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs }: RenewStatesDeps): RenewStates => {
+  // Which libraries or channels were copied is in the lost record. Their folders still say it.
+  const keepParts = async (folder: string, restart: Restart | undefined): Promise<Result<void, StepError>> => {
+    if (restart === undefined || !isParted(restart)) return ok(undefined);
+    const held = await chosen.load();
+    if (!held.ok) return held;
+    const wanted = await namesIn(files, `${kbRoot}/${folder}`);
+    return chosen.save(withSource(held.value, { ...restart.source, ...(wanted.length === 0 ? {} : { wanted }) }));
+  };
+  const copyAside = async (path: string): Promise<Result<string, StepError>> => {
+    const bytes = await files.readBytes(path);
+    const copy = await placeAside({ files, clock, kbRoot }, path);
+    const kept = bytes.ok ? await files.writeBytes(copy, bytes.value) : bytes;
+    return kept.ok
+      ? ok(copy.slice(kbRoot.length + 1))
+      : err({ step: 'renewState', cause: kept.error.kind, message: `${path} is damaged, and no copy of it could be made: ${kept.error.message}` });
+  };
+  const renew = async (folder: string, path: string, text: string): Promise<Renewed> => {
+    const restart = restartOf(folder, text);
+    if (restart === undefined && text === '') return ok([]);
+    const parts = await keepParts(folder, restart);
+    if (!parts.ok) return parts;
+    const copy = await copyAside(path);
+    if (!copy.ok) return copy;
+    const written = await files.writeText(path, restart?.state ?? '');
+    if (restart === undefined || !written.ok) return ok([]);
+    return ok([{ id: sourceKey(restart.source), source: restart.source, line: lineOf(restart, copy.value) }]);
+  };
+  const look = async (folder: string): Promise<Renewed> => {
+    const path = `${kbRoot}/${folder}/${STATE_FILE_NAME}`;
+    const text = await files.readText(path);
+    if (!text.ok) return ok([]);
+    const condition = conditionOf(text.value);
+    if (condition !== 'finished') repairs.rereads(`${kbRoot}/${folder}`);
+    return condition === 'damaged' ? renew(folder, path, text.value) : ok([]);
+  };
+  return async () => {
+    const done: RenewedState[] = [];
+    for (const folder of await sourceFolders(files, kbRoot)) {
+      const one = await look(folder);
+      if (!one.ok) return one;
+      done.push(...one.value);
+    }
+    return ok(done);
+  };
+};
