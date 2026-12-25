@@ -4,6 +4,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import type { Files } from './ports/files.ts';
 import { createRepairs } from './repairs.ts';
+import { withKbRoot } from './rooted-files.ts';
 import { withSteadyWrites } from './steady-files.ts';
 import { createUnrecordedNotes } from './unrecorded-notes.ts';
 
@@ -13,7 +14,12 @@ const OLD = '# Costs\n\n1\n\nAsk Ben\n';
 const COPY = `kb/_archive/2026-12-25/${NOTE.slice('kb/'.length)}`;
 
 const over = (disk: Files): Files =>
-  withSteadyWrites(disk, { clock: createClockFake('2026-12-25T10:00:00Z'), kbRoot: 'kb', repairs: createRepairs(), unrecorded: createUnrecordedNotes(disk, 'kb') });
+  withSteadyWrites(disk, {
+    clock: createClockFake('2026-12-25T10:00:00Z'),
+    kbRoot: 'kb',
+    repairs: createRepairs(),
+    unrecorded: createUnrecordedNotes(withKbRoot(disk, 'kb'), 'kb'),
+  });
 
 const copyAfter = async (record: string | undefined, note = NOTE, before: (files: Files) => Promise<unknown> = async () => undefined): Promise<string | undefined> => {
   const disk = createFilesFake({ texts: { [note]: OLD, ...(record === undefined ? {} : { [STATE]: record }) } });
@@ -41,7 +47,7 @@ describe('a note on the disk that a run writes over', () => {
   it.each([
     ['by its whole path', `{ "files": ["${NOTE}"] }`],
     ['by its path in the source', '{ "file": "threads/t1/_attachments/Mail/Costs.csv.md" }'],
-    ['by its path under a folder that moved since', `{ "files": ["D:/old/${NOTE}"] }`],
+    ['by its path in a knowledge base that moved since', JSON.stringify({ $kbRoot: 'D:/old', files: [`D:/old/${NOTE.slice('kb/'.length)}`] })],
   ])('is written over with no copy when the record names it %s', async (_, record) => {
     expect(await copyAfter(record)).toBeUndefined();
   });
@@ -50,7 +56,6 @@ describe('a note on the disk that a run writes over', () => {
     ['with a quote in its name', 'kb/Mailbox/threads/t1/A "B".md', 'kb/Mailbox/threads/t1/A "B".md'],
     ['with other capitals', 'kb/Mailbox/threads/t1/BUDGET.md', 'kb/Mailbox/Threads/t1/Budget.md'],
     ['in the other Unicode form', 'kb/Mailbox/threads/t1/Caf\u00E9.md', 'kb/Mailbox/threads/t1/Cafe\u0301.md'],
-    ['under the name that its source had before', 'kb/Mailbox/threads/t1/a.md', 'kb/Old name/threads/t1/a.md'],
   ])('is found in the record also %s', async (_, note, named) => {
     expect(await copyAfter(JSON.stringify({ files: ['kb/Mailbox/threads/t2/a.md', named] }), note)).toBeUndefined();
   });
@@ -125,15 +130,35 @@ describe('a note on the disk that a run writes over', () => {
   });
 
   it('is looked for in the record of its own source, also when the folder of another one begins with the same name', async () => {
-    const texts = { 'kb/Planner/Move/.sync-state.json': '["a.md"]', 'kb/Planner/Move-2/.sync-state.json': '["b.md"]' };
+    const texts = { 'kb/Planner/Move/.sync-state.json': '["kb/Planner/Move/a.md"]', 'kb/Planner/Move-2/.sync-state.json': '["kb/Planner/Move-2/b.md"]' };
     const { isUnrecorded } = createUnrecordedNotes(createFilesFake({ texts }), 'kb');
 
     expect([await isUnrecorded('kb/Planner/Move/a.md'), await isUnrecorded('kb/Planner/Move-2/b.md')]).toEqual([false, false]);
   });
 
+  it.each([
+    ['a section, and one of that name in a group of sections', 'OneNote/Work', 'Notes/Ideas.md', 'Team/Notes/Ideas.md'],
+    ['a library, and a folder of that name in it', 'SharePoint sites/Papers', 'Docs/Plan.pdf.md', 'Docs/Old/Docs/Plan.pdf.md'],
+    ['a channel, and a folder of that name in it', 'Teams/Leads', 'General/2026-09-08/Yes.md', 'General/Files/General/2026-09-08/Yes.md'],
+  ])('is not taken for another one whose path has the same end: %s', async (_, source, note, deeper) => {
+    const unrecorded = async (named: string, root = source): Promise<boolean> => {
+      const texts = { [`kb/${source}/.sync-state.json`]: JSON.stringify({ files: [`kb/${root}/${named}`] }) };
+      return createUnrecordedNotes(createFilesFake({ texts }), 'kb').isUnrecorded(`kb/${source}/${note}`);
+    };
+
+    expect([await unrecorded(deeper), await unrecorded(note), await unrecorded(note, `${source} before`)]).toEqual([true, false, false]);
+    expect([await unrecorded(note, 'Planner/Other'), await unrecorded(`${note}.md`)]).toEqual([true, true]);
+  });
+
+  it('is not named by a path in a library, or in another folder, that only looks like its place', async () => {
+    const texts = { 'kb/SharePoint sites/Papers/.sync-state.json': '{ "path": "Docs/Plan.md", "from": "ab/SharePoint sites/Papers/Docs/Plan.md" }' };
+
+    expect(await createUnrecordedNotes(createFilesFake({ texts }), 'kb').isUnrecorded('kb/SharePoint sites/Papers/Docs/Plan.md')).toBe(true);
+  });
+
   it('is no page that the tool draws, no page beside the sources, and no other file', async () => {
     const { isUnrecorded } = createUnrecordedNotes(createFilesFake(), 'kb');
-    const drawn = ['Mailbox/_index.md', 'Teams/A/General/_members.md', 'Planner/A/_board.md', 'People/_org-chart.md', 'Mailbox/_sync-report.md', 'Calendar/Agenda.md'];
+    const drawn = ['Mailbox/_index.md', 'SharePoint sites/A/_members.md', 'Planner/A/_board.md', 'People/_org-chart.md', 'Mailbox/_sync-report.md'];
     const others = [...drawn, 'README.md', 'Mailbox/_attachments/a.csv'];
 
     expect(await Promise.all(others.map(async (path) => isUnrecorded(`kb/${path}`)))).toEqual(others.map(() => false));
