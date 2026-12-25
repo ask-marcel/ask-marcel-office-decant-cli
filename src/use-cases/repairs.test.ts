@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import type { BesideItems } from './record-rows.ts';
+import { textHash } from '../domain/content-hash.ts';
 import { createRepairs, createSyncRepaired } from './repairs.ts';
 import type { SourceRun } from './sync-site.ts';
 
@@ -57,14 +58,25 @@ describe('what a run says of the old notes that it copied', () => {
     expect(said.map((tell) => tell?.())).toEqual(['1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-25/.']);
   });
 
+  it('know the text of a note that is safe, from this run or from one before, and no other text of it', () => {
+    const repairs = createRepairs();
+    repairs.name(['kb/a.md'], [], [{ note: 'kb/a.md', text: textHash('Yes.') }]);
+    expect([repairs.isSafe('kb/a.md', 'Yes.'), repairs.isSafe('kb/a.md', 'Yes. Ask Ann.'), repairs.isSafe('kb/b.md', 'Yes.')]).toEqual([true, false, false]);
+    repairs.makeSafe('kb/a.md', 'No.');
+    expect([repairs.isSafe('kb/a.md', 'Yes.'), repairs.isSafe('kb/a.md', 'No.')]).toEqual([false, true]);
+    expect([repairs.safeText('kb/a.md'), repairs.safeText('kb/b.md')]).toEqual([textHash('No.'), undefined]);
+  });
+
   it('starts with no reason and no note of the source before', async () => {
     const repairs = createRepairs();
     repairs.name(['kb/a.md'], ['throttled: busy']);
+    repairs.makeSafe('kb/a.md', 'Yes.');
     repairs.remember('kb/a.md', { note: 'Yes.', isKept: false });
     await createSyncRepaired({ repairs, kbRoot: 'kb', sync: async (): Promise<Result<SourceRun, string>> => ok(RUN) })({});
 
     expect(repairs.reasons()).toStrictEqual([]);
     expect(repairs.isNamed('kb/a.md')).toBe(false);
+    expect(repairs.safeText('kb/a.md')).toBeUndefined();
     expect(repairs.before('kb/a.md')).toBeUndefined();
   });
 

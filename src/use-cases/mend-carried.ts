@@ -21,7 +21,7 @@ export type MendCarriedDeps = {
   readonly files: Pick<Files, 'readText' | 'writeText'>;
   readonly logger: Logger;
   readonly reader: Pick<DriveReader, 'localMarkdown' | 'localArchive'>;
-  readonly repairs?: Pick<Repairs, 'name'>;
+  readonly repairs?: Pick<Repairs, 'name' | 'doubt'>;
 };
 
 // A note that the disk did not give or did not take: the next run tries it again.
@@ -54,6 +54,7 @@ const written = async (deps: MendCarriedDeps, note: string, text: string | undef
   if (text === undefined) return NOTHING;
   deps.repairs?.name([note]);
   const wrote = await deps.files.writeText(note, text);
+  deps.repairs?.doubt(note);
   return wrote.ok ? { mended: 1, refused: [] } : refusedBy(note, wrote.error);
 };
 
@@ -95,6 +96,7 @@ const mendCard = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: Ar
   const next = withArchiveText(card.value, one, list, notes);
   deps.repairs?.name([one.card]);
   const wrote = next === undefined ? ok(undefined) : await deps.files.writeText(one.card, next);
+  deps.repairs?.doubt(one.card);
   return wrote.ok ? undefined : refusedBy(one.card, wrote.error);
 };
 

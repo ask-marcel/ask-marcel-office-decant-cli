@@ -1,5 +1,7 @@
 import type { Result } from '../domain/result.ts';
 import { putAsideLine } from '../domain/mended-notes.ts';
+import type { SafeText } from '../domain/repair-mark.ts';
+import { textHash } from '../domain/content-hash.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
@@ -10,8 +12,15 @@ export type Before = { readonly note: string; readonly isKept: boolean };
 // repair names them, also on a later try, and only these are looked through for the words of a person before they are
 // written over. `copied` tells of each old note that was copied under the archive for that.
 export type Repairs = {
-  readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>) => void;
+  readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>, safe?: ReadonlyArray<SafeText>) => void;
   readonly isNamed: (path: string) => boolean;
+  // The note has this text on the disk now, and no word of a person is in this text alone.
+  readonly makeSafe: (path: string, text: string) => void;
+  // A text that was made from the note itself can hold the words of a person in any part of it.
+  readonly doubt: (path: string) => void;
+  // Whether that was said of exactly this text, by this run or by one before.
+  readonly isSafe: (path: string, text: string) => boolean;
+  readonly safeText: (path: string) => string | undefined;
   // Why version 0.3.0 left files out, in the words of its notes.
   readonly reasons: () => ReadonlyArray<string>;
   // The old note, when a write of this source did not settle it: another write of the same note can follow.
@@ -32,17 +41,27 @@ const NOTE = '.md';
 
 export const createRepairs = (): Repairs => {
   const named = new Set<string>();
+  const texts = new Map<string, string>();
   const held = new Map<string, Before>();
   const reasons = new Set<string>();
   const copies: string[] = [];
   let firstKept = '';
   let isDeleted: ((path: string) => Promise<boolean>) | undefined;
   return {
-    name: (paths, said = []) => {
+    name: (paths, said = [], safe = []) => {
+      for (const { note, text } of safe) texts.set(note, text);
       for (const reason of said) reasons.add(reason);
       for (const path of paths) if (path.endsWith(NOTE)) named.add(path);
     },
     isNamed: (path) => named.has(path),
+    makeSafe: (path, text) => {
+      texts.set(path, textHash(text));
+    },
+    doubt: (path) => {
+      texts.delete(path);
+    },
+    isSafe: (path, text) => texts.get(path) === textHash(text),
+    safeText: (path) => texts.get(path),
     reasons: () => [...reasons],
     before: (path) => held.get(path),
     remember: (path, before) => {
@@ -59,6 +78,7 @@ export const createRepairs = (): Repairs => {
     staysInArchive: async (folder, copy) => folder >= firstKept && (await isDeleted?.(copy)) !== true,
     restart: () => {
       named.clear();
+      texts.clear();
       held.clear();
       reasons.clear();
       copies.length = 0;

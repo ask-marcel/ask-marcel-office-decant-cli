@@ -15,7 +15,10 @@ const CUT = `---\nattachment_of: t\n---\n\n# a\n\nYes.\n\n${QUOTED}\n`;
 const LOST = '---\nattachment_of: t\n---\n\n# Prices.csv\n\nCarried by Ana on 2026-09-08. throttled: busy\n';
 const DAY = '2026-09-08T09:00:00Z';
 
-const names = (): { readonly named: string[]; readonly repairs: { readonly name: (paths: ReadonlyArray<string>) => void } } => {
+const names = (): {
+  readonly named: string[];
+  readonly repairs: { readonly name: (paths: ReadonlyArray<string>) => void; readonly doubt: () => void; readonly isNamed: () => boolean; readonly safeText: () => undefined };
+} => {
   const named: string[] = [];
   return {
     named,
@@ -23,6 +26,9 @@ const names = (): { readonly named: string[]; readonly repairs: { readonly name:
       name: (paths) => {
         named.push(...paths);
       },
+      doubt: () => undefined,
+      isNamed: () => false,
+      safeText: () => undefined,
     },
   };
 };
