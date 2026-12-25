@@ -541,7 +541,8 @@ const updateItems = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, { 
 // A source of the copy whose record cannot be used is named as one that failed, in each run until it can be.
 const unusableItem = ({ kind, folder, name, error }: UnusableSource): Item => ({ source: { kind, id: `folder:${folder}`, name }, step: async () => err(error) });
 
-// A list of To Do, or a source chosen before, that the disk refuses says so by itself.
+// A list of To Do, or a source chosen before, that the disk refuses says so by itself. One whose record was read is another
+// source of the same name, and says nothing of this one.
 const isRefusedTwice = ({ kind, name, error }: UnusableSource, source: ChosenSource): boolean =>
   error.cause !== 'damaged' && source.kind === kind && [safeSegment(source.name), disambiguateSegment(source.name, idHash(source.id))].some((own) => own === name);
 
@@ -558,7 +559,9 @@ const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: Fi
   const owed = copy.held().asked.some((one) => one.kind === 'todo');
   const holding: Holding = owed ? { held: inside, refused: [] } : await withTodoLists(deps, input, inside);
   const items = updateItems(deps, input, copy, holding);
-  const beside = unusable.filter((one) => isTaken(input, one.kind) && !items.some(({ source }) => isRefusedTwice(one, source))).map(unusableItem);
+  const read = new Set(known.value.map(sourceKey));
+  const unread = items.filter(({ source }) => !read.has(sourceKey(source)));
+  const beside = unusable.filter((one) => isTaken(input, one.kind) && !unread.some(({ source }) => isRefusedTwice(one, source))).map(unusableItem);
   return runInTurn(deps, copy, [...items, ...beside], false, asked.value.ran);
 };
 
