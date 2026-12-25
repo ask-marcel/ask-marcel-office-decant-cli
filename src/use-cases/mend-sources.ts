@@ -7,7 +7,8 @@ import type { FileStores, ThreadRecord } from '../domain/mail-state.ts';
 import { CARRIED_MENDED, CUT_ASKED, mendedRemark } from '../domain/mended-notes.ts';
 import type { CarriedMark } from '../domain/mended-notes.ts';
 import { ok } from '../domain/result.ts';
-import { leftOf } from '../domain/repair-mark.ts';
+import { safeTextsIn } from '../domain/repair-mark.ts';
+import type { SafeText } from '../domain/repair-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { readableChats } from './bring-pictures.ts';
@@ -23,7 +24,7 @@ export type MendSourcesDeps = MendCarriedDeps & { readonly kbRoot: string };
 
 // What the sync that follows writes again: `whole` with all its files, and of `tried`, which failed
 // before, only the cards that lack a part.
-type Owed = { readonly whole: ReadonlyArray<string>; readonly tried: ReadonlyArray<string> };
+type Owed = { readonly whole: ReadonlyArray<string>; readonly tried: ReadonlyArray<string>; readonly safe: ReadonlyArray<SafeText> };
 
 type Kept<S> = {
   readonly parse: (raw: unknown) => Result<S, unknown>;
@@ -97,9 +98,9 @@ const mend = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, 
   const { state: next, done } = await cutPass(deps, path, await carriedPass(deps, state, kept), kept);
   if (next !== state) await save(deps, path, kept, next);
   const root = path.slice(0, path.lastIndexOf('/'));
-  const { whole, tried } = kept.owed(next, root);
+  const { whole, tried, safe } = kept.owed(next, root);
   const named = [...whole, ...(await notesToRepair(deps.files, tried))];
-  deps.repairs?.name(named, await knownReasons(deps.files, root, named));
+  deps.repairs?.name(named, await knownReasons(deps.files, root, named), safe);
   return done;
 };
 
@@ -118,14 +119,16 @@ const owedThreads = ({ threads, retry }: Threads, root: string): Owed => {
   return {
     whole: all.flatMap(([, thread]) => (isWhole(thread) ? filesOfThread(root, thread) : [])),
     tried: all.flatMap(([id, thread]) => (isWhole(thread) || retry[id] === undefined ? [] : filesOfThread(root, thread))),
+    safe: safeTextsIn(Object.values(threads)),
   };
 };
 
 const owedDays = (state: ChatsState): Owed => {
   const days = Object.values(state.chats).flatMap((chat) => Object.values(chat.days));
   return {
-    whole: days.flatMap((day) => (day.again === undefined ? [] : leftOf(day.again, day.file, day.held ?? []))),
+    whole: days.flatMap((day) => (day.again === undefined ? [] : [day.file, ...(day.held ?? [])])),
     tried: days.flatMap((day) => (day.hash === '' && day.again === undefined ? (day.held ?? []) : [])),
+    safe: safeTextsIn(days),
   };
 };
 

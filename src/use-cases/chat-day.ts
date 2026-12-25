@@ -1,6 +1,6 @@
 import { rewritten } from '../domain/added-lines.ts';
 import type { Rewritten } from '../domain/added-lines.ts';
-import { markLeft } from '../domain/repair-mark.ts';
+import { markAfter } from '../domain/repair-mark.ts';
 import type { ChatKind } from '../domain/chat.ts';
 import { renderDayNote } from '../domain/chat-document.ts';
 import type { DayMessages, FileLine, NotedMessage, PictureLink } from '../domain/chat-document.ts';
@@ -49,7 +49,7 @@ export type ChatDayDeps = {
   readonly writeDown?: WriteDown;
   readonly lastRun?: string;
   // Which notes a one-time repair writes again. Absent, none.
-  readonly repairs?: Pick<Repairs, 'isNamed' | 'reasons' | 'copied'>;
+  readonly repairs?: Pick<Repairs, 'isNamed' | 'safeText' | 'reasons' | 'copied'>;
 };
 
 // The chat a day belongs to: what the note says of it, where its folder is, and what the progress
@@ -322,15 +322,16 @@ export const writeDay = async (deps: ChatDayDeps, place: DayPlace, day: DayMessa
   // places every file.
   const waiting = unplaced.length > 0 || refused.length > 0;
   const kept = await letStaleGo(deps, before, now, waiting ? [...pulled.tally.unread, `${here}/${LINKED_FOLDER}`] : pulled.tally.unread);
+  const held = [...new Set([...now, ...kept])];
   const record: DayRecord = {
     file,
     hash: failed.length === 0 ? dayHash(day.messages) : '',
     messages: day.messages.length,
-    held: [...new Set([...now, ...kept])],
+    held,
     links: waiting ? { ...before?.links, ...pulled.tally.names } : pulled.tally.names,
     versions: waiting ? { ...before?.versions, ...pulled.tally.versions } : pulled.tally.versions,
     ids: dayIds(day.messages),
-    ...markLeft(before, waiting && failed.length > 0),
+    ...(failed.length === 0 ? {} : markAfter([file, ...held], deps.repairs)),
   };
   const refusedLinks = [...resolved.filter((one) => one.again === true).map((one) => ({ url: one.file.url })), ...pulled.tally.refused];
   return { record, failed, skipped: inDay(place, day.day, [...refused, ...pulled.tally.skipped]), archived: written.archived, unchanged: written.unchanged, refusedLinks };

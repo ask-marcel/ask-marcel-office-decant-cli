@@ -51,8 +51,6 @@ describe('a list of files that is refused for days', () => {
   for (const source of SOURCES.filter(({ note, state }) => note.endsWith('.msg') && !state.includes('SharePoint'))) {
     it(`has one copy of a note at most, and the words are in it: ${source.name}`, async () => {
       const { files } = await waiting(source);
-      // Each older note of a day goes to the archive, also one with no word of a person.
-      const isDay = source.ask.chats === true;
       const note = [...files.written.keys()].find((path) => NOTE.test(path)) ?? '';
       const own = `${files.written.get(note) ?? ''}\nAsk Ben\n`;
       files.written.set(note, own);
@@ -63,7 +61,7 @@ describe('a list of files that is refused for days', () => {
       }
 
       expect(copiesOf(files).filter((text) => text === own)).toHaveLength(1);
-      expect(asideOf(files).filter((path) => path.endsWith(note.slice('kb/'.length)))).toHaveLength(isDay ? 2 : 1);
+      expect(asideOf(files).filter((path) => path.endsWith(note.slice('kb/'.length)))).toHaveLength(1);
       expect(told).toBe(1);
     });
   }

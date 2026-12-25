@@ -8,8 +8,8 @@ import { carriedMarkOf } from './mended-notes.ts';
 import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
-import { againOf, leftOf, markLeft } from './repair-mark.ts';
-import type { Again, Mark } from './repair-mark.ts';
+import { againOf } from './repair-mark.ts';
+import type { Mark } from './repair-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS, askedOn, canPass, dueAgain, lastTriesLast } from './retry-policy.ts';
@@ -309,10 +309,6 @@ export const mapOf = <T>(raw: unknown, parse: (entry: Record<string, unknown>) =
   return Object.fromEntries(Object.entries(raw).flatMap(([key, entry]) => (isRecord(entry) ? [[key, parse(entry)] as const] : [])));
 };
 
-// The same for a thread. One of an older form is written again by a repair too.
-export const threadMarkLeft = (before: ThreadRecord | undefined, unlisted: boolean | undefined): Again =>
-  markLeft(before !== undefined && olderForm(before) ? { again: true } : before, unlisted);
-
 // The threads of a mailbox or of a group. One that nothing asks for any more loses its mark.
 export const threadsOf = (raw: Record<string, unknown>): Readonly<Record<string, ThreadRecord>> => {
   const asked = new Set([...stringList(raw['pending']), ...Object.keys(mapOf(raw['retry'], retryOf))]);
@@ -470,8 +466,7 @@ export const storesWithout = (stores: FileStores, paths: ReadonlyArray<string>):
 };
 
 // The note of a thread, and every file beside it. `root` is the folder of the source.
-export const filesOfThread = (root: string, { file, files, attachments, again }: ThreadRecord): ReadonlyArray<string> =>
-  leftOf(again, `${root}/${file}`, [...(files ?? []), ...attachments]);
+export const filesOfThread = (root: string, { file, files, attachments }: ThreadRecord): ReadonlyArray<string> => [`${root}/${file}`, ...(files ?? []), ...attachments];
 
 // The threads whose notes an older ask-marcel-office-sync wrote, each written again by the next run.
 export const threadsOfOlderForm = (state: MailboxState): ReadonlyArray<string> =>
