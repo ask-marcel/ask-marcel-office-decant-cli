@@ -205,9 +205,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A Word file (`.docx`, `.docm`, `.doc`) stays beside its note.** A note does not hold a chart, a SmartArt drawing, a formula
   or whether a box is ticked, and before only the note was in the copy. This is for new files and for files that change, in a
   library, behind a link, and on a mail, a group inbox post or a chat message. The copy gets larger. A file that
-  is already copied keeps its note alone until it changes: the first update does not download all your Word files. Not kept are
-  a file that a password closes, a damaged file, and a file inside an Outlook file (`.msg`) or inside a mail that is attached
-  to another mail. When Microsoft refuses the file itself, the note comes and the next run asks for the file again.
+  is already copied keeps its note alone until it changes: the first update does not download all your Word files. The
+  exception: when the first update asks again for a whole mail or meeting because one of its files needs a repair, the Word
+  files of that mail or meeting get their originals too. Not kept are a file that a password closes, a damaged file, and a
+  file inside an Outlook file (`.msg`) or inside a mail that is attached to another mail. When Microsoft refuses the file
+  itself, the note comes and the next run asks for the file again.
 - **The report says what to do when a file of the copy is open in another program.** Before, it gave only the code of the
   disk (`EBUSY`). Close the file, and a later run brings the new version.
 - **A meeting keeps the Word files, the workbooks and the large CSV files that it carries.** Before, only their notes were in
@@ -219,7 +221,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they
   were missing without a word, and the file is not kept. When the mail or the event that brought it surely has the
   same text, the note says so and does not give it again. A note that is already written gets this when
-  the file changes.
+  the file changes, or when the first update asks again for the whole mail or meeting that it came with.
 - **The note of a web page over 1 MB says what it lacks.** Such a page is too large to keep its form, so the addresses of
   its links and the texts of its pictures are not in the note. Before, nothing said so. A page inside an Outlook file
   (`.msg`) or an attached mail still says nothing. A note that is already written gets the sentence when the file changes.
