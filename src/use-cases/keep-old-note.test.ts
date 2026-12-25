@@ -4,6 +4,7 @@ import { renderLinkCard } from '../domain/link-card.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
+import { refusingReads } from '../test-helpers/refusing-reads.ts';
 import type { Files } from './ports/files.ts';
 import { createRepairs } from './repairs.ts';
 import type { Repairs } from './repairs.ts';
@@ -81,13 +82,28 @@ describe('a note that was read in the wrong character set, with a word that some
     expect(disk.written.get(NOTE)).toBe(OLD);
   });
 
+  it('stays as it is for the whole run when the disk did not give it one time, for a repair and for any other write', async () => {
+    for (const repairs of [named(NOTE), createRepairs()]) {
+      const disk = holding(OLD);
+      const files = steady(refusingReads(disk, NOTE, 1), repairs);
+      expect((await files.readText(NOTE)).ok).toBe(false);
+      expect((await files.readText(NOTE)).ok).toBe(true);
+      for (const text of [NEW, OLD]) expect(await files.writeText(NOTE, text)).toEqual({ ok: false, error: { kind: 'write-failed', path: NOTE, message: 'held open' } });
+      expect(disk.written.get(NOTE)).toBe(OLD);
+
+      disk.written.delete(NOTE);
+      expect(await files.writeText(NOTE, NEW)).toEqual({ ok: true, value: undefined });
+      expect(await files.writeText(NOTE, NEW.replace('Café', 'Cafés'))).toEqual({ ok: true, value: undefined });
+    }
+  });
+
   it('stays as it is when the disk does not give it, and only a missing one is written', async () => {
     const [disk, repairs] = [holding(OLD), named(NOTE)];
     const closed: FilesFake = { ...disk, readText: async (path) => ({ ok: false, error: { kind: 'read-failed', path, message: 'held open' } }) };
 
     expect(await steady(closed, repairs).writeText(NOTE, NEW)).toEqual({ ok: false, error: { kind: 'write-failed', path: NOTE, message: 'held open' } });
     expect([...disk.written.entries()]).toEqual([[NOTE, OLD]]);
-    expect(await steady(closed, createRepairs()).writeText(NOTE, NEW)).toEqual({ ok: true, value: undefined });
+    expect(await steady(closed, createRepairs()).writeText(NOTE, NEW)).toEqual({ ok: false, error: { kind: 'write-failed', path: NOTE, message: 'held open' } });
 
     const empty = createFilesFake();
     expect(await steady(empty, repairs).writeText(NOTE, NEW)).toEqual({ ok: true, value: undefined });

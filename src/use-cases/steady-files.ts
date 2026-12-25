@@ -82,15 +82,31 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
 // when it was synced, so it keeps the time of its last real change, and a file kept as bytes only
 // when its bytes changed: a run that found nothing new changes no file. Markdown is written with line
 // feeds alone, whatever the source sent. With `keepOld`, the notes that a repair names are looked through first.
+//
+// Nobody knows what is in a file that the disk did not give, so nothing takes its place in the same run, also when a later
+// read works: the sync that looked at it took it for one that says nothing. That write is refused, whatever its reason is,
+// and the next run makes it. A state that this run has read or written before is known, so its next save is made: one refused
+// look at it does not stop each later save.
 export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
   const repairs = keepOld?.repairs;
   const repair = keepOld === undefined ? undefined : createRepair(files, keepOld);
+  const unread = new Map<string, string>();
+  const known = new Set<string>();
+  // What is there now, with a note of each file that is there and that the disk does not give.
+  const look: Files['readText'] = async (path) => {
+    const read = await files.readText(path);
+    if (!read.ok && read.error.kind === 'not-found') unread.delete(path);
+    if (read.ok && !path.endsWith('.md')) known.add(path);
+    if (!read.ok && read.error.kind !== 'not-found' && !known.has(path)) unread.set(path, read.error.message);
+    return read;
+  };
   const isSafeAfter = (path: string, held: string | undefined, text: string): boolean =>
     repairs !== undefined && path.endsWith('.md') && (held === undefined || isProof(repairs, path, held, text));
   // A write with nothing to look for.
   const plain = async (path: string, held: string | undefined, text: string): Promise<Result<void, FilesError>> => {
     const isSafe = isSafeAfter(path, held, text);
     const written = await files.writeText(path, text);
+    if (written.ok && !path.endsWith('.md')) known.add(path);
     if (written.ok && isSafe) repairs?.makeSafe(path, text);
     return written;
   };
@@ -105,12 +121,13 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
   };
   return {
     ...files,
+    readText: look,
     writeText: async (path, content) => {
       const text = path.endsWith('.md') ? withLineFeeds(content) : content;
-      const held = await files.readText(path);
+      const held = await look(path);
+      const refused = unread.get(path);
+      if (refused !== undefined) return err({ kind: 'write-failed', path, message: refused });
       if (held.ok) return over(path, held.value, text);
-      // Nobody knows what somebody wrote in a note that the disk does not give now, so it stays for a later run.
-      if (repairs?.isNamed(path) === true && held.error.kind !== 'not-found') return err({ kind: 'write-failed', path, message: held.error.message });
       return plain(path, held.error.kind === 'not-found' ? undefined : '', text);
     },
     writeBytes: async (path, bytes) => {
