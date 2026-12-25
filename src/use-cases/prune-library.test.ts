@@ -109,6 +109,16 @@ describe('pruning a library', () => {
     expect(files.written.get(`${LIBRARY}/_index.md`)).not.toContain('Budget.xlsx');
   });
 
+  it('an old Word file goes with its original and its note, one that has a note only goes too, and one row says so for each', async () => {
+    const old = { path: 'Notes.docx', cTag: 'c1', outputs: [`${LIBRARY}/Notes.docx.md`], modified: '2026-09-01T09:00:00Z' };
+    const words: SiteState = { ...site, drives: { d1: { name: 'Documents', pending: [], retry: {}, items: { a: entry('Report.docx', '2026-09-01T09:00:00Z'), b: old } } } };
+    const files = storeOf({ [STATE]: serializeSiteState(words), [`${LIBRARY}/Report.docx`]: 'file', [`${LIBRARY}/Report.docx.md`]: 'text', [`${LIBRARY}/Notes.docx.md`]: 'text' });
+    const { rows, disk } = await prune(files);
+
+    expect([...disk.removed].toSorted()).toEqual([`${LIBRARY}/Notes.docx.md`, `${LIBRARY}/Report.docx`, `${LIBRARY}/Report.docx.md`]);
+    expect(rows.map((row) => row.key)).toEqual(['a', 'b']);
+  });
+
   it('a dry run deletes nothing, writes no row and leaves the state as it was', async () => {
     const files = storeOf();
     const before = new Map(files.written);

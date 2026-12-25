@@ -9,6 +9,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
+import { ATTACHMENTS_STORE, CONV, message, run as renderThread } from '../test-helpers/thread-harness.ts';
 import { createConvertFile } from './convert-file.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
 import { createSyncSite } from './sync-site.ts';
@@ -168,5 +169,13 @@ describe('one download for the text and the original', () => {
 
     expect(files.binary.get(WORD)).toEqual(arrived);
     expect(calls).not.toContain('bytes:w1');
+  });
+
+  it('a Word file on a mail is downloaded once', async () => {
+    const attachment = { id: 'a1', name: 'Plan.docx', contentType: 'application/vnd.openxmlformats', size: 4096, isInline: false };
+    const { files, reader } = await renderThread({ reader: { conversations: { [CONV]: [message({ hasAttachments: true })] }, attachments: { m1: [attachment] } } });
+
+    expect(files.binary.get(`${ATTACHMENTS_STORE}/Plan.docx`)).toEqual(new TextEncoder().encode('bytes a1'));
+    expect(reader.calls.filter((call) => call.startsWith('attachmentBytes'))).toHaveLength(1);
   });
 });

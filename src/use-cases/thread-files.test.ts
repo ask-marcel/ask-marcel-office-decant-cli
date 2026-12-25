@@ -19,7 +19,7 @@ describe('keeping what a conversation carried', () => {
     const stored = `${ATTACHMENTS_STORE}/${storedName('Contrat.docx')}.md`;
 
     expect(files.written.has(stored)).toBe(true);
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([stored]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/Contrat.docx`, stored]);
   });
 
   // A thread folder sits three levels down, and a name a person typed can be long: on a deep disk the
@@ -31,9 +31,10 @@ describe('keeping what a conversation carried', () => {
     const { outcome } = await run({ reader, pathBudget: 170 });
     const stored = outcome?.kind === 'rendered' ? outcome.thread.record.attachments : [];
 
-    expect(stored).toHaveLength(1);
+    expect(stored).toHaveLength(2);
     expect(stored[0]).toStartWith(`${ATTACHMENTS_STORE}/Rahmenvertrag mit Fabrikam und -`);
-    expect(stored[0]).toMatch(/-[0-9a-f]{8}\.docx\.md$/);
+    expect(stored[0]).toMatch(/-[0-9a-f]{8}\.docx$/);
+    expect(stored[1]).toBe(`${stored[0]}.md`);
   });
 
   it('the head points at the shared store, climbing out of the thread folder to reach it', async () => {
@@ -110,7 +111,7 @@ describe('keeping what a conversation carried', () => {
     const { outcome, files } = await run({ reader: withAttachment, attachments: store });
 
     expect(files.written.has(`${ATTACHMENTS_STORE}/Contrat.docx.md`)).toBe(true);
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/Contrat.docx.md`]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/Contrat.docx`, `${ATTACHMENTS_STORE}/Contrat.docx.md`]);
   });
 
   it('a message flagged as carrying nothing is passed over even when attachments are listed for it', async () => {
@@ -154,7 +155,7 @@ describe('keeping what a conversation carried', () => {
     const reader = { ...withAttachment, attachments: { m1: [{ id: 'att1', name: 'Pile.docx', contentType: 'application/vnd', size: 50 * 1024 * 1024, isInline: false }] } };
     const { outcome } = await run({ reader });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/Pile.docx.md`]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/Pile.docx`, `${ATTACHMENTS_STORE}/Pile.docx.md`]);
   });
 
   // `original:` is the card saying "the file itself is here, beside me". A conversion that yields
@@ -162,12 +163,12 @@ describe('keeping what a conversation carried', () => {
   // no output that IS the file, and naming any of them is worse than naming none.
   it('a card names no original when none of the conversion outputs is the file itself', async () => {
     const messages = [message({ hasAttachments: true })];
-    const attachments = { m1: [{ id: 'att1', name: 'Contrat.docx', contentType: 'application/vnd', size: 4096, isInline: false }] };
+    const attachments = { m1: [{ id: 'att1', name: 'Plan.pptx', contentType: 'application/vnd', size: 4096, isInline: false }] };
     const images = { att1: [{ path: 'word/media/image1.png', bytes: new Uint8Array([1, 2, 3]) }] };
     const { files } = await run({ reader: { conversations: { [CONV]: messages }, attachments, attachmentImages: images } });
-    const card = files.written.get(`${ATTACHMENTS_STORE}/Contrat.docx.md`) ?? '';
+    const card = files.written.get(`${ATTACHMENTS_STORE}/Plan.pptx.md`) ?? '';
 
-    expect(card).toContain('filename: Contrat.docx');
+    expect(card).toContain('filename: Plan.pptx');
     expect(card).not.toContain('original:');
   });
 
@@ -286,7 +287,10 @@ describe('keeping what a conversation carried', () => {
     const attachments = { m2: [{ id: 'att1', name: 'Contrat.docx', contentType: 'application/vnd', size: 10, isInline: false }] };
     const { outcome } = await run({ reader: { conversations: { [CONV]: messages }, attachments } });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${ATTACHMENTS_STORE}/${storedName('Contrat.docx')}.md`]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([
+      `${ATTACHMENTS_STORE}/Contrat.docx`,
+      `${ATTACHMENTS_STORE}/${storedName('Contrat.docx')}.md`,
+    ]);
   });
 
   it('an attachment Microsoft would not convert is counted as failed without losing the thread', async () => {
@@ -311,7 +315,7 @@ describe('the pictures a document attached to a mail holds', () => {
 
     expect(files.binary.has(`${stored}.media/image-01.png`)).toBe(true);
     expect(files.written.get(THREAD_FILE)).not.toContain('image-01.png');
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([`${stored}.md`]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.attachments).toEqual([stored, `${stored}.md`]);
   });
 
   it('are remembered against the document they came out of, so a second thread writes none of them again', async () => {
@@ -322,7 +326,7 @@ describe('the pictures a document attached to a mail holds', () => {
     const stored = `${ATTACHMENTS_STORE}/${storedName('Contrat.docx')}`;
     const record = outcome?.kind === 'rendered' ? outcome.thread.attachments[contentHash(bytesOf('att1'))] : undefined;
 
-    expect(record?.paths).toEqual([`${stored}.md`, `${stored}.media/image-01.png`]);
+    expect(record?.paths).toEqual([stored, `${stored}.md`, `${stored}.media/image-01.png`]);
     expect(record?.media).toEqual([`${stored}.media/image-01.png`]);
   });
 });

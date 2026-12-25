@@ -338,9 +338,9 @@ The kind of the file sets the files that ask-marcel-office-sync writes adjacent 
 
 | Kind | Files that ask-marcel-office-sync writes |
 |---|---|
-| Document (`.docx`, `.txt`, `.html` and the other text kinds), invitation (`.ics`), shortcut (`.url`) | Only the text, `QBR.docx.md` |
+| Text document (`.txt`, `.html`, `.odt` and the other text kinds), invitation (`.ics`), shortcut (`.url`) | Only the text, `Minutes.odt.md` |
 | Presentation (`.pptx`, `.ppt`) and `.rtf` | The text and a PDF of the slides, `QBR.pptx.md` and `QBR.pptx.pdf` |
-| Workbook, PDF, picture and `.svg` | The text and the original file, `Budget.xlsx.md` and `Budget.xlsx` |
+| Word document (`.docx`, `.docm`, `.doc`), workbook, PDF, picture and `.svg` | The text and the original file, `Budget.xlsx.md` and `Budget.xlsx` |
 | Saved email (`.eml`) | A folder `Fwd.eml/` that holds the text `Fwd.eml.md` and each file that the email carried |
 | Archive (`.zip`) | A folder `Pack.zip/` that holds the archive and one text file for each file in it. For an archive, ask-marcel-office-sync prints the path of this folder |
 
@@ -701,6 +701,7 @@ kb/
         Roadmap.pptx.pdf            the rendered deck
         Contrat.pdf                 the original
         Contrat.pdf.md              its text layer
+        Contrat.docx                the original
         Contrat.docx.md             the text, with a link to each picture at its position
         Contrat.docx.media/         those pictures, kept as files
   Loop workspaces/<Workspace>/      the same shape, for a Loop workspace
@@ -857,7 +858,8 @@ downloads no file for this.
 
 | Source | What you get |
 |---|---|
-| docx, doc, csv, odt/odp, msg, txt, md, html, json, sarif, xml, yaml, log | one markdown file |
+| docx, docm, doc | the original, plus markdown holding its text |
+| csv, odt/odp, msg, txt, md, html, json, sarif, xml, yaml, log | one markdown file |
 | xlsx, xls, xlsm, ods | the workbook, plus markdown holding its cell text |
 | loop, fluid, whiteboard | one markdown file, rendered by Graph since the page holds no text of its own |
 | pptx | markdown for the text, plus a PDF of the slides (markdown alone when the source will not render it) |
@@ -873,8 +875,15 @@ downloads no file for this.
 
 A workbook is kept as it came as well as read. The conversion yields cell text and nothing else, so
 a formula, a second sheet, a number format and a chart survive nowhere but the file itself; the
-markdown names it under `original:`. Every other document kind is markdown alone, since for text the
-markdown is the content.
+markdown names it under `original:`. A Word document is kept too, because its text does not hold a chart,
+a SmartArt drawing, a formula, or whether a box is ticked. Every other document kind is markdown alone,
+since for text the markdown is the content.
+
+Version 0.4.0 is the first that keeps a Word document. It does this for new documents and for documents
+that change. For a document that was copied before, the note stays alone until the document changes: an
+update does not download all your Word documents again. A Word document that a password closes, or that is
+damaged, is not kept. A Word document inside an Outlook file (`.msg`), or inside a mail that is attached to
+another mail, gives only its text.
 
 A note does not hold a sheet of more than 50,000 cells. The note says so in its place, and
 `_sync-report.md` names the sheet. The workbook is beside the note. A CSV file of that size is kept beside
@@ -2031,7 +2040,7 @@ reach into another to be read.
 The card and the file share a name. `Contrat.docx.md` carries what belongs to the arrival, who
 sent it, when, under which message, and the text read out of the file, so a reader opening the
 folder finds one document per thing rather than a card and an extract saying the same. When the
-file itself was kept, a workbook, a PDF or a large CSV file, the card names it under `original:` and links it. Two
+file itself was kept, a Word document, a workbook, a PDF or a large CSV file, the card names it under `original:` and links it. Two
 files of one name in a single thread, a form resent after correction being the usual way, are
 both kept and the second is numbered. A card is still written for a file too large to fetch or of
 a kind nothing reads, since it is the only record that the thread depended on something the
