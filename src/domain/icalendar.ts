@@ -1,6 +1,7 @@
 import { htmlToText } from './html-text.ts';
 import { joinLine, withoutJoinBlocks } from './join-block.ts';
 import { unwrapSafelinks } from './safelink.ts';
+import { sayingOf } from './same-text.ts';
 
 // The meetings and the tasks of a calendar file, read down to what a person wrote in them. The rest of an
 // Outlook `.ics` is a timezone block of daylight-saving rules and vendor `X-` properties, which a reader of
@@ -171,12 +172,13 @@ const peopleRows = (properties: ReadonlyArray<Property>): ReadonlyArray<string> 
   return [...row('Organiser', organiser === undefined ? undefined : personOf(organiser)), ...row('Attendees', attendees.join(', '))];
 };
 
-const saidIn = (properties: ReadonlyArray<Property>): ReadonlyArray<string> => {
+// What it says, unless the mail that it came with says the same.
+const saidIn = (properties: ReadonlyArray<Property>, isSaid: (text: string) => boolean): ReadonlyArray<string> => {
   const plain = (firstOf(properties, 'DESCRIPTION')?.value ?? '').trim();
   const text = unwrapSafelinks(plain.length > 0 ? plain : htmlToText(firstOf(properties, 'X-ALT-DESC')?.value ?? ''));
   const said = withoutJoinBlocks(text, joinLine).trim();
   if (said.length === 0) return [];
-  return ['', said];
+  return ['', isSaid(text) ? '_The mail or the event that it came with has the same text._' : said];
 };
 
 // The days left out of a series, one or more to a line.
@@ -191,7 +193,7 @@ const titleOf = ({ kind, properties }: Entry): string => {
   return name === undefined ? 'Task' : `Task: ${name}`;
 };
 
-const renderEntry = (entry: Entry, method: string | undefined): string => {
+const renderEntry = (entry: Entry, method: string | undefined, isSaid: (text: string) => boolean): string => {
   const { kind, properties } = entry;
   const rows = [
     ...(kind === 'VTODO' ? taskRows(properties) : row('When', whenOf(stampFor(properties, 'DTSTART'), stampFor(properties, 'DTEND')))),
@@ -211,16 +213,18 @@ const renderEntry = (entry: Entry, method: string | undefined): string => {
         .join(',')
     ),
   ];
-  const said = saidIn(properties);
+  const said = saidIn(properties, isSaid);
   return [`## ${titleOf(entry)}`, '', ...rows, ...(rows.length === 0 ? said.slice(1) : said)].join('\n');
 };
 
-export const renderCalendar = (text: string): string => {
+// `mail` is the text of the mail or the event that the file came with, when it came with one.
+export const renderCalendar = (text: string, mail = ''): string => {
   const lines = unfold(text);
   const method = lines.flatMap((line) => (line.startsWith('METHOD:') ? [line.slice('METHOD:'.length).trim()] : []))[0];
+  const isSaid = sayingOf(mail);
   return unwrapSafelinks(
     entriesOf(lines)
-      .map((entry) => renderEntry(entry, method))
+      .map((entry) => renderEntry(entry, method, isSaid))
       .join('\n\n')
   );
 };
