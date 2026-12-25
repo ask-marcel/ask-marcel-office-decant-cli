@@ -8,9 +8,9 @@ import { CARRIED_MENDED, CUT_ASKED, mendedRemark } from '../domain/mended-notes.
 import type { CarriedMark } from '../domain/mended-notes.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import type { ReportEntry } from '../domain/report.ts';
-import { ok } from '../domain/result.ts';
 import { safeTextsIn } from '../domain/repair-mark.ts';
 import type { SafeText } from '../domain/repair-mark.ts';
+import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { readableChats } from './bring-pictures.ts';
@@ -20,6 +20,8 @@ import type { CutCards } from './find-cut-cards.ts';
 import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
 import type { MendCarriedDeps, Mended, WrongPage } from './mend-carried.ts';
 import type { RunFiles } from './record-rows.ts';
+import type { StepError } from './ports/step-error.ts';
+import { refusedState } from './state-file.ts';
 import type { SourceRun } from './sync-site.ts';
 
 export type MendSourcesDeps = MendCarriedDeps & { readonly kbRoot: string };
@@ -41,7 +43,13 @@ type Kept<S> = {
 // `later` counts, after the sync or when it stops, the files that it asked for again and that are better now. `pagesLeft`
 // makes after a sync that ended what it did not bring, and names the notes that the disk refused then. `unsaved` is the
 // state that the disk did not take: the sync that follows reads the one before, so what it asks for waits for the next run.
-export type MendedFirst = Mended & { readonly unsaved?: ReportEntry; readonly later?: () => Promise<number>; readonly pagesLeft?: () => Promise<Mended> };
+// `stopped` is why the source does not run at all.
+export type MendedFirst<E = StepError> = Mended & {
+  readonly stopped?: E;
+  readonly unsaved?: ReportEntry;
+  readonly later?: () => Promise<number>;
+  readonly pagesLeft?: () => Promise<Mended>;
+};
 
 const NOTHING: MendedFirst = { mended: 0, refused: [] };
 
@@ -56,12 +64,19 @@ const carriedPass = async <S extends CarriedMark>(deps: MendSourcesDeps, state: 
   return { state: done.refused.length > 0 || pages.length > 0 ? state : { ...state, ...CARRIED_MENDED }, done, pages };
 };
 
-// The state of a source, when there is one that can be read.
-const stateAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<S | undefined> => {
+// The state of a source, when there is one that this version knows.
+const stateAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<Result<S | undefined, StepError>> => {
   const text = await deps.files.readText(path);
-  const raw = text.ok ? parseJson(text.value) : undefined;
-  const state = raw?.ok === true ? kept.parse(raw.value) : undefined;
-  return state?.ok === true ? state.value : undefined;
+  if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err(refusedState(text.error));
+  const raw = parseJson(text.value);
+  const state = raw.ok ? kept.parse(raw.value) : raw;
+  return ok(state.ok ? state.value : undefined);
+};
+
+// The one that the sync wrote. The mark of a repair waits for the next run when the disk does not give it.
+const syncedAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<S | undefined> => {
+  const state = await stateAt(deps, path, kept);
+  return state.ok ? state.value : undefined;
 };
 
 const save = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>, state: S): Promise<ReportEntry | undefined> => {
@@ -89,17 +104,20 @@ const cutPass = async <S extends CarriedMark>(deps: MendSourcesDeps, path: strin
   const marked = state.cutAsked === true ? state : { ...(kept.givenUp?.(state) ?? state), ...CUT_ASKED };
   if (cards.size === 0 && pages.length === 0) return { state: marked, done };
   const later = async (): Promise<number> => {
-    const synced = await stateAt(deps, path, kept);
+    const synced = await syncedAt(deps, path, kept);
     return countRepairedCards(deps.files, cards, { before, now: synced === undefined ? before : kept.filesOf(synced) });
   };
-  const pagesLeft = async (): Promise<Mended> => pagesPass(deps, path, kept, pass, await stateAt(deps, path, kept));
+  const pagesLeft = async (): Promise<Mended> => pagesPass(deps, path, kept, pass, await syncedAt(deps, path, kept));
   return { state: cards.size === 0 ? marked : kept.askedAgain(marked, new Set(cards.keys())), done: { ...done, later, pagesLeft } };
 };
 
 // One time for a source, before its sync, and again while the disk refuses a note. A source with no state, or with
-// one that cannot be read, is left to its sync.
+// one that this version does not know, is left to its sync. One whose state the disk refuses is stopped: a sync that reads
+// it a moment later would write old notes again, and nobody named them, so the words of a person in them would be lost.
 const mend = async <S extends CarriedMark>(deps: MendSourcesDeps, path: string, kept: Kept<S>): Promise<MendedFirst> => {
-  const state = await stateAt(deps, path, kept);
+  const held = await stateAt(deps, path, kept);
+  if (!held.ok) return { ...NOTHING, stopped: held.error };
+  const state = held.value;
   if (state === undefined) return NOTHING;
   const { state: next, done } = await cutPass(deps, path, await carriedPass(deps, state, kept), kept);
   const unsaved = next === state ? undefined : await save(deps, path, kept, next);
@@ -158,7 +176,7 @@ export const createMendSources = (deps: MendSourcesDeps): MendSources => ({
 
 export type SyncMendedDeps<I, E> = {
   readonly kbRoot: string;
-  readonly mendFirst: (input: I) => Promise<MendedFirst>;
+  readonly mendFirst: (input: I) => Promise<MendedFirst<E>>;
   readonly sync: (input: I) => Promise<Result<SourceRun, E>>;
 };
 
@@ -168,7 +186,8 @@ export const createSyncMended =
   <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(deps: SyncMendedDeps<I, E>) =>
   async (input: I): Promise<Result<SourceRun, E>> => {
     if (input.dryRun) return deps.sync(input);
-    const { mended, refused, unsaved, later, pagesLeft } = await deps.mendFirst(input);
+    const { mended, refused, stopped, unsaved, later, pagesLeft } = await deps.mendFirst(input);
+    if (stopped !== undefined) return err(stopped);
     const failed = [...unmended(deps.kbRoot, refused), ...(unsaved === undefined ? [] : [unsaved])];
     const wholeNow = async (): Promise<number> => mended + (later === undefined ? 0 : await later());
     input.beforeStop?.({ mended: wholeNow, notes: { failed } });
