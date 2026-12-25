@@ -358,6 +358,13 @@ const notesToMend = (state: PlanState, work: ReadonlyArray<DetailedWriting>, nam
   return isMended || state.board === 'unmended' ? [...files, board] : files;
 };
 
+// The new notes of a plan whose place can hold a file already: the plan was in this folder before, under the same title, or a
+// run was killed. No record tells of that file, so nobody knows whether a person wrote in it.
+const notesToFind = (state: PlanState, work: ReadonlyArray<DetailedWriting>): ReadonlyArray<string> => {
+  const recorded = new Set(Object.values(state.tasks).map(({ file }) => file));
+  return work.map(({ planned }) => planned.file).filter((file) => !recorded.has(file));
+};
+
 const tellRepairs = ({ repairs }: SyncPlanDeps, people: People, notes: ReadonlyArray<string>): void => {
   repairs?.called(people.names);
   repairs?.name(notes);
@@ -521,7 +528,8 @@ export const createSyncPlan =
     const gone = goneTasks(state, plan.value.tasks);
     const owing = unreadNames(input.plan, plan.value.tasks, labels, people);
     deps.progress.start(work.length, input.plan.title);
-    tellRepairs(deps, names.people, notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
+    const boardFile = `${roots.root}/${BOARD_FILE}`;
+    tellRepairs(deps, names.people, [...notesToMend(state, work, names, gone.length, boardFile), ...notesToFind(state, work), ...(former === undefined ? [] : [boardFile])]);
     const lack = lackBefore(deps, roots, state);
     // Each save on the way says that the board is behind its cards, so a run that is killed leaves it to the next one. One
     // that a repair has to draw stays that one, since the words in it are still to be looked for.
