@@ -47,6 +47,30 @@ describe('the problem file while the sources of a run write', () => {
     expect(log.lines()).toHaveLength(2);
   });
 
+  // A source hands over all it reported so far at each save: with thousands of entries, making the old ones into lines
+  // again would take longer at each save. The rows are the same either way, so this looks at which entries are read.
+  it('makes a line only of what is new since the save before', async () => {
+    const { log, appends } = open();
+    const read: string[] = [];
+    const watched = (path: string, reason: string): ReportEntry => ({
+      path,
+      get reason() {
+        read.push(path);
+        return reason;
+      },
+    });
+    const skipped = [watched('Budget.xlsx', NO_ACCESS_REASON)];
+    const failed = [watched('Plan.docx', BUSY.reason)];
+    const gaveUp = [watched('Costs.xlsx', BUSY.reason)];
+    await log.record(chats({ skipped, failed, gaveUp }));
+    const first = new Set(read.splice(0));
+    await log.record(chats({ skipped, failed: [...failed, watched('Notes.docx', BUSY.reason)], gaveUp }));
+
+    expect(first).toEqual(new Set(['Budget.xlsx', 'Plan.docx', 'Costs.xlsx']));
+    expect(new Set(read)).toEqual(new Set(['Notes.docx']));
+    expect(appends.map((append) => append.slice(1, -1))).toEqual([['failed Plan.docx', 'given-up Costs.xlsx', 'no-access Budget.xlsx'], ['failed Notes.docx']]);
+  });
+
   it('takes an item that failed again when the run gives up on it', async () => {
     const { log, appends } = open();
     await log.record(chats({ failed: [BUSY] }));
