@@ -529,6 +529,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const pruneDisk = createPruneDisk(removeFile);
   // What version 0.3.0 left out of the files beside the cards, taken from the disk with no Graph call.
   const bringPictures = createBringPictures({
+    repairs,
     files,
     logger,
     progress,
@@ -538,7 +539,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
   });
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
-  const mendSources = createMendSources({ files, logger, reader, kbRoot: config.kbRoot });
+  const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
   // Both passes over the files on the disk, and then the sync of the source.
   const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     kind: keyof typeof mendSources,

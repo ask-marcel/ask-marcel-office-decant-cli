@@ -1,4 +1,4 @@
-import { cardsOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
+import { cardsOf, fileOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
 import type { HeldFiles } from '../domain/cut-files.ts';
 import type { Files } from './ports/files.ts';
 
@@ -30,3 +30,13 @@ export const countRepairedCards = async (files: Reading, cards: CutCards, held: 
   }
   return repaired;
 };
+
+// The notes that belong to a card: its own, and those of the files that a zip or a saved mail unpacked into its folder.
+const notesOf = (card: string, held: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const file = fileOf(card);
+  return [card, ...held.filter((path) => path.startsWith(`${file.slice(0, file.lastIndexOf('.'))}/`))];
+};
+
+// The notes that a repair still has to write among these files: those of each card that lacks a part.
+export const notesToRepair = async (files: Reading, held: ReadonlyArray<string>): Promise<ReadonlyArray<string>> =>
+  [...(await findCutCards(files, held)).keys()].flatMap((card) => notesOf(card, held));

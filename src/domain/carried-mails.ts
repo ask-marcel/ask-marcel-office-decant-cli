@@ -18,6 +18,8 @@ const ZIPS: ReadonlySet<string | undefined> = new Set(['zip']);
 
 const TABLES: ReadonlySet<string | undefined> = new Set(['csv']);
 
+const PAGES: ReadonlySet<string | undefined> = new Set(['csv', 'htm', 'html']);
+
 const splitPath = (path: string): { readonly folder: string; readonly name: string } => {
   const at = path.lastIndexOf('/');
   return { folder: path.slice(0, at), name: path.slice(at + 1) };
@@ -45,6 +47,10 @@ export const unpackedArchivesIn = (files: ReadonlyArray<string>): ReadonlyArray<
       return { archive, notes: notes.filter((note) => note.startsWith(`${folder}/`)), ...(held.has(card) ? { card } : {}) };
     });
 };
+
+// A table or a page that a saved mail carried. The card of one that a message carried has the same name, and is no note
+// to make again from the disk.
+export const carriedPagesIn = (files: ReadonlyArray<string>): ReadonlyArray<CarriedMail> => besideTheirNote(files, PAGES);
 
 // A zip that a saved mail carried, whose note is beside it.
 export const carriedZipsIn = (files: ReadonlyArray<string>): ReadonlyArray<CarriedMail> => besideTheirNote(files, ZIPS);

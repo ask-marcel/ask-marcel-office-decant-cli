@@ -1,23 +1,27 @@
 import { linkMembers } from '../domain/archive-members.ts';
-import { carriedMailsIn, carriedZipsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
+import { carriedMailsIn, carriedPagesIn, carriedZipsIn, notesByTheirFile, unpackedArchivesIn, withArchiveText } from '../domain/carried-mails.ts';
 import type { CarriedMail, UnpackedArchive } from '../domain/carried-mails.ts';
+import { cardsOf } from '../domain/cut-files.ts';
 import { isStampedWith, withBody, withoutFrontMatter } from '../domain/front-matter.ts';
 import { relativeTo } from '../domain/index-page.ts';
 import { UNOPENED_ZIP_NOTE } from '../domain/kb-document.ts';
 import { besideTheNote, inPlainWords, oldLosses } from '../domain/library-hints.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { unwrapSafelinks } from '../domain/safelink.ts';
+import { hasWrongLetters } from '../domain/wrong-letters.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import { ok } from '../domain/result.ts';
 import { carriedZipText } from './carried-text.ts';
 import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
+import type { Repairs } from './repairs.ts';
 
 export type MendCarriedDeps = {
   readonly files: Pick<Files, 'readText' | 'writeText'>;
   readonly logger: Logger;
   readonly reader: Pick<DriveReader, 'localMarkdown' | 'localArchive'>;
+  readonly repairs?: Pick<Repairs, 'name'>;
 };
 
 // A note that the disk did not give or did not take: the next run tries it again.
@@ -48,6 +52,7 @@ const better = (old: string, text: string): string | undefined => {
 
 const written = async (deps: MendCarriedDeps, note: string, text: string | undefined): Promise<Mended> => {
   if (text === undefined) return NOTHING;
+  deps.repairs?.name([note]);
   const wrote = await deps.files.writeText(note, text);
   return wrote.ok ? { mended: 1, refused: [] } : refusedBy(note, wrote.error);
 };
@@ -88,6 +93,7 @@ const mendCard = async (deps: MendCarriedDeps, one: UnpackedArchive, entries: Ar
   if (!card.ok) return card.error.kind === 'not-found' ? undefined : refusedBy(one.card, card.error);
   const list = renderZipManifest(one.archive.slice(one.archive.lastIndexOf('/') + 1), entries, entries.totalEntries);
   const next = withArchiveText(card.value, one, list, notes);
+  deps.repairs?.name([one.card]);
   const wrote = next === undefined ? ok(undefined) : await deps.files.writeText(one.card, next);
   return wrote.ok ? undefined : refusedBy(one.card, wrote.error);
 };
@@ -155,4 +161,33 @@ export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<st
   for (const archive of unpackedArchivesIn(files)) done.push(await mendArchive(deps, archive));
   const { mended, refused } = together([...done, await sayPlainly(deps, files)]);
   return { mended, refused: [...new Map(refused.map((one) => [one.note, one])).values()] };
+};
+
+// The tables and the pages that a saved mail carried and that version 0.3.0 read in the wrong character set.
+export const wrongPages = async (files: Pick<Files, 'readText'>, held: ReadonlyArray<string>): Promise<ReadonlyArray<CarriedMail>> => {
+  const cards = new Set(cardsOf(held));
+  const wrong: CarriedMail[] = [];
+  for (const page of carriedPagesIn(held)) {
+    const text = cards.has(page.note) ? undefined : await files.readText(page.note);
+    if (text?.ok === true && hasWrongLetters(page.file, text.value)) wrong.push(page);
+  }
+  return wrong;
+};
+
+const mendPage = async (deps: MendCarriedDeps, page: CarriedMail): Promise<Mended> => {
+  const { read, refused } = await readNotes(deps, [page.note]);
+  const old = read[0]?.text;
+  if (old === undefined) return refused;
+  if (!hasWrongLetters(page.file, old)) return { mended: 1, refused: [] };
+  const text = await deps.reader.localMarkdown(page.file);
+  if (!text.ok) return unread(deps, page.file, text.error.kind);
+  return hasWrongLetters(page.file, text.value) ? NOTHING : written(deps, page.note, better(old, text.value));
+};
+
+// The same after the sync, which reads each of these saved mails again whole. The notes of one that is gone at the source
+// are made again from the disk. Both are counted.
+export const mendPages = async (deps: MendCarriedDeps, pages: ReadonlyArray<CarriedMail>): Promise<Mended> => {
+  const done: Mended[] = [];
+  for (const page of pages) done.push(await mendPage(deps, page));
+  return together(done);
 };
