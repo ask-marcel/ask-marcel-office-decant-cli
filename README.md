@@ -915,9 +915,10 @@ since for text the markdown is the content.
 
 Version 0.4.0 is the first that keeps a Word document. It does this for new documents and for documents
 that change. For a document that was copied before, the note stays alone until the document changes: an
-update does not download all your Word documents again. A Word document that a password closes, or that is
-damaged, is not kept. A Word document inside an Outlook file (`.msg`), or inside a mail that is attached to
-another mail, gives only its text.
+update does not download all your Word documents again. The exception: when the first update asks again for a
+whole mail or meeting because one of its files needs a repair, the Word documents of that mail or meeting are
+kept too. A Word document that a password closes, or that is damaged, is not kept. A Word document inside an
+Outlook file (`.msg`), or inside a mail that is attached to another mail, gives only its text.
 
 Close a file of the copy before an update. While a file is open in another program, a new version of it
 does not come. Its note waits too, but not the note of a file of a meeting. The report names the file and says what to do. A run tries again: the first three runs each time,
