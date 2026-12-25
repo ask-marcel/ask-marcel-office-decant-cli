@@ -5,11 +5,14 @@ import { unwrapSafelinks } from './safelink.ts';
 // and breaks of its own, so the words are compared and not the letters. In doubt the answer is no: a text
 // given twice costs a few lines, and a text left out by mistake is nowhere.
 
-// A number keeps its sign and what stands between its digits, and a sign of money, a percent, a plus and a
-// symbol count as words: `-1.5` is not `15`, and `5 %` is not `5`.
-const WORDS = /-?[\p{L}\p{M}\p{N}]+(?:[.,:/-](?=\p{N})[\p{L}\p{M}\p{N}]+)*|[\p{Sc}\p{So}%+]/gu;
+// A number keeps its sign and what stands between its digits, and a sign of money, of a sum or of a
+// comparison counts as a word, as a symbol does: `-1.5` is not `15`, and `5 %` is not `5`. `<` and `>` count
+// before a number only, for they also stand around addresses.
+const WORDS = /[-−]?[\p{L}\p{M}\p{N}]+(?:[.,:/-](?=\p{N})[\p{L}\p{M}\p{N}]+)*/gu;
+const SIGNS = /[\p{Sc}\p{So}%+#=±×÷≤≥≠]|[<>](?=\s?\p{N})/gu;
+const asWord = (sign: string): string => ` sign${sign.codePointAt(0) ?? ''} `;
 
-const wordsIn = (text: string): ReadonlyArray<string> => (text.match(WORDS) ?? []).map((word) => word.replace(/^-(?!\p{N})/u, ''));
+const wordsIn = (text: string): ReadonlyArray<string> => (text.replace(SIGNS, asWord).match(WORDS) ?? []).map((word) => word.replace(/^[-−](?!\p{N})/u, ''));
 
 // A link whose text is its own address: `[address](address)` in a mail, `address<address>` in an
 // invitation. An address longer than the bound is no address a person wrote, and is not looked at.
