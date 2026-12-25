@@ -313,6 +313,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   leave out, and could count the days in another time zone. The same is true for a kept prune value with a typing error, for
   example `"pruneSkip": ["mailbx"]`: before, it was passed over, and the prune deleted what it was to leave out.
   `prune --older-than` now follows the kept `pruneSkip` and `pruneKeepFolders` also when `pruneDays` is gone from the settings.
+  `update --prune-older-than <days>` keeps them too: before, a new number without `--prune-skip` dropped the kept list, and the
+  same run pruned those sources. Only what you name again changes, and `--prune-older-than off` still takes everything away.
   A report or an agenda that cannot be read is not written over.
 - **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
   forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
