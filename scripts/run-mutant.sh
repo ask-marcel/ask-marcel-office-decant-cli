@@ -25,8 +25,9 @@ held_kb() { ps -o rss= -p "$1" 2>/dev/null; }
 
 # Kills the process when it holds more than the limit. It prints nothing, since Stryker waits for the end of each output.
 watch() {
-  while held=$(held_kb "$1") && [ -n "$held" ]; do
-    if [ "$held" -gt $((limit_mb * 1024)) ]; then
+  while kill -0 "$1" 2>/dev/null; do
+    held=$(held_kb "$1")
+    if [ "${held:-0}" -gt $((limit_mb * 1024)) ]; then
       kill -9 "$1"
       return
     fi
@@ -42,7 +43,8 @@ capped() {
     "$@"
     return
   fi
-  "$@" &
+  # A script starts a command in the background with Ctrl-C ignored, and the tests would then run on without it.
+  (trap - INT QUIT; exec "$@") &
   pid=$!
   watch "$pid" >/dev/null 2>&1 &
   watcher=$!
