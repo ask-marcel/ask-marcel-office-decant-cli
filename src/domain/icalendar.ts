@@ -1,6 +1,10 @@
-// A meeting invitation, read down to the handful of fields worth keeping. The rest of an Outlook
-// `.ics` is a timezone block of daylight-saving rules, vendor `X-` properties, and a description
-// repeating the mail it rode in on, none of which a reader of the knowledge base has any use for.
+import { htmlToText } from './html-text.ts';
+import { joinLine, withoutJoinBlocks } from './join-block.ts';
+import { unwrapSafelinks } from './safelink.ts';
+
+// The meetings and the tasks of a calendar file, read down to what a person wrote in them. The rest of an
+// Outlook `.ics` is a timezone block of daylight-saving rules and vendor `X-` properties, which a reader of
+// the knowledge base has no use for. The file itself is not kept, so what is left out here is nowhere.
 // No timezone arithmetic happens here: there is no zone database to do it with, so a time is shown
 // exactly as the invitation states it, the zone it names included.
 
@@ -83,20 +87,42 @@ const whenOf = (from: Stamp | undefined, to: Stamp | undefined): string | undefi
   return to === undefined ? opened : `${opened} to ${tailOf(from, to)}`;
 };
 
-const eventsOf = (lines: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<Property>> => {
-  const events: Property[][] = [];
-  let open: Property[] | undefined;
-  for (const line of lines) {
-    if (line.startsWith('BEGIN:VEVENT')) {
-      open = [];
-      events.push(open);
-    }
-    if (line.startsWith('END:VEVENT')) open = undefined;
-    const property = open === undefined ? undefined : propertyOf(line);
-    if (open !== undefined && property !== undefined) open.push(property);
-  }
-  return events;
+const OPENS = /^BEGIN:(VEVENT|VTODO)/;
+
+// A reminder inside a meeting has a text of its own, which is not the text of the meeting. One that never
+// closes ends where the next meeting opens, so that it does not take that one with it.
+const withoutReminders = (lines: ReadonlyArray<string>): ReadonlyArray<string> => {
+  let inside = false;
+  return lines.filter((line) => {
+    if (line.startsWith('BEGIN:VALARM')) inside = true;
+    if (OPENS.test(line)) inside = false;
+    const own = !inside;
+    if (line.startsWith('END:VALARM')) inside = false;
+    return own;
+  });
 };
+
+type Entry = { readonly kind: 'VEVENT' | 'VTODO'; readonly properties: Property[] };
+
+const CLOSES = /^END:(?:VEVENT|VTODO)/;
+
+const entriesOf = (lines: ReadonlyArray<string>): ReadonlyArray<Entry> => {
+  const entries: Entry[] = [];
+  let open: Entry | undefined;
+  for (const line of withoutReminders(lines)) {
+    const kind = OPENS.exec(line)?.[1];
+    if (kind !== undefined) {
+      open = { kind: kind === 'VTODO' ? 'VTODO' : 'VEVENT', properties: [] };
+      entries.push(open);
+    }
+    if (CLOSES.test(line)) open = undefined;
+    const property = propertyOf(line);
+    if (open !== undefined && property !== undefined) open.properties.push(property);
+  }
+  return entries;
+};
+
+const allOf = (properties: ReadonlyArray<Property>, name: string): ReadonlyArray<Property> => properties.filter((property) => property.name === name);
 
 const firstOf = (properties: ReadonlyArray<Property>, name: string): Property | undefined => properties.find((property) => property.name === name);
 
@@ -107,24 +133,94 @@ const stampFor = (properties: ReadonlyArray<Property>, name: string): Stamp | un
   return found === undefined ? undefined : stampOf(found);
 };
 
-const renderEvent = (properties: ReadonlyArray<Property>, method: string | undefined): string => {
-  const attendees = properties.filter((property) => property.name === 'ATTENDEE').map(personOf);
-  const organiser = firstOf(properties, 'ORGANIZER');
-  const rows = [
-    ...row('When', whenOf(stampFor(properties, 'DTSTART'), stampFor(properties, 'DTEND'))),
-    ...row('Where', firstOf(properties, 'LOCATION')?.value),
-    ...row('Organiser', organiser === undefined ? undefined : personOf(organiser)),
-    ...row('Attendees', attendees.join(', ')),
-    ...row('Repeats', firstOf(properties, 'RRULE')?.value),
-    ...row('Status', method === 'CANCEL' ? 'cancelled' : undefined),
+const dayFor = (properties: ReadonlyArray<Property>, name: string): string | undefined => whenOf(stampFor(properties, name), undefined);
+
+const holdsBytes = ({ params, value }: Property): boolean =>
+  /^data:/i.test(value) || paramOf(params, 'VALUE')?.toUpperCase() === 'BINARY' || paramOf(params, 'ENCODING')?.toUpperCase() === 'BASE64';
+
+// A file by its address, or by its name when the invitation holds the file itself. A `cid:` names a file of
+// the mail by an id that says nothing to a reader.
+const attachedTo = (property: Property): string => {
+  const name = paramOf(property.params, 'FILENAME') ?? paramOf(property.params, 'X-FILENAME') ?? 'a file';
+  if (holdsBytes(property)) return `${name} (inside the invitation, not in this note)`;
+  return /^cid:/i.test(property.value) ? `${name} (in the mail that it came with)` : property.value;
+};
+
+const STATUS: ReadonlyMap<string, string> = new Map([
+  ['NEEDS-ACTION', 'open'],
+  ['IN-PROCESS', 'in progress'],
+  ['COMPLETED', 'done'],
+  ['CANCELLED', 'cancelled'],
+]);
+
+const taskRows = (properties: ReadonlyArray<Property>): ReadonlyArray<string> => {
+  const status = firstOf(properties, 'STATUS')?.value;
+  const part = firstOf(properties, 'PERCENT-COMPLETE')?.value;
+  return [
+    ...row('Start', dayFor(properties, 'DTSTART')),
+    ...row('Due', dayFor(properties, 'DUE')),
+    ...row('Status', status === undefined ? undefined : (STATUS.get(status) ?? status)),
+    ...row('Done', part === undefined ? undefined : `${part} %`),
+    ...row('Completed', dayFor(properties, 'COMPLETED')),
   ];
-  return [`## ${firstOf(properties, 'SUMMARY')?.value ?? 'Meeting'}`, '', ...rows].join('\n');
+};
+
+const peopleRows = (properties: ReadonlyArray<Property>): ReadonlyArray<string> => {
+  const attendees = allOf(properties, 'ATTENDEE').map(personOf);
+  const organiser = firstOf(properties, 'ORGANIZER');
+  return [...row('Organiser', organiser === undefined ? undefined : personOf(organiser)), ...row('Attendees', attendees.join(', '))];
+};
+
+const saidIn = (properties: ReadonlyArray<Property>): ReadonlyArray<string> => {
+  const plain = (firstOf(properties, 'DESCRIPTION')?.value ?? '').trim();
+  const text = unwrapSafelinks(plain.length > 0 ? plain : htmlToText(firstOf(properties, 'X-ALT-DESC')?.value ?? ''));
+  const said = withoutJoinBlocks(text, joinLine).trim();
+  if (said.length === 0) return [];
+  return ['', said];
+};
+
+// The days left out of a series, one or more to a line.
+const daysOf = (property: Property): ReadonlyArray<string> => property.value.split(',').flatMap((value) => whenOf(stampOf({ ...property, value }), undefined) ?? []);
+
+// A task says so by its own status.
+const isCancelled = ({ kind, properties }: Entry): boolean => kind === 'VEVENT' && firstOf(properties, 'STATUS')?.value === 'CANCELLED';
+
+const titleOf = ({ kind, properties }: Entry): string => {
+  const name = firstOf(properties, 'SUMMARY')?.value;
+  if (kind === 'VEVENT') return name ?? 'Meeting';
+  return name === undefined ? 'Task' : `Task: ${name}`;
+};
+
+const renderEntry = (entry: Entry, method: string | undefined): string => {
+  const { kind, properties } = entry;
+  const rows = [
+    ...(kind === 'VTODO' ? taskRows(properties) : row('When', whenOf(stampFor(properties, 'DTSTART'), stampFor(properties, 'DTEND')))),
+    ...row('Lasts', firstOf(properties, 'DURATION')?.value),
+    ...row('Where', firstOf(properties, 'LOCATION')?.value),
+    ...peopleRows(properties),
+    ...row('Repeats', firstOf(properties, 'RRULE')?.value),
+    ...row('Not on', allOf(properties, 'EXDATE').flatMap(daysOf).join(', ')),
+    ...row('Status', method === 'CANCEL' || isCancelled(entry) ? 'cancelled' : undefined),
+    ...row('Link', firstOf(properties, 'URL')?.value),
+    ...row('Attachments', allOf(properties, 'ATTACH').map(attachedTo).join(', ')),
+    ...allOf(properties, 'COMMENT').flatMap(({ value }) => row('Comment', value)),
+    ...row(
+      'Categories',
+      allOf(properties, 'CATEGORIES')
+        .map(({ value }) => value)
+        .join(',')
+    ),
+  ];
+  const said = saidIn(properties);
+  return [`## ${titleOf(entry)}`, '', ...rows, ...(rows.length === 0 ? said.slice(1) : said)].join('\n');
 };
 
 export const renderCalendar = (text: string): string => {
   const lines = unfold(text);
   const method = lines.flatMap((line) => (line.startsWith('METHOD:') ? [line.slice('METHOD:'.length).trim()] : []))[0];
-  return eventsOf(lines)
-    .map((properties) => renderEvent(properties, method))
-    .join('\n\n');
+  return unwrapSafelinks(
+    entriesOf(lines)
+      .map((entry) => renderEntry(entry, method))
+      .join('\n\n')
+  );
 };
