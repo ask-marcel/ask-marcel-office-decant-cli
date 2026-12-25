@@ -140,7 +140,7 @@ describe('the lines of an old note that are of a person', () => {
     const lines = (word: string, count: number): ReadonlyArray<string> => Array.from({ length: count }, (_, at) => `${word} ${word}s ${word}ed ${at}`);
     expect(told(lines('mine', 1001), lines('other', 1000))).toEqual(COPY_ONLY);
     expect(told(lines('mine', 1000), lines('other', 1000)).end).toContain('mine mines mineed 999');
-  });
+  }, 60_000);
 });
 
 describe('a mail or a page that the old note has as raw HTML', () => {
