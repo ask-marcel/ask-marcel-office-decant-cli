@@ -59,6 +59,10 @@ describe('a prune of a source whose state', () => {
     expect(disk.written.has(NOTE)).toBe(false);
   });
 
+  it('is not there is nothing to log', async () => {
+    expect(await prune(createFilesFake())).toStrictEqual([]);
+  });
+
   it('is cut deletes nothing of it and leaves the state as it is', async () => {
     const cut = OLD.slice(0, OLD.length / 2);
     const disk = createFilesFake({ texts: { [SITE_STATE]: cut, [NOTE]: 'a note' } });
