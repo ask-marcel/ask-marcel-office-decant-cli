@@ -32,8 +32,8 @@ export type CardsFor = {
   readonly held?: ReadonlyArray<string>;
 };
 
-// The cards that a thread has now. A card of before that the disk did not let go is one of them, and is named in `failed`,
-// so the thread is written again.
+// The cards that a thread has now, a card of before that the disk did not let go among them. Each card that the disk refused
+// is in `failed`, so the thread is written again.
 export type CardsWritten = { readonly paths: ReadonlyArray<string>; readonly failed: ReadonlyArray<ReportEntry> };
 
 // What one linked document came to: the files it produced, or the one line saying why it produced
@@ -158,8 +158,10 @@ const cardAfter = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
   const path = `${cards.folder}/${name}`;
   const refused = file.kept === true ? undefined : await writeCard(deps, cards, part, file, name);
   if (refused === undefined) return { paths: [path], failed: [] };
-  if (cards.held?.includes(path) !== true) return { paths: [], failed: [] };
-  return { paths: [path], failed: [{ path: file.attachment.name, reason: `${refused.kind}: ${refused.message}`, messageId: part.message.id }] };
+  return {
+    paths: cards.held?.includes(path) === true ? [path] : [],
+    failed: [{ path: file.attachment.name, reason: `${refused.kind}: ${refused.message}`, messageId: part.message.id }],
+  };
 };
 
 // One card per file the thread carried, written HERE rather than inside the conversion. The

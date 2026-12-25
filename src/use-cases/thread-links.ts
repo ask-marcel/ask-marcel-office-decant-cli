@@ -560,8 +560,9 @@ const linkCard = async (deps: LinkDeps, threadId: string, folder: string, entry:
 // document itself sits in. Written here for the same reason the attachment cards are: a document
 // another thread already pulled is referenced without being fetched again, so a card written where
 // the fetching happens would exist only for the thread that got there first. Hands back the cards the
-// thread has now, which it records with the rest of what its folder holds. A card of before (`held`) that the
-// disk did not let go is one of them: its document failed, and has no version, so the next write pulls it again.
+// thread has now, which it records with the rest of what its folder holds, a card of before (`held`) that the
+// disk did not let go among them. A document whose card was refused failed, and has no version, so the next write pulls it
+// again.
 export const writeLinkCards = async (
   deps: LinkDeps,
   threadId: string,
@@ -592,9 +593,10 @@ export const writeLinkCards = async (
     if (saved.ok || isHeld) written.push(`${folder}/${name}`);
     if (saved.ok) continue;
     deps.logger.warn('card.failed', { filename: entry.link.name, cause: saved.error.kind });
-    if (!isHeld) continue;
     refused.add(key);
-    failed.push({ path: entry.link.name, reason: `${saved.error.kind}: ${saved.error.message}`, messageId: entry.messageId, url: entry.link.url });
+    // One that failed by itself is not named a second time for its card.
+    if (!links.failed.some((one) => one.url === entry.link.url))
+      failed.push({ path: entry.link.name, reason: `${saved.error.kind}: ${saved.error.message}`, messageId: entry.messageId, url: entry.link.url });
   }
   const versions = Object.fromEntries(Object.entries(links.versions).filter(([key]) => !refused.has(key)));
   return { cards: written, links: { ...links, versions, failed: [...links.failed, ...failed] } };
