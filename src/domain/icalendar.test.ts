@@ -223,3 +223,19 @@ describe('reading a meeting invitation', () => {
     expect(renderCalendar(withTask)).toBe('## Weekly sync\n');
   });
 });
+
+describe('a name between quotes in a calendar file', () => {
+  const event = (...lines: ReadonlyArray<string>): string => ['BEGIN:VEVENT', 'SUMMARY:Offsite', ...lines, 'END:VEVENT'].join('\r\n');
+
+  it('a colon or a semicolon between quotes ends neither a name nor a parameter', () => {
+    const quoted = event('ATTENDEE;CN="Fairbanks; Valerie: guest";ROLE=REQ-PARTICIPANT:mailto:valerie@example.com', 'LOCATION;ALTREP="cid:part1@example.com":Room 2');
+
+    expect(renderCalendar(quoted)).toBe('## Offsite\n\n- **Where:** Room 2\n- **Attendees:** Fairbanks; Valerie: guest');
+  });
+
+  it('a quote that never closes does not cost the line', () => {
+    expect(renderCalendar(event('LOCATION;X="open:Room 2'))).toContain('- **Where:** Room 2');
+    expect(renderCalendar(event('ATTENDEE;CN=Room 5" TV;ROLE=REQ-PARTICIPANT:mailto:tv@example.com'))).toContain('- **Attendees:** Room 5" TV');
+    expect(renderCalendar(event('ATTENDEE;CN=Room 5" TV;ROLE=REQ-PARTICIPANT:mailto:tv@example.com'))).not.toContain('ROLE');
+  });
+});
