@@ -122,7 +122,7 @@ import { withGivenUpAgain } from '../use-cases/given-up-again.ts';
 import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
-import { createRepairs } from '../use-cases/repairs.ts';
+import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
@@ -541,17 +541,21 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
   const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
+  const repaired = <I extends Pick<RunFiles, 'beforeStop'>, E>(sync: (input: I) => Promise<Result<SourceRun, E>>): ((input: I) => Promise<Result<SourceRun, E>>) =>
+    createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
   // Both passes over the files on the disk, and then the sync of the source.
   const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     kind: keyof typeof mendSources,
     stateOf: (input: I) => string,
     sync: (input: I) => Promise<Result<SourceRun, E>>
   ): ((input: I) => Promise<Result<SourceRun, E>>) =>
-    createSyncMended({
-      kbRoot: config.kbRoot,
-      mendFirst: async (input: I) => mendSources[kind](stateOf(input)),
-      sync: async (input: I) => syncAfter(input, async () => bringPictures[kind](stateOf(input)), sync),
-    });
+    repaired(
+      createSyncMended({
+        kbRoot: config.kbRoot,
+        mendFirst: async (input: I) => mendSources[kind](stateOf(input)),
+        sync: async (input: I) => syncAfter(input, async () => bringPictures[kind](stateOf(input)), sync),
+      })
+    );
   const notebook = given(overrides.notebook, () => createNotebookReaderFromCall(createMarcelCall(api)));
   const syncNotebook = lastTries.fromZero(createSyncNotebook({ lastTries, reader: notebook, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
@@ -581,7 +585,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     prompt,
     view: pickerView,
     logger,
-    syncSite: seconds.timed('site', watched('site', syncSite)),
+    syncSite: seconds.timed('site', watched('site', repaired(syncSite))),
     listSyncedSources,
     savedDrives,
     syncMailbox: seconds.timed(
@@ -601,7 +605,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     syncTodo: seconds.timed('todo', watched('todo', syncTodo)),
     syncTeam: seconds.timed('team', watched('team', syncTeam)),
     syncPeople: seconds.timed('people', watched('people', syncPeople)),
-    syncCalendar: seconds.timed('calendar', watched('calendar', syncCalendar)),
+    syncCalendar: seconds.timed('calendar', watched('calendar', repaired(syncCalendar))),
     syncChats: seconds.timed(
       'chats',
       watched(
@@ -611,7 +615,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     ),
     syncNotebook: seconds.timed('notebook', watched('notebook', syncNotebook)),
     syncLists: seconds.timed('lists', watched('lists', syncLists)),
-    syncPlan: seconds.timed('plan', watched('plan', syncPlan)),
+    syncPlan: seconds.timed('plan', watched('plan', repaired(syncPlan))),
     plans: plan,
     savedPlan: createSavedPlan(files, config.kbRoot),
     notebooks: notebook,

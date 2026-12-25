@@ -30,6 +30,8 @@ export type ReportNotes = {
   // of the whole run names every item still given up, from `givenUp`, so the list stays current.
   readonly gaveUp?: ReadonlyArray<ReportEntry>;
   readonly archived: ReadonlyArray<ReportEntry>;
+  // How many old notes were copied under the archive since somebody had written in them, and where.
+  readonly putAside?: string;
   // The command that asks again for what failed, for a source that no later run asks for by itself.
   readonly askAgain?: string;
 };
@@ -194,6 +196,7 @@ export const renderNoteLists = (notes: ReportNotes): ReadonlyArray<string> => [
   ...list(failedTitle(notes.askAgain), notes.failed),
   ...list(givenUpTitle(notes.askAgain), notes.givenUp),
   ...list('No longer at the source, moved aside:', notes.archived),
+  ...(notes.putAside === undefined ? [] : ['', notes.putAside]),
 ];
 
 export const renderReportRun = (run: ReportRun): string => [`## ${run.at}`, '', run.counts, ...renderNoteLists(run), ''].join('\n');
