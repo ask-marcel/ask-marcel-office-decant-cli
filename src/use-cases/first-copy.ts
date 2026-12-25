@@ -33,7 +33,7 @@ import type { ChosenStore } from './chosen-store.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunFailure } from './run-sync.ts';
-import { withSaved } from './stopped-run.ts';
+import { namingRun, withSaved } from './stopped-run.ts';
 import type { RefusedPart, SourceRun } from './sync-site.ts';
 
 // What a run knows of the sources that were chosen and are not in the copy yet. It is written down before
@@ -260,8 +260,10 @@ export const openFirstCopy = async (store: ChosenStore, today: string, dryRun: b
   const atFirst = chosen;
   const told = async (next: (chosen: Chosen) => Chosen, settled: SettledRun): Promise<Result<SettledRun, RunFailure>> => {
     const kept = await change(next, settled.run);
-    // What the source did is in the report of the run that stops here too.
-    return kept.ok ? ok(settled) : err({ ...kept.error, ran: settled.run === undefined ? [] : [settled.run] });
+    if (kept.ok) return ok(settled);
+    // What the source could not get is in the report of the run that stops here too.
+    const ran = namingRun(settled.run);
+    return err(ran.length === 0 ? kept.error : { ...kept.error, ran });
   };
   const failedSource = async (source: ChosenSource, error: StepError): Promise<Result<SettledRun, RunFailure>> => {
     const key = sourceKey(source);

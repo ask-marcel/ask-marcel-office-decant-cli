@@ -26,6 +26,14 @@ export const withSaved = (run: SourceRun, saved: ProblemSource | undefined): Sou
   };
 };
 
+// The run of a source for the error of a run that stops after it: only one with something to name, since its end is not
+// written down.
+export const namingRun = (run: SourceRun | undefined): ReadonlyArray<SourceRun> => {
+  if (run === undefined) return [];
+  const { skipped, failed, givenUp, gaveUp = [], archived } = run.notes;
+  return [skipped, failed, givenUp, gaveUp, archived].some((list) => list.length > 0) ? [run] : [];
+};
+
 // What the report names of a run: the sources that ran, and what the last one saved before it stopped.
 export const reportedOf = (
   outcome: { readonly ok: true; readonly value: ReadonlyArray<SourceRun> } | { readonly ok: false; readonly error: StepError & { readonly ran?: ReadonlyArray<SourceRun> } }
