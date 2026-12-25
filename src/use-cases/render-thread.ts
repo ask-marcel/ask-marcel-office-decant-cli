@@ -107,6 +107,8 @@ export type RenderedThread = {
   readonly unread?: ReadonlyArray<string>;
   // Microsoft was busy when it was asked for the list of the files or links of a message. Absent when not.
   readonly listBusy?: true;
+  // The list of the files or links of a message was refused, for any reason: the cards of before were not looked at.
+  readonly unlisted?: true;
   // The linked files the source refused for themselves. Absent when there was none.
   readonly refusedLinks?: ReadonlyArray<LinkAddress>;
 };
@@ -371,6 +373,7 @@ const writeThread = async (
       filesSkipped: inThread([...attachments.skipped, ...links.skipped]),
       filesFailed: inThread([...attachments.failed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
+      ...(attachments.unlisted.length + links.unlisted.length > 0 ? { unlisted: true as const } : {}),
       ...([...attachments.unlisted, ...links.unlisted].some(isBusyKind) ? { listBusy: true as const } : {}),
       ...(links.refused.length === 0 ? {} : { refusedLinks: links.refused }),
     },

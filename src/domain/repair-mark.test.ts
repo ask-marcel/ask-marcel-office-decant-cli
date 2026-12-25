@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { CALENDAR_STATE_VERSION, parseCalendarState, serializeCalendarState } from './calendar-state.ts';
 import { CHATS_STATE_VERSION, parseChatsState, serializeChatsState } from './chat-state.ts';
 import { parseGroupState, serializeGroupState } from './group-state.ts';
-import { parseMailboxState, serializeMailboxState } from './mail-state.ts';
+import { THREAD_FORM, parseMailboxState, serializeMailboxState, threadMarkLeft } from './mail-state.ts';
 
 type Asked = { readonly mark?: true; readonly isAsked?: boolean; readonly pending?: ReadonlyArray<string> };
 
@@ -81,5 +81,19 @@ describe('the mark of a repair in the state', () => {
     const [mailbox] = STATES;
     expect(mailbox.again(mailbox.raw({ mark: true, pending: ['a'] }))).toContain('"again": true');
     expect(mailbox.again(mailbox.raw({ mark: true, pending: ['b'] }))).not.toContain('again');
+  });
+});
+
+describe('the mark of a thread whose list of files was refused', () => {
+  const record = { folder: 't', conversationIds: ['c'], file: 'n.md', messageIds: ['m'], lastMessage: '1', attachments: [], inlineImages: [] };
+  const now = { ...record, form: THREAD_FORM };
+
+  it('says that its files are left, also for a thread of an older form, which had no mark', () => {
+    for (const before of [record, { ...now, again: true as const }, { ...now, again: 'files' as const }]) expect(threadMarkLeft(before, true)).toEqual({ again: 'files' });
+  });
+
+  it('is none for a thread that no repair writes, for a new one, and when all files were looked at', () => {
+    for (const before of [now, undefined]) expect(threadMarkLeft(before, true)).toStrictEqual({});
+    for (const isUnlisted of [false, undefined]) expect(threadMarkLeft(record, isUnlisted)).toStrictEqual({});
   });
 });
