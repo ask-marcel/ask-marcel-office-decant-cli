@@ -57,8 +57,8 @@ describe('following the SharePoint files a conversation points at', () => {
     expect(files.written.has(REPORT_MD)).toBe(true);
     // Pinned whole rather than by its key: a reader follows this path from the folder the thread sits
     // in, so a value that resolves from the mailbox root instead would read as present and be broken.
-    expect(files.written.get(THREAD_FILE)).toContain('linked_files:\n  - _linked/Rapport.docx.md');
-    expect(outcome?.kind === 'rendered' && outcome.thread.linked['b!one:01ABC']).toEqual({ paths: [REPORT_MD] });
+    expect(files.written.get(THREAD_FILE)).toContain('linked_files:\n  - _linked/Rapport.docx\n  - _linked/Rapport.docx.md');
+    expect(outcome?.kind === 'rendered' && outcome.thread.linked['b!one:01ABC']).toEqual({ paths: [`${LINKED_HERE}/Rapport.docx`, REPORT_MD] });
   });
 
   // A deck behind a link renders its slides before its text is read, which is minutes on the row of
@@ -369,8 +369,8 @@ describe('following the SharePoint files a conversation points at', () => {
     const thrice = await again(twice);
 
     expect(recordOf(once.outcome)?.files).toContain(`${LINKED_HERE}/Rapport-2.docx.md`);
-    expect(recordOf(twice.outcome)?.files).toEqual([`${LINKED_HERE}/Rapport-2.docx.md`]);
-    expect(recordOf(thrice.outcome)?.files).toEqual([`${LINKED_HERE}/Rapport-2.docx.md`]);
+    expect(recordOf(twice.outcome)?.files).toEqual([`${LINKED_HERE}/Rapport-2.docx`, `${LINKED_HERE}/Rapport-2.docx.md`]);
+    expect(recordOf(thrice.outcome)?.files).toEqual([`${LINKED_HERE}/Rapport-2.docx`, `${LINKED_HERE}/Rapport-2.docx.md`]);
   });
 
   // The card of a document the thread pulled before holds its text: a failure written over it would be
@@ -436,10 +436,10 @@ describe('following the SharePoint files a conversation points at', () => {
     const { outcome, files } = await run({ reader: { conversations: { [CONV]: [message()] }, bodies: LINK_BODIES, links: { m1: [long] } }, drive, pathBudget: 170 });
     const held = outcome?.kind === 'rendered' ? (outcome.thread.record.files ?? []) : [];
 
-    expect(held).toHaveLength(1);
-    expect(held[0]).toMatch(/-[0-9a-f]{8}\.docx\.md$/);
-    expect(files.written.get(held[0] ?? '')).toContain('converted 01LONG');
-    expect(files.written.get(held[0] ?? '')).toContain(`linked_from: "${THREAD_ID}"`);
+    expect(held).toHaveLength(2);
+    expect(held[1]).toMatch(/-[0-9a-f]{8}\.docx\.md$/);
+    expect(files.written.get(held[1] ?? '')).toContain('converted 01LONG');
+    expect(files.written.get(held[1] ?? '')).toContain(`linked_from: "${THREAD_ID}"`);
   });
 
   // A card that could not be written is not on disk, so it is not one of the files the folder holds.
@@ -463,7 +463,7 @@ describe('following the SharePoint files a conversation points at', () => {
       held: [`${LINKED_HERE}/Rapport.docx.md`],
     });
 
-    expect(outcome?.kind === 'rendered' && outcome.thread.record.files).toEqual([`${LINKED_HERE}/Rapport-2.docx.md`]);
+    expect(outcome?.kind === 'rendered' && outcome.thread.record.files).toEqual([`${LINKED_HERE}/Rapport-2.docx`, `${LINKED_HERE}/Rapport-2.docx.md`]);
   });
 
   // Told apart by the document they stand for, not merely counted: a thread pointing at two things
@@ -672,7 +672,9 @@ describe('following the SharePoint files a conversation points at', () => {
   // only to be compared.
   it('a linked document no attachment shares a name with is pulled with no download to compare it', async () => {
     const other = { m1: [{ id: 'att1', name: 'Annexe.pdf', contentType: 'application/pdf', size: 4096, isInline: false }] };
-    const { drive } = await run({ reader: { ...attachedAndLinked, attachments: other }, drive: items });
+    const named = { name: 'Rapport.txt', path: 'Rapport.txt' };
+    const links = { m1: linked.m1.map((link) => ({ ...link, name: named.name })) };
+    const { drive } = await run({ reader: { ...attachedAndLinked, links, attachments: other }, drive: { items: { '01ABC': { ...REPORT, ...named } } } });
 
     expect(drive.calls.filter((call) => call === 'bytes:01ABC')).toStrictEqual([]);
   });
