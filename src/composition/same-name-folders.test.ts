@@ -1,13 +1,26 @@
 import { describe, expect, it } from 'bun:test';
 import { compareText } from '../domain/utilities/compare-text.ts';
+import { ok } from '../domain/result.ts';
+import { createLoggerFake } from '../test-helpers/logger-fake.ts';
+import { createOwnerOf } from '../use-cases/folder-owner.ts';
+import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
+import { groupPrunes } from '../use-cases/prune-group.ts';
+import { linkHolders } from '../use-cases/prune-links.ts';
+import { notebookPrunes } from '../use-cases/prune-notebook.ts';
+import { planPrunes, todoPrunes } from '../use-cases/prune-tasks.ts';
+import type { TaskPruneDeps } from '../use-cases/prune-tasks.ts';
+import { teamPrunes } from '../use-cases/prune-team.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
-import { TWINS, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
-import type { Ran } from '../test-helpers/whole-copy-world.ts';
+import { NEXT_DAY, TWINS, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
+import type { Ran, Said } from '../test-helpers/whole-copy-world.ts';
 import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, exitCodeOf } from './exit-code.ts';
 
 const MADE = await wholeCopy();
 await update(MADE);
+
+const EDITED = '2026-09-11T08:00:00Z';
 
 const exitOf = ({ outcome }: Ran): number => exitCodeOf(outcome);
 
@@ -17,7 +30,7 @@ const under = (disk: FilesFake, folder: string): Readonly<Record<string, string>
 const notesUnder = (disk: FilesFake, folder: string): ReadonlyArray<string> => Object.keys(under(disk, folder)).filter((path) => path.endsWith('.md'));
 
 const besideOf = (disk: FilesFake, folder: string): string => {
-  const [found] = [...disk.written.keys()].filter((path) => path.startsWith(`${folder}-`) && path.endsWith('/.sync-state.json'));
+  const [found] = [...disk.written.keys()].filter((path) => path.toLowerCase().startsWith(`${folder}-`.toLowerCase()) && path.endsWith('/.sync-state.json'));
   return found?.slice(0, -'/.sync-state.json'.length) ?? 'no second folder';
 };
 
@@ -36,7 +49,24 @@ const withoutFrontMatter = (disk: FilesFake, folder: string): void => {
   for (const path of notesUnder(disk, folder)) disk.written.set(path, 'words of a person');
 };
 
+// Each folder of the kind whose name begins as the one of the first source, in any case.
+const foldersBeside = (disk: FilesFake, folder: string): ReadonlyArray<string> => [
+  ...new Set([...disk.written.keys()].filter((path) => path.toLowerCase().startsWith(folder.toLowerCase())).map((path) => path.split('/').slice(0, 3).join('/'))),
+];
+
+const CHANGES: ReadonlyArray<readonly [string, Partial<Said>]> = [
+  ['Microsoft lists them in the other order', { listed: (both) => both.toReversed() }],
+  ['the first one is deleted', { listed: (both) => both.slice(1) }],
+  ['the first one gets another name', { called: (name, which) => (which === 'first' ? `Old ${name}` : name) }],
+  ['the second one gets another name', { called: (name, which) => (which === 'second' ? `New ${name}` : name) }],
+];
+
+// The kinds that said nothing of a second folder before keep it so.
+const OLD_KINDS = new Set(['site', 'notebook']);
+
 for (const { kind, folder, first, second } of TWINS) {
+  const hasLine = !OLD_KINDS.has(kind);
+
   const both = async (): Promise<FilesFake> => {
     const disk = withFolders(copyOf(MADE));
     await choose(disk, second);
@@ -45,18 +75,72 @@ for (const { kind, folder, first, second } of TWINS) {
   };
 
   describe(`two of the kind ${kind} with one name`, () => {
+    it('are two folders, in each later run', async () => {
+      const disk = withFolders(copyOf(MADE));
+      const before = notesUnder(disk, folder);
+      const chosen = await choose(disk, second);
+      const own = besideOf(disk, folder);
+      expect([exitOf(chosen), notesUnder(disk, folder), notesUnder(disk, own).length > 0]).toEqual([EXIT_DONE, before, true]);
+      expect(chosen.shown.split(`has a folder of its own: ${own.slice('kb/'.length)}.`).length - 1).toBe(hasLine ? 1 : 0);
+
+      const next = await updateSaying(disk, { edited: EDITED });
+      expect([exitOf(next), notesUnder(disk, folder), next.shown.includes('a folder of its own')]).toEqual([EXIT_DONE, before, false]);
+      expect(Object.values(under(disk, own)).join('\n')).toContain(EDITED);
+      expect(foldersBeside(disk, folder)).toHaveLength(2);
+    });
+
+    it('say nothing of a second folder when there is one source only', async () => {
+      const disk = withFolders(createFilesFake());
+      expect((await choose(disk, first)).shown).not.toContain('a folder of its own');
+      expect(foldersBeside(disk, folder)).toEqual([folder]);
+    });
+
+    for (const [how, said] of CHANGES) {
+      it(`stay in their folders when ${how}`, async () => {
+        const disk = await both();
+        const own = besideOf(disk, folder);
+        const [ofFirst, ofSecond] = [notesUnder(disk, folder), notesUnder(disk, own)];
+        // Only a plan goes to the folder of its new name.
+        const [parent, name] = [folder.slice(0, folder.lastIndexOf('/')), folder.slice(folder.lastIndexOf('/') + 1)];
+        const at = (path: string, which: 'first' | 'second'): string => {
+          const called = said.called?.(name, which) ?? name;
+          const from = which === 'first' ? folder : own;
+          return kind === 'plan' && called !== name ? path.replace(from, `${parent}/${called}`) : path;
+        };
+        await updateSaying(disk, { ...said, edited: EDITED });
+        await choose(disk, first, NEXT_DAY, said);
+        await choose(disk, second, NEXT_DAY, said);
+        const { shown } = await updateSaying(disk, { ...said, edited: EDITED });
+
+        expect(shown).not.toMatch(/Nothing was written there|damaged/);
+        expect(ofFirst.filter((path) => !disk.written.has(at(path, 'first')))).toStrictEqual([]);
+        expect(ofSecond.filter((path) => !disk.written.has(at(path, 'second')))).toStrictEqual([]);
+      });
+    }
+
+    it('are two folders also when their names differ in capitals only', async () => {
+      const disk = withFolders(copyOf(MADE));
+      const said: Partial<Said> = { called: (name, which) => (which === 'second' ? name.toUpperCase() : name) };
+      const before = notesUnder(disk, folder);
+      expect(exitOf(await choose(disk, second, NEXT_DAY, said))).toBe(EXIT_DONE);
+      expect(foldersBeside(disk, folder)).toHaveLength(2);
+      expect([besideOf(disk, folder).startsWith(folder.slice(0, folder.lastIndexOf('/'))), notesUnder(disk, folder)]).toEqual([true, before]);
+      expect(exitOf(await updateSaying(disk, said))).toBe(EXIT_DONE);
+      expect(foldersBeside(disk, folder)).toHaveLength(2);
+    });
+
     for (const [how, left] of LEFT) {
       it(`goes on with the second one when the record of the first is ${how}, and names the first`, async () => {
         const disk = await both();
         const own = besideOf(disk, folder);
         lost(disk, folder, left);
         const before = under(disk, folder);
-        const ran = await updateSaying(disk, { edited: '2026-09-11T08:00:00Z' });
+        const ran = await updateSaying(disk, { edited: EDITED });
 
         expect(exitOf(ran)).toBe(EXIT_DONE_WITH_FAILURES);
         expect(ran.shown).toContain(`${folder}/.sync-state.json is damaged and does not say any more what it is the record of.`);
         expect(ran.shown).not.toContain('was interrupted');
-        expect(Object.values(under(disk, own)).join('\n')).toContain('2026-09-11T08:00:00Z');
+        expect(Object.values(under(disk, own)).join('\n')).toContain(EDITED);
         expect(under(disk, folder)).toEqual({ ...before, [`${folder}/.sync-state.json`]: '' });
         // Where the damaged one is, as long as it is not repaired.
         const next = await update(disk);
@@ -107,6 +191,38 @@ for (const { kind, folder, first, second } of TWINS) {
     });
   });
 }
+
+describe('a prune of two sources of one name', () => {
+  const FINDERS = { group: groupPrunes, todo: todoPrunes, team: teamPrunes, plan: planPrunes, notebook: notebookPrunes };
+  const depsOf = (disk: FilesFake): TaskPruneDeps => {
+    const deps = { files: disk, logger: createLoggerFake(), kbRoot: 'kb', timezone: 'UTC' };
+    const ownerOf = createOwnerOf({ files: disk, kbRoot: 'kb', tree: async () => ok([]) });
+    return { ...deps, ownerOf, sources: createListSyncedSources(deps) };
+  };
+
+  for (const { kind, folder, second } of TWINS.filter((one) => one.kind in FINDERS)) {
+    it(`finds each ${kind} in its own folder`, async () => {
+      const disk = withFolders(copyOf(MADE));
+      await choose(disk, second);
+      const found = await FINDERS[kind as keyof typeof FINDERS](depsOf(disk), '2026-12-02');
+      expect(found.map(({ root }) => root).toSorted(compareText)).toEqual([folder, besideOf(disk, folder)]);
+    });
+  }
+
+  it('knows the files that each of two group inboxes links to', async () => {
+    const [{ folder, second } = { folder: '', second: {} }] = TWINS.filter(({ kind }) => kind === 'group');
+    const disk = withFolders(copyOf(MADE));
+    await choose(disk, second);
+    for (const [root, link] of [
+      [folder, 'd:one'],
+      [besideOf(disk, folder), 'd:two'],
+    ] as const) {
+      const path = `${root}/.sync-state.json`;
+      disk.written.set(path, (disk.written.get(path) ?? '').replace('"links": {}', `"links": { "${link}": "x" }`));
+    }
+    expect([...((await linkHolders(depsOf(disk), new Set())) ?? new Map()).keys()].toSorted(compareText)).toEqual(['d:one', 'd:two']);
+  });
+});
 
 describe('a site whose record was damaged', () => {
   const WORDS = 'Ask Ben first.';
