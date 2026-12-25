@@ -686,6 +686,8 @@ kb/
                                     the prune number, if any (see Prune old notes), and the choice of every
                                     To Do list, if made
   .chosen-sources.json            what you chose and is not in the copy yet (see Run)
+  .reread-sources.json            the sources whose record was damaged and that are not read whole again yet
+                                    (see A record that cannot be read, or is damaged); only when there was one
   .sync.lock                      the process that writes to kb/ now (see Run); deleted at the end of the run
   .last-update.json                 the start time of the last update that got to the end (`at`),
                                     and of the last run of any kind (`last_run`)
@@ -1645,7 +1647,7 @@ What makes a People sync an update rather than a rewrite is a fingerprint per pe
 profile, the Teams and the reports: an unchanged person costs a call and no write, a changed title
 or manager rewrites that one page, a newcomer is written, and someone whose account is disabled or
 who has left every Team is moved to `_archive/<day of the run>/People/` and named in the report. The org chart is
-drawn again whenever any page was.
+drawn again whenever any page was, and by the next run when a run was stopped before it drew it.
 
 The fingerprint also includes the names of the reports. It also records if the manager is in the
 directory. When a report gets a new name, ask-marcel-office-sync writes the page of the manager again, with the new
@@ -2370,6 +2372,29 @@ the state of a source is so large that one save takes a moment, ask-marcel-offic
 such a run is killed, the next run reads the last items again, and the change file can give them two times. If
 a run stops during a write, a file with a name that ends in `.~` and six characters can stay beside
 the file. You can delete this file.
+
+### A record that cannot be read, or is damaged
+
+`.sync-state.json` is the record of what was copied from a source. When it is there and cannot be read, for example
+because another program has it open or you have no right to read it, ask-marcel-office-sync leaves the source as it is,
+names the file and the reason, ends with exit code 3, and tries again in the next run. The same is true for its
+`.sync-cursor.json` and for the `_agenda.jsonl` of the calendar. When `kb/.sync-settings.json` cannot be read, the whole run stops
+and names it. A `_sync-report.md` that cannot be read is not written over.
+
+When the record is damaged (empty, or cut off), the next run that is not a dry run copies it to `_archive/<day of the run>/`, reads the
+whole source again, and says so on the screen and in `kb/_sync-report.md`. A large source can need several runs for
+that, as its first copy. Until then, a copy of each note that you wrote into goes to `_archive/` before the note is
+written again. Five things are different after that:
+
+- A note that a prune deleted can come back.
+- A note of something that was deleted at the source since the last good run stays in `kb/`. Delete it yourself.
+- A site gets the libraries, and a Team gets the channels, that have a folder in the copy. If one is missing, for example because it
+  was renamed at the source, choose it again.
+- An empty record of the mailbox, the calendar or the people is known by its folder. Any other empty record does not say which source
+  it is of. Its files stay, and each `update` names it and ends with exit code 3 until you choose the source again.
+- While the source is read again, a note that only changed at the source can be taken for one that you wrote into. Then
+  `_archive/` has one copy more than it needs. A note that Microsoft 365 refuses for days can be written later
+  without such a copy.
 
 `kb/` is generated content and is gitignored.
 

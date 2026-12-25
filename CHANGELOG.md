@@ -304,6 +304,18 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than
   ten seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the
   kind of source only. A source that works for long gives a line each five minutes (`still: `).
+- **A record that cannot be read no longer makes a source start from nothing.** When another program held the
+  `.sync-state.json` of a source open, or you had no right to read it, 0.3.0 took it for missing: it read the source
+  whole, wrote the record over, or `update` left the source out without a word. Now the source stays as it is, the file
+  and the reason are named, the exit code is 3, and the next run tries again. Settings that cannot be read stop the run,
+  also for a prune, and a report or an agenda that cannot be read is not written over.
+- **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
+  forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
+  read again, and the report says so. Known limits: a note that a prune deleted can come back, a note of something
+  deleted at the source since then stays, and an empty record of a source other than the mailbox, the calendar and the
+  people does not say what it is of: `update` names it until you choose the source again. See the README.
+- **The board of a plan and the org chart are drawn again after a run that was stopped.** Before, a run that was killed
+  after its last note and before the page left the page missing or old until something changed again.
 - **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
   was saved as done, and when the run stopped after it (a full disk, a sign-in that ended, a killed run) no
   `problems.jsonl` named it, in this run or a later one. Now its row is in the file before the item is saved, and
