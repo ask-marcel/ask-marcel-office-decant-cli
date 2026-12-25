@@ -30,9 +30,17 @@ export type PacedStates = {
 // the reads. Put between the syncs and the disk, this holds a save back while the one before it is still
 // recent for its cost. Only the last text of a state counts, so nothing is lost but the work of the last
 // moments when the run is killed, and the next run does that again. `now` never goes back.
+//
+// A sync that saves is told when the disk refuses: it stops there, and the next run does that work again. A text that
+// was held back is refused later, at a read or at the end, when its sync has gone on. So it stays held, unless a newer
+// one came since, and the next save, the next read and the end of the source try again. Until it lands, a read gives
+// the held text: a sync takes a state that it cannot read for none at all, and would save an empty one over the
+// state on the disk.
 export const createPacedStates = (files: Files, now: () => number): PacedStates => {
   const held = new Map<string, () => string>();
   const rests = new Map<string, number>();
+  // The last text that was asked for, landed or not.
+  const newest = new Map<string, () => string>();
   let sources = 0;
 
   const write = async (path: string, text: () => string): Promise<Result<void, FilesError>> => {
@@ -44,17 +52,24 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
     return written;
   };
 
+  const land = async (path: string, text: () => string): Promise<Result<void, FilesError>> => {
+    const written = await write(path, text);
+    if (!written.ok && newest.get(path) === text) held.set(path, text);
+    return written;
+  };
+
   const flush = async (paths: ReadonlyArray<string>): Promise<Result<void, FilesError>> => {
     let saved: Result<void, FilesError> = ok(undefined);
     for (const path of paths) {
       const text = held.get(path);
-      const written = text === undefined ? saved : await write(path, text);
+      const written = text === undefined ? saved : await land(path, text);
       if (!written.ok) saved = written;
     }
     return saved;
   };
 
   const save: SaveState = async (path, text) => {
+    newest.set(path, text);
     const resting = sources > 0 && now() < (rests.get(path) ?? 0);
     if (!resting) return write(path, text);
     held.set(path, text);
@@ -66,8 +81,9 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
     files: {
       ...files,
       readText: async (path) => {
-        const saved = await flush([path]);
-        return saved.ok ? files.readText(path) : saved;
+        await flush([path]);
+        const text = held.get(path);
+        return text === undefined ? files.readText(path) : ok(text());
       },
       writeText: async (path, content) => (path.endsWith(`/${STATE_FILE_NAME}`) ? save(path, () => content) : files.writeText(path, content)),
     },
@@ -77,6 +93,8 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
       const done = await work().finally(async () => {
         saved = await flush([...held.keys()]);
         sources -= 1;
+        // What the disk refused to the end is told as `saved`, and is no work of the next source.
+        if (sources === 0) held.clear();
       });
       return { done, saved };
     },

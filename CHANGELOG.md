@@ -276,6 +276,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   it is written, as a group thread, a OneNote page and a library file already did.
 - **A run with thousands of chats does not stand still.** After each chat, the whole state of the chats was written
   again, which takes seconds when there are thousands of them. Now the saves take a tenth of the time at most.
+  A save that the disk refuses in between is tried again, and when the last one is refused too, the run names the source
+  as failed.
 - **A busy Microsoft 365 does not hold up the whole run.** Before, a run waited as long as Microsoft 365 asked, with no
   limit and no word. Now a source goes on while good answers come between the waits. One that gets none for ten minutes,
   or is asked for waits of more than five minutes, is named as failed. What is saved stays, the other sources go on, and
