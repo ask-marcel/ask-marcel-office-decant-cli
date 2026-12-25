@@ -45,11 +45,11 @@ export const recordedId = (text: string): string | undefined => {
   return source.ok ? sourceKey(source.value) : undefined;
 };
 
-// Whether a run has read the source of this record to its end. A source that starts again has a record without it.
-export const hasRun = (text: string): boolean => {
+// When a run last saved this record, and nothing for one that no run has saved. A source that starts again has such a one.
+export const savedAt = (text: string): string | undefined => {
   const raw = parseJson(text);
   const source = raw.ok ? parseSyncedSource(raw.value) : raw;
-  return source.ok && !['', NEVER_RUN].includes(source.value.lastRun);
+  return source.ok && !['', NEVER_RUN].includes(source.value.lastRun) ? source.value.lastRun : undefined;
 };
 
 const LINE = '\n';
