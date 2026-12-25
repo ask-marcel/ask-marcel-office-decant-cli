@@ -161,14 +161,14 @@ describe('the saves of a state that takes long to write', () => {
     });
   });
 
-  it('a save that fails is told: at once, when the state is read, or when the source ends', async () => {
+  it('a save that fails is told at once or when the source ends, and a read gives its text', async () => {
     const { states, fill, pass } = bench(5_000);
     const refused = { ok: false, error: { message: 'disk full' } };
     const { saved } = await states.during(async () => {
       await states.files.writeText(STATE, '1');
       await states.files.writeText(STATE, '2');
       fill();
-      expect(await states.files.readText(STATE)).toMatchObject(refused);
+      expect(await states.files.readText(STATE)).toEqual(ok('2'));
       pass(100_000);
       expect(await states.files.writeText(STATE, '3')).toMatchObject(refused);
       await states.files.writeText(STATE, '4');
