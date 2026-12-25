@@ -1,5 +1,5 @@
 import { CATEGORY_FOLDER } from './kb-category.ts';
-import { safeRelPath } from './kb-path.ts';
+import { disambiguateSegment, idHash, safeRelPath } from './kb-path.ts';
 import { recordedId, restartOf } from './source-states.ts';
 import type { SourceKind } from './sync-state.ts';
 import { sourceKey } from './sync-state.ts';
@@ -15,10 +15,18 @@ export const namedIn = (folder: string, state: string): string | undefined => {
   return restart === undefined ? recordedId(state) : sourceKey(restart.source);
 };
 
-// The folder of a source of a kind that has one folder for each name.
-export type OneFolderKind = 'group' | 'todo' | 'team' | 'lists' | 'plan';
+export type FiledKind = 'group' | 'todo' | 'team' | 'lists' | 'plan' | 'notebook';
 
-export const rootOf = (kind: OneFolderKind, name: string): string => safeRelPath([CATEGORY_FOLDER[kind], name]);
+// `suffixed` is the one of a source whose name another one has: cut from its id, so it is the same in each run.
+export type Folders = { readonly plain: string; readonly suffixed: string };
+
+export const foldersOf = ({ kind, id, name }: NamedSource & { readonly kind: FiledKind }): Folders => {
+  const inKind = (segment: string): string => safeRelPath([CATEGORY_FOLDER[kind], segment]);
+  return { plain: inKind(name), suffixed: inKind(disambiguateSegment(name, idHash(id))) };
+};
+
+// What is added to a source whose folder was looked up. Absent, its name says the folder.
+export type Filed = { readonly folder?: string };
 
 const FENCE = '---';
 
@@ -64,8 +72,16 @@ const SITE_AND_WEB = new RegExp(`${GUID},${GUID}$`);
 // The part of the id of a source that its notes say. Nothing for a site whose id has another form.
 const idInNotes = ({ kind, id }: Pick<NamedSource, 'kind' | 'id'>): string | undefined => (kind === 'site' ? SITE_AND_WEB.exec(id.toLowerCase())?.[0] : id);
 
+// The id that a note says of its source.
+export const idOfNote = (kind: SourceKind, note: string): string | undefined => ID_IN_NOTE[kind]?.(note);
+
 // Whether a note is of this source. Nothing when the note does not say it.
 export const isNoteOf = (source: Pick<NamedSource, 'kind' | 'id'>, note: string): boolean | undefined => {
-  const [said, own] = [ID_IN_NOTE[source.kind]?.(note), idInNotes(source)];
+  const [said, own] = [idOfNote(source.kind, note), idInNotes(source)];
   return said === undefined || own === undefined ? undefined : said === own;
 };
+
+// The folder of a source of a kind that has one folder for each name.
+export type OneFolderKind = 'group' | 'todo' | 'team' | 'lists' | 'plan';
+
+export const rootOf = (kind: OneFolderKind, name: string): string => safeRelPath([CATEGORY_FOLDER[kind], name]);

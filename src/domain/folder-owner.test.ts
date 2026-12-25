@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { isNoteOf, namedIn, rootOf } from './folder-owner.ts';
+import { isNoteOf, namedIn, foldersOf } from './folder-owner.ts';
 
 const note = (...lines: ReadonlyArray<string>): string => ['---', ...lines, '---', '', '# Title', 'plan_id: body'].join('\n');
 
@@ -40,8 +40,8 @@ describe('the source that a note is of', () => {
 
 describe('the folder of a source', () => {
   it('is in the one of its kind, by its name', () => {
-    expect(rootOf('team', 'Leads')).toBe('Teams/Leads');
-    expect(rootOf('plan', 'Q1: move')).toStartWith('Planner/Q1');
+    expect(foldersOf({ kind: 'team', id: 't', name: 'Leads' })).toEqual({ plain: 'Teams/Leads', suffixed: 'Teams/Leads-e3b98a4d' });
+    expect(foldersOf({ kind: 'plan', id: 'p', name: 'Q1: move' }).plain).toStartWith('Planner/Q1');
   });
 
   it('names the source by its record, whole or cut', () => {
