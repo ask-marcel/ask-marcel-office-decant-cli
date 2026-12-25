@@ -473,9 +473,9 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       if (!raw.ok) return raw;
       return ok(mediaOf(raw.value));
     },
-    localMarkdown: async (path) => markdownOf('convert-local-file-to-markdown', { path, ...quotedPart(path) }, true),
+    localMarkdown: async (path) => markdownOf('convert-local-file-to-markdown', { path, includeMetadata: 'true', ...quotedPart(path) }, true),
     localArchive: async (path) => {
-      const raw = await call('convert-local-file-to-markdown', { path, ...quotedPart(path) }, true);
+      const raw = await call('convert-local-file-to-markdown', { path, includeMetadata: 'true', ...quotedPart(path) }, true);
       if (!raw.ok) return raw;
       return ok(toArchiveEntries(raw.value));
     },

@@ -38,9 +38,9 @@ export const createDiskFileReader = (call: MarcelCall, path: string): ConvertRea
       const raw = await call('extract-local-file-images', { path }, true);
       return raw.ok ? ok(mediaOf(raw.value)) : raw;
     },
-    localMarkdown: async (member) => textOf({ path: member, ...quotedPart(member) }),
+    localMarkdown: async (member) => textOf({ path: member, includeMetadata: 'true', ...quotedPart(member) }),
     localArchive: async (archive) => {
-      const raw = await call('convert-local-file-to-markdown', { path: archive, ...quotedPart(archive) }, true);
+      const raw = await call('convert-local-file-to-markdown', { path: archive, includeMetadata: 'true', ...quotedPart(archive) }, true);
       return raw.ok ? ok(toArchiveEntries(raw.value)) : raw;
     },
   };
