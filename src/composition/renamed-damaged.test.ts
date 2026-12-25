@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
+import { err } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { copyOf } from '../test-helpers/killed-files.ts';
 import { TWINS, choose, update, updateSaying, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Said, Twin } from '../test-helpers/whole-copy-world.ts';
 
@@ -56,5 +58,69 @@ describe('a source with a damaged record that has a new name and is chosen again
       for (const day of updates) await updateSaying(disk, twin.kind === 'plan' ? {} : RENAMED, day);
       expect(JSON.parse(disk.written.get('kb/.reread-sources.json') ?? '')).toStrictEqual([]);
     });
+  }
+});
+
+// A disk that refuses one read or write in a folder or in the archive, by its number.
+type Refused = { readonly files: FilesFake; readonly asked: () => number };
+const LOCKED = 'EBUSY: locked';
+
+const refusingOne = (disk: FilesFake, folder: string, place: number): Refused => {
+  let asked = 0;
+  const isRefused = (path: string): boolean => {
+    if (!path.startsWith(`${folder}/`) && !path.startsWith('kb/_archive/')) return false;
+    asked += 1;
+    return asked === place;
+  };
+  const files: FilesFake = {
+    ...disk,
+    readText: async (path) => (isRefused(path) ? err({ kind: 'read-failed', path, message: LOCKED }) : disk.readText(path)),
+    writeText: async (path, text) => (isRefused(path) ? err({ kind: 'write-failed', path, message: LOCKED }) : disk.writeText(path, text)),
+    writeBytes: async (path, bytes) => (isRefused(path) ? err({ kind: 'write-failed', path, message: LOCKED }) : disk.writeBytes(path, bytes)),
+  };
+  return { files, asked: () => asked };
+};
+
+// One refusal of the disk between the day of the damage and the day of the new name, at each place in turn: a read or a write
+// of a note, a copy into the archive, or a save of the record.
+describe('a source with a damaged record, a new name and one refusal of the disk', () => {
+  type Step = (files: FilesFake, twin: Twin, day: string) => Promise<unknown>;
+  const byNewName: Step = async (files, { first }, day) => choose(files, first, day, RENAMED);
+  const renamed: Step = async (files, _, day) => updateSaying(files, RENAMED, day);
+  const asBefore: Step = async (files, _, day) => updateSaying(files, {}, day);
+
+  // The steps before the refused one, and the ones after it.
+  const ORDERS: ReadonlyArray<readonly [string, ReadonlyArray<Step>, Step, ReadonlyArray<Step>]> = [
+    ['in the update before it is chosen', [], asBefore, [byNewName, renamed, renamed]],
+    ['when it is chosen', [], byNewName, [renamed, renamed]],
+    ['in the update after it is chosen', [byNewName], renamed, [renamed, renamed]],
+    ['in the update after it is chosen, with the old name back', [byNewName], asBefore, [asBefore, asBefore]],
+  ];
+
+  for (const twin of TWINS) {
+    for (const [when, before, refused, after] of ORDERS) {
+      it(`keeps the words of a person ${when}: ${twin.kind}`, async () => {
+        const { disk: start, notes } = await damaged(twin);
+        // The story with the refusal at this place, or with none.
+        const play = async (place: number): Promise<{ readonly isKept: boolean; readonly asked: number }> => {
+          const disk = withFolders(copyOf(start));
+          let day = 11;
+          const next = (): string => {
+            day += 1;
+            return `2026-09-${day}T10:00:00Z`;
+          };
+          for (const step of before) await step(disk, twin, next());
+          const refusing = refusingOne(disk, twin.folder, place);
+          await refused(refusing.files, twin, next());
+          for (const step of after) await step(disk, twin, next());
+          return { isKept: kept(disk, notes).length === notes.length, asked: refusing.asked() };
+        };
+        const { isKept, asked } = await play(0);
+        expect([isKept, asked > 0]).toEqual([true, true]);
+        const lost: number[] = [];
+        for (let place = 1; place <= asked; place += 1) if (!(await play(place)).isKept) lost.push(place);
+        expect(lost).toStrictEqual([]);
+      }, 60_000);
+    }
   }
 });

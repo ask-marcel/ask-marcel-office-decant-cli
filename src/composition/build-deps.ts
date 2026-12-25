@@ -600,8 +600,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   ): ((input: I) => Promise<Result<SourceRun, E>>) => {
     const kept = createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
     return async (input) => {
+      if (!input.dryRun) await renewStates.started();
       const done = await kept(input);
-      if (done.ok && !input.dryRun) renewStates.ended(done.value);
+      if (done.ok && !input.dryRun) await renewStates.ended(done.value);
       return done;
     };
   };

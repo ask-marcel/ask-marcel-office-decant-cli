@@ -2,7 +2,7 @@ import { safeSegment } from '../domain/kb-path.ts';
 import { isDone, owesItsList, sourceOfKey, withSource } from '../domain/chosen-sources.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
-import { hasRun, isCategoryFolder, kindOfFolder, recordedId } from '../domain/source-states.ts';
+import { isCategoryFolder, kindOfFolder, recordedId, savedAt } from '../domain/source-states.ts';
 import type { Restart } from '../domain/source-states.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { ChosenSource } from '../domain/chosen-sources.ts';
@@ -35,8 +35,11 @@ export type RenewedState = { readonly id: string; readonly source: Restart['sour
 
 export type RenewStates = {
   readonly renew: () => Promise<Result<ReadonlyArray<RenewedState>, StepError>>;
-  // A source came to its end. With nothing refused, all that the run took of it is read again.
-  readonly ended: (run: Pick<SourceRun, 'id' | 'summary' | 'refusedParts'>) => void;
+  // Before each source, and when it came to its end: the sources of a run go one after the other, so a record that was saved
+  // between the two is the one of this source. With nothing refused, all of that folder is read again. A source that stops
+  // never ends, and one with a new name saves the record of another folder.
+  readonly started: () => Promise<void>;
+  readonly ended: (run: Pick<SourceRun, 'id' | 'summary' | 'refusedParts'>) => Promise<void>;
   // At the end of a run, when the list of what is still owed is up to date: the sources that ended leave the list of the
   // ones that are read again, but for the libraries and the channels that no run has read yet.
   readonly settle: () => Promise<void>;
@@ -104,10 +107,6 @@ const idOf = (whole: string | undefined, restart: Restart | undefined): Pick<Rer
   return id === undefined ? {} : { id };
 };
 
-// Run before any source reads. A state that is empty, cut off or no state at all is copied under the archive, byte for byte, and a new
-// one without a record takes its place, so the source is read whole. Each step can be the last one of a run that is
-// killed: the damaged state stays until its copy is there, and the next run begins again. One that does not say any more
-// what it is the record of stays, empty, and the list of an update names it until the source is chosen again.
 const sourceFolderOf = (folder: string): string => folder.split('/').slice(0, SOURCE_DEPTH).join('/');
 
 // The folders of a source that still wait. All of it does while nobody knows which libraries or channels are missing.
@@ -118,9 +117,24 @@ const stillWaiting = (entry: ChosenSource | undefined, one: Reread): ReadonlyArr
   return (entry.parts ?? []).map(({ name }) => ({ ...one, folder: `${folder}/${safeSegment(name)}` }));
 };
 
+// Run before any source reads. A state that is empty, cut off or no state at all is copied under the archive, byte for byte, and a new
+// one without a record takes its place, so the source is read whole. Each step can be the last one of a run that is
+// killed: the damaged state stays until its copy is there, and the next run begins again. One that does not say any more
+// what it is the record of stays, empty, and the list of an update names it until the source is chosen again.
 export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rereads, refusals }: RenewStatesDeps): RenewStates => {
-  // By source: whether every run of it came to its end with nothing refused.
-  const over = new Map<string, boolean>();
+  // The folders that wait, with the time when their record was saved, and the ones that were read to their end in this run.
+  let waiting: ReadonlyArray<Reread> = [];
+  let saved: ReadonlyMap<string, string | undefined> = new Map();
+  const over = new Set<string>();
+  const timesNow = async (): Promise<ReadonlyMap<string, string | undefined>> => {
+    const times = new Map<string, string | undefined>();
+    for (const { folder } of waiting) {
+      const state = await files.readText(`${kbRoot}/${sourceFolderOf(folder)}/${STATE_FILE_NAME}`);
+      // One that the disk does not give is in no list, so it is taken for no other time.
+      if (state.ok) times.set(folder, savedAt(state.value));
+    }
+    return times;
+  };
   // Which libraries or channels were copied is in the lost record. Their folders still say it.
   const keepParts = async (folder: string, restart: Restart | undefined): Promise<Result<void, StepError>> => {
     if (restart === undefined || !isParted(restart)) return ok(undefined);
@@ -168,12 +182,6 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
     const renewed = whole === undefined ? await renew(folder, path, text.value, restart) : ok([]);
     return renewed.ok ? ok({ again, done: renewed.value }) : renewed;
   };
-  const isOver = ({ id }: Reread): boolean => id !== undefined && over.get(id) === true;
-  // A source with a new name is written into a new folder, and the run that ends then read nothing of the old one.
-  const wasRead = async ({ folder }: Reread): Promise<boolean> => {
-    const state = await files.readText(`${kbRoot}/${sourceFolderOf(folder)}/${STATE_FILE_NAME}`);
-    return state.ok && hasRun(state.value);
-  };
   return {
     renew: async () => {
       refusals.start();
@@ -190,22 +198,25 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
         again = one.value.again;
         done.push(...one.value.done);
       }
+      waiting = again;
       for (const { folder } of again) repairs.rereads(`${kbRoot}/${folder}`, folder.split('/').length > SOURCE_DEPTH);
       return ok(done);
     },
-    ended: ({ id, summary, refusedParts = [] }) => {
-      over.set(id, over.get(id) !== false && summary.failed + refusedParts.length === 0);
+    started: async () => {
+      saved = await timesNow();
+    },
+    ended: async ({ id, summary, refusedParts = [] }) => {
+      if (summary.failed + refusedParts.length > 0) return;
+      const now = await timesNow();
+      const isRead = ({ folder }: Reread): boolean => saved.has(folder) && now.get(folder) !== undefined && now.get(folder) !== saved.get(folder);
+      for (const one of waiting) if (one.id === id && isRead(one)) over.add(one.folder);
     },
     settle: async () => {
       const held = await rereads.load();
-      if (!held.ok || !held.value.some(isOver)) return;
+      if (!held.ok || over.size === 0) return;
       const owed = await chosen.load();
       if (!owed.ok) return;
-      const left: Reread[] = [];
-      for (const one of held.value) {
-        const isRead = isOver(one) && (await wasRead(one));
-        left.push(...(isRead ? stillWaiting(sourceOfKey(owed.value, one.id ?? ''), one) : [one]));
-      }
+      const left = held.value.flatMap((one) => (over.has(one.folder) ? stillWaiting(sourceOfKey(owed.value, one.id ?? ''), one) : [one]));
       await rereads.save(left.filter(({ folder }, at) => left.findIndex((other) => other.folder === folder) === at));
     },
   };
