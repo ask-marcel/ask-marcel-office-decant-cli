@@ -367,20 +367,35 @@ type DriveOutcome = { readonly state: SiteState; readonly summary: RunSummary; r
 // `mended` is how many files of an older version got a part of their text that they lacked.
 type DriveSynced = DriveOutcome & { readonly mended: number };
 
+// The files of a library that lacked a part and are whole by the time it is asked, for a run that ends and for one that
+// stops. `kept` is told the library as it is after each document that is saved.
+const repairsOf = async (
+  deps: SyncSiteDeps,
+  input: ResolvedInput,
+  known: DriveState | undefined
+): Promise<{ readonly repaired: (now: DriveState | undefined) => Promise<number>; readonly kept: (now: DriveState) => void }> => {
+  const shown = await shownLacking(deps.files, known);
+  const repaired = async (now: DriveState | undefined): Promise<number> => countRepaired(deps.files, shown, known, now);
+  let reached = known;
+  input.beforeStop?.({ mended: async () => repaired(reached) });
+  return { repaired, kept: (now) => (reached = now) };
+};
+
 const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveSynced, StepError>> => {
   const queued = await queueWork(deps, input, drive, state, statePath);
   if (!queued.ok) return queued;
   if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
-  const shown = await shownLacking(deps.files, queued.value.state.drives[drive.id]);
-  const done = await processQueue(deps, input, drive, queued.value.state, statePath);
+  const { repaired, kept } = await repairsOf(deps, input, queued.value.state.drives[drive.id]);
+  const done = await processQueue(deps, input, { drive, statePath, kept }, queued.value.state);
   if (!done.ok) return done;
   const carried = await mendDrive(deps, drive.id, done.value);
+  input.beforeStop?.({ mended: async () => carried.mended });
   const stamped = await stampDrive(deps, drive.id, carried.outcome);
   const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
   const { unplaced } = queued.value;
   return ok({
     state: stamped.state,
-    mended: carried.mended + (await countRepaired(deps.files, shown, queued.value.state.drives[drive.id], after)),
+    mended: carried.mended + (await repaired(after)),
     summary: add(stamped.summary, { failed: unplaced.tried }),
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,
@@ -679,7 +694,9 @@ const labelOf = (work: WorkItem): string => (work.kind === 'archive' ? work.item
 // A library the state names no more: nothing is queued for it, and nothing is recorded.
 const EMPTY_DRIVE: DriveState = { name: '', pending: [], items: {}, retry: {} };
 
-const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveOutcome, StepError>> => {
+type Queue = { readonly drive: DriveSummary; readonly statePath: string; readonly kept: (now: DriveState) => void };
+
+const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, { drive, statePath, kept }: Queue, state: SiteState): Promise<Result<DriveOutcome, StepError>> => {
   let current = state;
   let summary = EMPTY;
   let notes = NO_NOTES;
@@ -718,6 +735,7 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, drive: Dri
         return false;
       }
       current = advanced;
+      kept(next);
       summary = add(summary, done.counted);
       notes = mergeNotes(notes, done.notes ?? {});
       return true;

@@ -285,7 +285,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
   was saved as done, and when the run stopped after it (a full disk, a sign-in that ended, a killed run) no
   `problems.jsonl` named it, in this run or a later one. Now its row is in the file before the item is saved, and
-  `kb/_sync-report.md` names it too when the source stops.
+  `kb/_sync-report.md` names it too when the source stops. The line on the screen that says how many files of an older
+  version were read again comes too when the source stops, since no later run says it.
 - A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
   left out. This works in each time zone, also west of UTC.
 - **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:

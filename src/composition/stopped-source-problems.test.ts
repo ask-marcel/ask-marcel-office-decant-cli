@@ -46,8 +46,9 @@ const diskOf = (): Disk => {
 
 // The wired program over chats of one message with a picture that nobody can get. Microsoft gives the messages of
 // the first `gives` chats, and asks the others for a wait of an hour once `late` has begun.
-const update = async ({ files, append }: Disk, gives: number, late: Late, convert: ConvertBytes = async () => ok({ text: 'Hello' })): Promise<void> => {
+const update = async ({ files, append }: Disk, gives: number, late: Late, convert: ConvertBytes = async () => ok({ text: 'Hello' })): Promise<string> => {
   let reads = 0;
+  const prompt = createPromptFake();
   const list: MarcelCommand = {
     execute: async () =>
       ok({ chats: TITLES.map((title) => ({ id: `19:${title}@thread.v2`, title, chatType: 'chat', members: [], lastMessage: { composeTime: LAST } })), hasMoreData: false }),
@@ -64,7 +65,7 @@ const update = async ({ files, append }: Disk, gives: number, late: Late, conver
   const noPicture: MarcelCommand = { execute: async () => err({ type: 'api_error' as const, status: 404, message: 'itemNotFound' }) };
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' }), {
     files,
-    prompt: createPromptFake(),
+    prompt,
     logger: createLoggerFake(),
     mail: createMailReaderFake(),
     group: createGroupReaderFake(),
@@ -81,10 +82,12 @@ const update = async ({ files, append }: Disk, gives: number, late: Late, conver
         'list-teams-chats-with-messages': list,
         'list-teams-chat-history': history,
         'extract-teams-chat-message-images': noPicture,
+        'convert-local-file-to-markdown': { execute: async () => ok({}), executeLocal: async () => ok({ text: 'Yes. Shall we meet?' }) },
       },
     },
   });
   await deps.runSync({ command: 'update', driveIds: [], maxBytes: 1000, dryRun: false, concurrency: 4 });
+  return prompt.shown.join('\n');
 };
 
 const itemsOf = (files: FilesFake): ReadonlyArray<string> => {
@@ -133,5 +136,27 @@ describe('the problems of a source that had to stop', () => {
     expect(new Map(disk.files.written)).toEqual(before);
     expect(itemsOf(disk.files)).toEqual(['a picture of Jane Doe', 'Chat 2', 'Chat 3', 'Chats']);
     expect(reportOf(disk.files).match(/a picture of Jane Doe/g)).toHaveLength(1);
+  });
+
+  it('says how many older files it made whole when it is stopped in the middle of its work', async () => {
+    const disk = diskOf();
+    const late = lateWork();
+    const mail = 'kb/Chats/Old/2026-09-07/Offsite.eml';
+    const day = { file: 'kb/Chats/Old/2026-09-07.md', hash: 'h', messages: 1, held: [mail, `${mail}.md`] };
+    const old = { name: 'Old', folder: 'Old', kind: 'group', lastMessageAt: '', days: { '2026-09-07': day } };
+    disk.files.written.set('kb/Chats/.sync-state.json', JSON.stringify({ ...JSON.parse(serializeChatsState(emptyChatsState())), follow: 'all', zone: 'UTC', chats: { old } }));
+    disk.files.written.set(mail, 'raw');
+    disk.files.written.set(`${mail}.md`, '---\noriginal: ./Offsite.eml\n---\n\nYes.\n\n[Quoted reply chain removed — pass --keep-quoted true to include it]\n');
+    let conversions = 0;
+    const convert: ConvertBytes = async () => {
+      conversions += 1;
+      if (conversions === 1) await late.begin();
+      return ok({ text: 'Hello' });
+    };
+
+    const shown = await update(disk, 1, late, convert);
+    late.end();
+
+    expect(shown).toContain('1 file of Chats, copied before');
   });
 });

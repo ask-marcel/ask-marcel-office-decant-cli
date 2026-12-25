@@ -70,7 +70,6 @@ import type { WriteDown } from './put-aside.ts';
 import { recordAll, recordRows } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
 import { countRepairedCards } from './find-cut-cards.ts';
-import type { CutCards } from './find-cut-cards.ts';
 import { withWholeLists } from './find-cut-events.ts';
 import { mendedRemark } from '../domain/mended-notes.ts';
 
@@ -793,8 +792,8 @@ const askedFor = (state: CalendarState, due: ReadonlyArray<string>, unnamed: Rea
 });
 
 // The line that says how many files that lacked a part are whole now.
-const repairedOf = async (deps: SyncCalendarDeps, cut: CutCards): Promise<Pick<SourceRun, 'remark'>> => {
-  const remark = mendedRemark(await countRepairedCards(deps.files, cut, { before: [], now: [] }), CALENDAR_NAME);
+const repairedOf = async (repaired: () => Promise<number>): Promise<Pick<SourceRun, 'remark'>> => {
+  const remark = mendedRemark(await repaired(), CALENDAR_NAME);
   return remark === undefined ? {} : { remark };
 };
 
@@ -813,6 +812,8 @@ export const createSyncCalendar =
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
     const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
+    const repaired = async (): Promise<number> => countRepairedCards(deps.files, cut, { before: [], now: [] });
+    input.beforeStop?.({ mended: repaired });
     deps.logger.info('calendar.delta', { changed: ids.length, removed: removed.size });
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     const unnamed = unnamedEvents(deps, state, input, delta.value.named).filter((id) => !removed.has(id));
@@ -829,5 +830,5 @@ export const createSyncCalendar =
     deps.progress.done();
     if (!linked.ok) return linked;
     const done = await finish(deps, input, state, linked.value, delta.value.deltaLink);
-    return done.ok ? ok({ ...done.value, ...(await repairedOf(deps, cut)) }) : done;
+    return done.ok ? ok({ ...done.value, ...(await repairedOf(repaired)) }) : done;
   };
