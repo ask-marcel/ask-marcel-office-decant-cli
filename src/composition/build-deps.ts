@@ -378,7 +378,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const htmlToMarkdown = createHtmlToMarkdown(convertBytes);
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget, htmlToMarkdown });
   const syncSite = lastTries.fromZero(
-    createSyncSite({ saveState, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
+    createSyncSite({ saveState, repairs, lastTries, reader, files, convertFile, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, writeDown })
   );
   const listSyncedSources = createListSyncedSources({ files, logger, kbRoot: config.kbRoot });
   const convertAttachment = createConvertAttachment({

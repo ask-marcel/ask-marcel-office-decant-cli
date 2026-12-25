@@ -9,22 +9,26 @@ import type { Unread } from '../domain/retry-ledger.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
 import { holdsRawHtml } from '../domain/saved-mail.ts';
 import type { DriveState } from '../domain/site-state.ts';
+import { hasWrongLetters } from '../domain/wrong-letters.ts';
 import { notFound } from './graph-status.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 
 // The kinds whose original no older version kept beside the note, so only the library has the part left out.
-const KINDS: ReadonlySet<string | undefined> = new Set(['csv', 'eml', 'msg']);
+const KINDS: ReadonlySet<string | undefined> = new Set(['csv', 'eml', 'htm', 'html', 'msg']);
 
 // Version 0.3.0 also lost each text file that a saved mail carried, and its note does not show that, so every saved mail
 // is converted once more.
 const LOST_FILES = 'eml';
 
-const isToMend = (note: string): boolean => oldLosses(note).length > 0 || holdsRawHtml(withoutFrontMatter(note));
+const MAILS: ReadonlySet<string | undefined> = new Set(['eml', 'msg']);
 
-// The documents whose note lacks a part that version 0.3.0 left out, a big table or the quoted earlier mails, or
-// holds a mail as raw HTML. Looked for one time, on the disk. A note that the disk does not give now counts as one,
+const isToMend = (path: string, note: string): boolean =>
+  oldLosses(note).length > 0 || (MAILS.has(extensionOf(path)) && holdsRawHtml(withoutFrontMatter(note))) || hasWrongLetters(path, note);
+
+// The documents whose note lacks a part that version 0.3.0 left out, a big table or the quoted earlier mails,
+// holds a mail as raw HTML, or was read in the wrong character set. Looked for one time, on the disk. A note that the disk does not give now counts as one,
 // since nobody can tell.
 const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promise<ReadonlyArray<string>> => {
   const found: string[] = [];
@@ -32,7 +36,7 @@ const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promi
     const note = noteOf(entry.outputs);
     if (note === undefined || !KINDS.has(extensionOf(entry.path))) continue;
     const text = await files.readText(note);
-    if (text.ok ? extensionOf(entry.path) === LOST_FILES || isToMend(text.value) : text.error.kind !== 'not-found') found.push(id);
+    if (text.ok ? extensionOf(entry.path) === LOST_FILES || isToMend(entry.path, text.value) : text.error.kind !== 'not-found') found.push(id);
   }
   return found;
 };
@@ -41,6 +45,8 @@ export const lackingNotes = async (files: Pick<Files, 'readText'>, known: DriveS
   known.lacking?.filter((id) => known.items[id] !== undefined) ?? lookFor(files, known);
 
 const outputsOf = (known: DriveState | undefined, id: string): ReadonlyArray<string> => known?.items[id]?.outputs ?? [];
+
+const pathOf = (known: DriveState | undefined, id: string): string => known?.items[id]?.path ?? '';
 
 const noteIn = async (files: Pick<Files, 'readText'>, known: DriveState | undefined, id: string): Promise<string | undefined> => {
   const note = noteOf(outputsOf(known, id));
@@ -51,7 +57,7 @@ const noteIn = async (files: Pick<Files, 'readText'>, known: DriveState | undefi
 // The documents to convert once more whose note shows that it lacks a part. Of a saved mail it does not always show.
 export const shownLacking = async (files: Pick<Files, 'readText'>, known: DriveState | undefined): Promise<ReadonlySet<string>> => {
   const shown = new Set<string>();
-  for (const id of known?.lacking ?? []) if (isToMend((await noteIn(files, known, id)) ?? '')) shown.add(id);
+  for (const id of known?.lacking ?? []) if (isToMend(pathOf(known, id), (await noteIn(files, known, id)) ?? '')) shown.add(id);
   return shown;
 };
 
@@ -64,7 +70,7 @@ export const countRepaired = async (files: Pick<Files, 'readText'>, shown: Reado
   let repaired = 0;
   for (const id of done) {
     const note = await noteIn(files, after, id);
-    if (note !== undefined && !isToMend(note)) repaired += 1;
+    if (note !== undefined && !isToMend(pathOf(after, id), note)) repaired += 1;
   }
   return repaired;
 };
