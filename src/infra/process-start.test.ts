@@ -38,8 +38,8 @@ describe('the start of a process', () => {
   it.skipIf(process.platform !== 'linux')('Linux gives it also for a program with a space and a bracket in its name', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'contoso-start-'));
     const program = join(folder, 'a) b (c');
-    symlinkSync('/bin/sleep', program);
-    const child = Bun.spawn([program, '20'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+    symlinkSync(process.execPath, program);
+    const child = Bun.spawn([program, '-e', 'await Bun.sleep(20000)'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
     // The process has the name only after its program is loaded.
     const stat = (): string => readFileSync(`/proc/${child.pid}/stat`, 'utf8');
     for (let waited = 0; waited < 200 && !stat().includes('(a) b (c)'); waited += 1) await Bun.sleep(10);
