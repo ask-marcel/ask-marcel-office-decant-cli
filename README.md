@@ -806,12 +806,16 @@ written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging
 inbox, a To Do list, a Team, the lists of a site and a plan do the same, for example `To Do/Tasks-4f1c09ab/`. Names that
 differ in capitals only count as one name, since Windows and macOS read them as one folder. The source whose id is in the
 `.sync-state.json` of a folder keeps that folder in each later run, also when the other one is deleted or gets a new name.
-The report names the new folder one time. A To Do list that was made again under the name of a deleted one takes over its folder.
+The report of the run that makes the new folder names it. A To Do list that was made again under the name of a deleted one takes over its folder.
 
 ask-marcel-office-sync 0.3.0 had one folder for each name of these five kinds. Two Teams of one name were mixed in one
 folder: the first run of 0.4.0 finds the channels of the second Team by the id in their notes and reads them into its own
-folder, and the notes that they have in the first folder stay there. Of two group inboxes, To Do lists, plans or lists of
-sites, only one is still in the copy, and the notes of the other one, if it had any, are in `_archive/`: choose the missing one again.
+folder, and the notes that they have in the first folder stay there. The report says so.
+
+Two group inboxes, To Do lists, plans or lists of sites of one name took the place of each other. If you chose two of
+them with 0.3.0, you see one folder, for example `Planner/Move/`, with the notes of one of the two. The notes of the other
+one are in `_archive/<day of the run>/Planner/Move/`, or are not there at all. ask-marcel-office-sync does not know the missing
+one any more and does not name it: choose it again, and it gets its own folder. Its old notes stay in `_archive/`.
 
 ### Names on disk
 
