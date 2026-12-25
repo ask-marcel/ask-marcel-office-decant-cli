@@ -25,23 +25,31 @@ const writeLibraryPages = async (deps: SourcePruneDeps, root: string, state: Sit
   }
 };
 
-const libraryPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string, links: LinkHolders | undefined): Promise<SourcePrune> => {
-  const resolved = await resolveSite(deps, { id: source.id, name: source.name, webUrl: source.webUrl ?? '' });
-  const root = `${deps.kbRoot}/${resolved.segment}`;
+const libraryPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string, links: LinkHolders | undefined): Promise<ReadonlyArray<SourcePrune>> => {
+  const placed = await resolveSite(deps, { id: source.id, name: source.name, webUrl: source.webUrl ?? '' });
+  // A state that the disk refuses names nothing to delete, and stays as it is for the next prune.
+  if (!placed.ok) {
+    deps.logger.warn('prune.state-unusable', { path: source.name, cause: placed.error.cause });
+    return [];
+  }
+  const { segment, state } = placed.value;
+  const root = `${deps.kbRoot}/${segment}`;
   const path = `${root}/${STATE_FILE_NAME}`;
-  let current = resolved.state;
-  return {
-    name: source.name,
-    root,
-    units: libraryUnits(current, { kbRoot: deps.kbRoot, source: source.name }, links),
-    owed: current.pruneOwed ?? [],
-    holds: (file) => Object.values(current.drives).some((drive) => Object.values(drive.items).some((entry) => entry.outputs.includes(file))),
-    commit: async (pruned, owed) => {
-      current = withPruneMark(withReachNoted(withoutItems(current, pruned), partsOf(current.drives), deps.reach), limit, owed);
-      return saveState(deps.files, path, serializeSiteState(current));
+  let current = state;
+  return [
+    {
+      name: source.name,
+      root,
+      units: libraryUnits(current, { kbRoot: deps.kbRoot, source: source.name }, links),
+      owed: current.pruneOwed ?? [],
+      holds: (file) => Object.values(current.drives).some((drive) => Object.values(drive.items).some((entry) => entry.outputs.includes(file))),
+      commit: async (pruned, owed) => {
+        current = withPruneMark(withReachNoted(withoutItems(current, pruned), partsOf(current.drives), deps.reach), limit, owed);
+        return saveState(deps.files, path, serializeSiteState(current));
+      },
+      indexes: async () => writeLibraryPages(deps, root, current),
     },
-    indexes: async () => writeLibraryPages(deps, root, current),
-  };
+  ];
 };
 
 // The libraries of the Loop workspaces (`loops`), or of the team sites and the OneDrives, told apart by
@@ -50,5 +58,6 @@ export const libraryPrunes = async (deps: TaskPruneDeps, loops: boolean, limit: 
   const listed = await deps.sources();
   const sites = listed.ok ? listed.value.filter((source) => source.kind === 'site' && (addressKindOf(source.webUrl ?? '') === 'loop') === loops) : [];
   const links = await linkHolders(deps, gone);
-  return Promise.all(sites.map(async (source) => libraryPrune(deps, source, limit, links)));
+  const prunes = await Promise.all(sites.map(async (source) => libraryPrune(deps, source, limit, links)));
+  return prunes.flat();
 };

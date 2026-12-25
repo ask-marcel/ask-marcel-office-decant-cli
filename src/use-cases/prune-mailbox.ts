@@ -26,7 +26,10 @@ export type SourcePruneDeps = {
 // file does not read, since a state written over from a guess would lose what the source holds.
 export const readState = async <S>(deps: SourcePruneDeps, path: string, parse: (raw: unknown) => Result<S, { readonly message: string }>): Promise<S | undefined> => {
   const text = await deps.files.readText(path);
-  if (!text.ok) return undefined;
+  if (!text.ok) {
+    if (text.error.kind !== 'not-found') deps.logger.warn('prune.state-unusable', { path, cause: text.error.kind });
+    return undefined;
+  }
   const raw = parseJson(text.value);
   const state = raw.ok ? parse(raw.value) : raw;
   if (state.ok) return state.value;

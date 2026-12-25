@@ -76,6 +76,7 @@ import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import { heldInPlace, letGo, putAside, putBack, setAside, withEarlier } from './put-aside.ts';
 import { recordAll } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
@@ -164,18 +165,11 @@ const siteRoot = (kbRoot: string, segment: string): string => `${kbRoot}/${segme
 
 const libraryRootOf = (kbRoot: string, segment: string, drive: DriveSummary): string => `${siteRoot(kbRoot, segment)}/${safeSegment(drive.name)}`;
 
-export const loadState = async (files: Files, path: string, site: SiteRef, logger: Logger): Promise<SiteState> => {
-  const text = await files.readText(path);
-  if (!text.ok) return emptySiteState(site);
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return unusable(logger, site, parsed.error.kind);
-  const state = parseSiteState(parsed.value);
-  return state.ok ? state.value : unusable(logger, site, state.error.kind);
-};
-
-const unusable = (logger: Logger, site: SiteRef, cause: string): SiteState => {
-  logger.warn('sync-state.unusable', { siteId: site.id, cause });
-  return emptySiteState(site);
+const loadState = async (deps: ResolveSiteDeps, segment: string, site: SiteRef): Promise<Result<SiteState, StepError>> => {
+  const held = await readState(deps.files, `${siteRoot(deps.kbRoot, segment)}/${STATE_FILE_NAME}`, parseSiteState, ({ kind }) =>
+    deps.logger.warn('sync-state.unusable', { siteId: site.id, cause: kind })
+  );
+  return held.ok ? ok(held.value ?? emptySiteState(site)) : held;
 };
 
 // Two sites can share a display name, so the default path can hold someone else's file: that
@@ -188,14 +182,16 @@ export type ResolvedSite = { readonly segment: string; readonly state: SiteState
 // without owning a converter or a progress bar. `SyncSiteDeps` satisfies it as it stands.
 export type ResolveSiteDeps = { readonly files: Files; readonly logger: Logger; readonly kbRoot: string };
 
-export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise<ResolvedSite> => {
+export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise<Result<ResolvedSite, StepError>> => {
   const category = categoryFolderOf(site.webUrl);
   const defaultSegment = `${category}/${safeSegment(site.name)}`;
-  const defaultState = await loadState(deps.files, `${siteRoot(deps.kbRoot, defaultSegment)}/${STATE_FILE_NAME}`, site, deps.logger);
-  if (!belongsToAnotherSite(defaultState, site)) return { segment: defaultSegment, state: defaultState };
+  const held = await loadState(deps, defaultSegment, site);
+  if (!held.ok) return held;
+  if (!belongsToAnotherSite(held.value, site)) return ok({ segment: defaultSegment, state: held.value });
   deps.logger.warn('sync.site-name-collision', { siteId: site.id, name: site.name });
   const segment = `${category}/${disambiguateSegment(site.name, idHash(site.id))}`;
-  return { segment, state: await loadState(deps.files, `${siteRoot(deps.kbRoot, segment)}/${STATE_FILE_NAME}`, site, deps.logger) };
+  const own = await loadState(deps, segment, site);
+  return own.ok ? ok({ segment, state: own.value }) : own;
 };
 
 // `own` holds the addresses of the signed-in user, in lower case, that tell my changes from others.
@@ -252,7 +248,9 @@ const reachedBack = (state: SiteState, input: SyncSiteInput): SiteState =>
 export const createSyncSite =
   (run: SyncSiteDeps): SyncSite =>
   async (rawInput) => {
-    const resolved = await resolveSite(run, rawInput.site);
+    const placed = await resolveSite(run, rawInput.site);
+    if (!placed.ok) return placed;
+    const resolved = placed.value;
     const deps: SyncSiteDeps = { ...run, lastRun: resolved.state.lastRun };
     const input: ResolvedInput = { ...rawInput, segment: resolved.segment, own: await loadOwnAddresses(deps.files, deps.kbRoot) };
     const statePath = `${siteRoot(deps.kbRoot, resolved.segment)}/${STATE_FILE_NAME}`;
@@ -269,10 +267,8 @@ export const createSyncSite =
       const tried = await syncDrive(deps, { ...input, reported: notes, later }, drive, state, statePath);
       const outcome = unlisted(tried) ? unread(deps, drive, tried.error) : tried;
       if (!outcome.ok) return outcome;
-      if (!tried.ok) {
-        refusedParts.push({ id: drive.id, status: tried.error.status, message: tried.error.message });
-        later = mergeNotes({ ...NO_NOTES, failed: later }, outcome.value.notes).failed;
-      }
+      refusedParts.push(...refusedPartOf(drive, tried));
+      later = laterOf(later, tried, outcome.value.notes);
       state = outcome.value.state ?? state;
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
@@ -289,6 +285,12 @@ export const createSyncSite =
     await writeMembers(deps, input);
     return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...remarkOf(mended, input.site.name), ...refusedOf(refusedParts) });
   };
+
+const refusedPartOf = (drive: DriveSummary, tried: Result<unknown, StepError>): ReadonlyArray<RefusedPart> =>
+  tried.ok ? [] : [{ id: drive.id, status: tried.error.status, message: tried.error.message }];
+
+const laterOf = (later: ReadonlyArray<ReportEntry>, tried: Result<unknown, StepError>, notes: Partial<RunNotes>): ReadonlyArray<ReportEntry> =>
+  tried.ok ? later : mergeNotes({ ...NO_NOTES, failed: later }, notes).failed;
 
 const refusedOf = (refusedParts: ReadonlyArray<RefusedPart>): Pick<SourceRun, 'refusedParts'> => (refusedParts.length === 0 ? {} : { refusedParts });
 
