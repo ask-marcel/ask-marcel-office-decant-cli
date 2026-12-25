@@ -163,22 +163,27 @@ export const mendCarried = async (deps: MendCarriedDeps, files: ReadonlyArray<st
   return { mended, refused: [...new Map(refused.map((one) => [one.note, one])).values()] };
 };
 
-// The tables and the pages that a saved mail carried and that version 0.3.0 read in the wrong character set.
-export const wrongPages = async (files: Pick<Files, 'readText'>, held: ReadonlyArray<string>): Promise<ReadonlyArray<CarriedMail>> => {
+// `isUnread` says that the disk did not give the note, so it was maybe right.
+export type WrongPage = CarriedMail & { readonly isUnread?: true };
+
+// The tables and the pages that a saved mail carried and that version 0.3.0 read in the wrong character set. A note that
+// the disk does not give now counts as one, since nobody can tell.
+export const wrongPages = async (files: Pick<Files, 'readText'>, held: ReadonlyArray<string>): Promise<ReadonlyArray<WrongPage>> => {
   const cards = new Set(cardsOf(held));
-  const wrong: CarriedMail[] = [];
-  for (const page of carriedPagesIn(held)) {
-    const text = cards.has(page.note) ? undefined : await files.readText(page.note);
-    if (text?.ok === true && hasWrongLetters(page.file, text.value)) wrong.push(page);
+  const wrong: WrongPage[] = [];
+  for (const page of carriedPagesIn(held).filter(({ note }) => !cards.has(note))) {
+    const text = await files.readText(page.note);
+    if (text.ok && hasWrongLetters(page.file, text.value)) wrong.push(page);
+    if (!text.ok && text.error.kind !== 'not-found') wrong.push({ ...page, isUnread: true });
   }
   return wrong;
 };
 
-const mendPage = async (deps: MendCarriedDeps, page: CarriedMail): Promise<Mended> => {
+const mendPage = async (deps: MendCarriedDeps, page: WrongPage): Promise<Mended> => {
   const { read, refused } = await readNotes(deps, [page.note]);
   const old = read[0]?.text;
   if (old === undefined) return refused;
-  if (!hasWrongLetters(page.file, old)) return { mended: 1, refused: [] };
+  if (!hasWrongLetters(page.file, old)) return { mended: page.isUnread === true ? 0 : 1, refused: [] };
   const text = await deps.reader.localMarkdown(page.file);
   if (!text.ok) return unread(deps, page.file, text.error.kind);
   return hasWrongLetters(page.file, text.value) ? NOTHING : written(deps, page.note, better(old, text.value));
@@ -186,7 +191,7 @@ const mendPage = async (deps: MendCarriedDeps, page: CarriedMail): Promise<Mende
 
 // The same after the sync, which reads each of these saved mails again whole. The notes of one that is gone at the source
 // are made again from the disk. Both are counted.
-export const mendPages = async (deps: MendCarriedDeps, pages: ReadonlyArray<CarriedMail>): Promise<Mended> => {
+export const mendPages = async (deps: MendCarriedDeps, pages: ReadonlyArray<WrongPage>): Promise<Mended> => {
   const done: Mended[] = [];
   for (const page of pages) done.push(await mendPage(deps, page));
   return together(done);

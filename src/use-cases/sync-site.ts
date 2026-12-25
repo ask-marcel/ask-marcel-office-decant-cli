@@ -53,7 +53,6 @@ import { reachingBack } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
 import { appendReportRun, hasSomethingToReport, partEntries, skipReason, unreadReason } from '../domain/report.ts';
-import type { CarriedMail } from '../domain/carried-mails.ts';
 import type { Manifest, ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
@@ -65,6 +64,7 @@ import { inPool } from './in-pool.ts';
 import { askAgain, countRepaired, lackingNotes, shownLacking } from './lacking-notes.ts';
 import type { AskedAgain } from './lacking-notes.ts';
 import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
+import type { WrongPage } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
 import { saveStateWith } from './paced-states.ts';
@@ -392,7 +392,7 @@ const repairsOf = async (
 
 const outputsIn = (held: DriveState): ReadonlyArray<string> => Object.values(held.items).flatMap((entry) => entry.outputs);
 
-const pagesToMend = async (deps: SyncSiteDeps, held: DriveState | undefined): Promise<ReadonlyArray<CarriedMail>> =>
+const pagesToMend = async (deps: SyncSiteDeps, held: DriveState | undefined): Promise<ReadonlyArray<WrongPage>> =>
   held === undefined || held.carriedMended === true ? [] : wrongPages(deps.files, outputsIn(held));
 
 // The notes of the documents that an older version left without a part, while they are still to be converted again.
@@ -430,7 +430,7 @@ const mendDrive = async (
   deps: SyncSiteDeps,
   driveId: string,
   done: DriveOutcome,
-  pages: ReadonlyArray<CarriedMail>
+  pages: ReadonlyArray<WrongPage>
 ): Promise<{ readonly outcome: DriveOutcome; readonly mended: number }> => {
   const held = done.state.drives[driveId];
   if (held === undefined || held.carriedMended === true) return { outcome: done, mended: 0 };

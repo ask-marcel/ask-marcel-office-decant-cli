@@ -75,7 +75,7 @@ describe('the notes that a repair names in a mailbox and in a group inbox', () =
       expect(new Set(named)).toEqual(new Set([...whole('old'), ...whole('cut'), ...whole('waits')]));
     });
 
-    it(`are only the cut cards, with what they carried, of a thread that was written since and that failed: ${kind}`, async () => {
+    it(`are the note and the cut cards, with what they carried, of a thread that was written since and that failed: ${kind}`, async () => {
       const inside = `${root}/threads/later/_attachments/a/b.csv.md`;
       const zip = `${root}/threads/later/_attachments/a.zip.md`;
       const threads = { later: thread('later', { files: [zip, inside] }), done: thread('done') };
@@ -83,7 +83,7 @@ describe('the notes that a repair names in a mailbox and in a group inbox', () =
       const files = holding(threads, { done: CUT }, { retry, cutAsked: true, carriedMended: true });
       files.written.set(zip, CUT);
 
-      expect(await mended(kind, files, at)).toEqual([zip, inside]);
+      expect(await mended(kind, files, at)).toEqual([`${root}/threads/later/note.md`, zip, inside]);
     });
 
     it(`are all of a thread whose file version 0.3.0 gave up, also after a run that did not write it: ${kind}`, async () => {
@@ -126,7 +126,7 @@ describe('the notes that a repair names in the chats', () => {
     now.chats.lost.days['2026-09-08'].again = undefined;
     files.written.set(at, JSON.stringify(now));
 
-    expect(await mended('chats', files, at)).toEqual([card('cut')]);
+    expect(await mended('chats', files, at)).toEqual([`${root}/cut/2026-09-08.md`, card('cut')]);
   });
 });
 
@@ -142,7 +142,7 @@ describe('the notes that a repair names in the calendar', () => {
   });
   const entry = (attempts: number, asked?: string): unknown => ({ attempts, version: DAY, name: 'a', reason: 'busy', asked });
 
-  it('are all of an event with a cut card or with a file that 0.3.0 gave up, and the cut cards alone of one written since', async () => {
+  it('are all of an event with a cut card or with a file that 0.3.0 gave up, and the note with the cut cards of one written since', async () => {
     const at = 'kb/Calendar/.sync-state.json';
     const events = {
       cut: event('cut'),
@@ -166,6 +166,6 @@ describe('the notes that a repair names in the calendar', () => {
 
     expect(new Set(await run(['cut']))).toEqual(new Set(whole));
     const later = { ...state, wholeLists: true, events: { cut: event('cut', { owed: true }), busy: events.busy }, retry: { cut: entry(1), busy: entry(1) } };
-    expect(await run([], createFilesFake({ texts: { ...texts, [at]: JSON.stringify(later) } }))).toEqual([card('cut')]);
+    expect(await run([], createFilesFake({ texts: { ...texts, [at]: JSON.stringify(later) } }))).toEqual([`${root}/cut.md`, card('cut')]);
   });
 });
