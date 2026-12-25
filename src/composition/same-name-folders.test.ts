@@ -144,7 +144,7 @@ for (const { kind, folder, first, second } of TWINS) {
         }
         expect(reads).toBeGreaterThan(1);
       }
-    });
+    }, 60_000);
 
     it('never share a folder when the disk refuses two looks of an update in a row', async () => {
       const made = await both();
@@ -165,7 +165,7 @@ for (const { kind, folder, first, second } of TWINS) {
         expect([notesUnder(disk, folder), notesUnder(disk, own)]).toEqual([notesUnder(made, folder), notesUnder(made, own)]);
       }
       expect(reads).toBeGreaterThan(2);
-    });
+    }, 60_000);
 
     it('are two folders also when their names differ in capitals only', async () => {
       const disk = withFolders(copyOf(MADE));

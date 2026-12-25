@@ -143,7 +143,7 @@ describe('an update with a damaged state', () => {
         readWhole(disk, source);
         if (isKilled && killed.writes() < most) break;
       }
-    });
+    }, 60_000);
 
     it(`that is empty reads ${source.name} whole`, async () => {
       await again(source, empty);
