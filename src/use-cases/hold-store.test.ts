@@ -55,6 +55,18 @@ describe('one ask-marcel-office-sync process on one knowledge base', () => {
     expect(outcome).toEqual(ok('done'));
   });
 
+  it('a lock that goes before this run can read it is no lock with an empty text: nothing is deleted, and the run takes the store', async () => {
+    const lock = createLockFileFake({ text: lockOf(OTHER_PID) });
+    const read: LockFileFake['read'] = async () => {
+      lock.text = undefined;
+      return lock.read();
+    };
+    const hold = createHoldStore({ lock: { ...lock, read }, alive: () => true, pid: OWN_PID, clock: createClockFake(NOW), kbRoot: 'C:/kb' });
+
+    expect(await hold('prune', async () => lock.text)).toEqual(ok(lockOf(OWN_PID, 'prune', NOW)));
+    expect(lock.removals).toStrictEqual([]);
+  });
+
   it('a lock file that is not a lock record, as one cut by a crash, is taken over', async () => {
     const { worked } = await runWith({ text: '{"pid":' });
 

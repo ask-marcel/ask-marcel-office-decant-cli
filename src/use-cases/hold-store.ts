@@ -59,9 +59,12 @@ const watch = async (deps: HoldStoreDeps, beat: LockBeat, text: string): Promise
 };
 
 // The text of the file, and its record when its run still works. A file that is not a record, or one
-// whose run is gone, holds nothing.
-const readHolder = async (deps: HoldStoreDeps, own: LockRecord): Promise<{ readonly text: string; readonly holder?: LockRecord }> => {
+// whose run is gone, holds nothing. No text: there is no file now, which is not the same as a file with an empty text. Another
+// run can be making its lock at this moment, so there is nothing to delete.
+type Found = { readonly text?: string; readonly holder?: LockRecord };
+const readHolder = async (deps: HoldStoreDeps, own: LockRecord): Promise<Found> => {
   const read = await deps.lock.read();
+  if (!read.ok && read.error.kind === 'not-found') return {};
   const text = read.ok ? read.value : '';
   const held = parseLock(text);
   if (held === undefined) return { text };
@@ -88,6 +91,7 @@ const take = async (deps: HoldStoreDeps, record: LockRecord, tried?: Tried): Pro
   const { text, holder } = await readHolder(deps, record);
   if (holder !== undefined) return refusedBy(deps, holder);
   if (tried !== undefined) return err({ kind: 'held', message: tried.failure ?? `another process made ${deps.kbRoot}/${LOCK_FILE} at the same moment` });
+  if (text === undefined) return take(deps, record, {});
   const removed = await deps.lock.remove(text, record.mark?.where);
   return take(deps, record, removed.ok ? {} : { failure: `ask-marcel-office-sync cannot take over ${deps.kbRoot}/${LOCK_FILE}: ${removed.error.message}` });
 };
