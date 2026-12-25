@@ -55,7 +55,8 @@ type Section = { readonly headers: Headers; readonly body: string };
 
 const HEADER_LINE = /^[!-9;-~]+:/m;
 
-// Words before the first empty line that hold no header are words of the message, so all of it is its body.
+// Words before the first empty line that hold no header are words of the message, so all of it is its body. Words such
+// as `Lunch: noon` look like a header and are taken for one.
 const sectionOf = (raw: string): Section => {
   const found = HEADER_BREAK.exec(raw);
   const head = raw.slice(0, found?.index ?? 0);
@@ -65,8 +66,11 @@ const sectionOf = (raw: string): Section => {
 
 const EMPTY_LINE = /^\r?\n/;
 
-// A part has no headers when an empty line comes first, whatever its text looks like.
-const partOf = (raw: string): Section => (EMPTY_LINE.test(raw) ? { headers: [], body: raw.replace(EMPTY_LINE, '') } : sectionOf(raw));
+// A part has no headers when an empty line comes first, unless the next line is a header of a part: some programs write
+// an empty line too many before the headers.
+const NO_HEADERS = /^\r?\n(?!content-[a-z-]+:)/i;
+
+const partOf = (raw: string): Section => (NO_HEADERS.test(raw) ? { headers: [], body: raw.replace(EMPTY_LINE, '') } : sectionOf(raw));
 
 // The parts between one boundary and the next. Split on the delimiter as the text it is: a boundary
 // is chosen by the sending client and routinely carries `=`, `_`, `+` and `.`, which a pattern built
