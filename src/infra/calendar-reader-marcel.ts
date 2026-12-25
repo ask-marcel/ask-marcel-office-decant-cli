@@ -77,12 +77,13 @@ export const createCalendarReaderFromCall = (call: MarcelCall, convertBytes?: Co
     // With its metadata, the way a mail attachment is converted, so the library's own stamp on the
     // text says what it converted; the document drops that stamp for one of its own. The library has no
     // command for the bytes of one attachment of an event, so the event is read with all of them.
-    attachmentMarkdown: async (eventId, attachmentId) => {
+    attachmentMarkdown: async (eventId, attachmentId, onBytes) => {
       if (convertBytes === undefined) return markdownFromGraph(eventId, attachmentId);
       const raw = await call('get-calendar-event', { eventId, select: 'id', expand: 'attachments' });
       if (!raw.ok) return raw;
       const file = fileOnEvent(raw.value, attachmentId);
       if (file === undefined) return markdownFromGraph(eventId, attachmentId, KEEP_QUOTED);
+      onBytes?.(file.bytes);
       return textOfFile(await convertBytes(file.bytes, file.name, { includeMetadata: 'true', ...quotedPart(file.name) }));
     },
     // Read whole before it is handed back: half an agenda would read as occurrences that are gone.
