@@ -94,7 +94,7 @@ describe('keeping what was attached to a mail', () => {
   it('a Word attachment lands as markdown beside the conversation', async () => {
     const { outcome, files } = await run();
 
-    expect(outcome).toEqual({ kind: 'converted', outputs: [`${FOLDER}/Contrat.docx.md`], primary: `${FOLDER}/Contrat.docx.md`, media: [] });
+    expect(outcome).toEqual({ kind: 'converted', outputs: [`${FOLDER}/Contrat.docx`, `${FOLDER}/Contrat.docx.md`], primary: `${FOLDER}/Contrat.docx.md`, media: [] });
     expect(files.written.get(`${FOLDER}/Contrat.docx.md`)).toContain('converted att1');
   });
 
@@ -616,7 +616,12 @@ describe('keeping what was attached to a mail', () => {
   it('an attachment whose name the filesystem cannot hold is made safe first', async () => {
     const { outcome } = await run({ name: 'Q1/Q2: budget.docx' });
 
-    expect(outcome).toEqual({ kind: 'converted', outputs: [`${FOLDER}/Q1_Q2_ budget.docx.md`], primary: `${FOLDER}/Q1_Q2_ budget.docx.md`, media: [] });
+    expect(outcome).toEqual({
+      kind: 'converted',
+      outputs: [`${FOLDER}/Q1_Q2_ budget.docx`, `${FOLDER}/Q1_Q2_ budget.docx.md`],
+      primary: `${FOLDER}/Q1_Q2_ budget.docx.md`,
+      media: [],
+    });
   });
 
   it('a deck attachment keeps the text read from it rather than a note', async () => {

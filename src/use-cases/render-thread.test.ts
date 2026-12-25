@@ -137,6 +137,7 @@ describe('writing one conversation as one file', () => {
     const linked = `kb/Mailbox/threads/${THREAD_FOLDER}/_linked`;
 
     expect(outcome?.kind === 'rendered' && outcome.thread.record.files).toEqual([
+      `${ATTACHMENTS_STORE}/Contrat.docx`,
       `${ATTACHMENTS_STORE}/Contrat.docx.md`,
       `${ATTACHMENTS_STORE}/Enorme.docx.md`,
       `${linked}/Budget.xlsx.md`,
@@ -250,8 +251,8 @@ describe('writing one conversation as one file', () => {
     expect(card).toContain('filename: Contrat.docx');
     expect(card).toContain('sender: Jane Doe');
     expect(card).toContain('converted att1');
-    // A document is read and its own copy dropped, so there is nothing else for the card to name.
-    expect(card).not.toContain('original:');
+    // A Word document is kept beside its card, and the card names it.
+    expect(card).toContain('original: Contrat.docx');
   });
 
   // The case that decides where cards are written. The conversion is short-circuited for a content

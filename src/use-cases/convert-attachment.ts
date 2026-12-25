@@ -1,4 +1,4 @@
-import { embedsImages, nameCopies, planFile } from '../domain/conversion-plan.ts';
+import { embedsImages, keepsOriginal, nameCopies, planFile } from '../domain/conversion-plan.ts';
 import type { ConversionRoute } from '../domain/conversion-plan.ts';
 import type { DocumentStamp } from '../domain/kb-document.ts';
 import { renderCalendar } from '../domain/icalendar.ts';
@@ -68,6 +68,8 @@ export type ConvertAttachmentInput = {
   readonly rendered?: string;
   // The text of the message that carried it, which an invitation often says again.
   readonly mail?: string;
+  // The file itself, when the caller had to fetch it to know its content address.
+  readonly bytes?: Uint8Array;
   // The thread has a card of this file from an earlier write, which may hold more than this reading.
   readonly held?: boolean;
 };
@@ -120,8 +122,7 @@ const imagesFailed = (context: Context, what: 'pictures' | 'pages', error: MailR
   context.deps.logger.warn('images.failed', { attachmentId: context.input.attachment.id, filename: context.input.attachment.name, cause: error.kind });
 };
 
-// A Word or Excel file keeps no copy you can look at, so a diagram inside one survives nowhere but
-// the extraction. A picture read that fails costs the pictures and not the text: the document is the
+// A diagram inside a Word or Excel file can be looked at only in Office, so it is taken out of the file. A picture read that fails costs the pictures and not the text: the document is the
 // point, and what is missing is named so that a later write asks for it again.
 const withImages = async (context: Context, body: string): Promise<Result<{ readonly body: string; readonly paths: ReadonlyArray<string> }, FilesError>> => {
   if (!embedsImages(context.name)) return ok({ body, paths: [] });
@@ -168,7 +169,7 @@ const asMarkdown = async (context: Context): Promise<AttachmentOutcome> => {
   if (!converted.ok) return failure(converted.error);
   const body = readOrSaid(converted.value, { name: context.name, size: context.input.attachment.size });
   context.tooLarge.push(...largeSheets(body));
-  return context.tooLarge.length === 0 ? writeAlone(context, body) : writeWithFile(context, body);
+  return context.tooLarge.length > 0 || keepsOriginal(context.name) ? writeWithFile(context, body) : writeAlone(context, body);
 };
 
 const writeAlone = async (context: Context, body: string): Promise<AttachmentOutcome> => {
@@ -176,9 +177,13 @@ const writeAlone = async (context: Context, body: string): Promise<AttachmentOut
   return written.ok ? converted_(written.value) : failure(written.error);
 };
 
-// A CSV whose table is too large for its note is kept beside it, for the table is nowhere else.
+const bytesOf = async (context: Context): Promise<Result<Uint8Array, MailReaderError>> =>
+  context.input.bytes === undefined ? context.deps.reader.attachmentBytes(context.input.messageId, context.input.attachment.id) : ok(context.input.bytes);
+
+// A Word file is kept beside its note, for a note cannot hold all of it, and so is a CSV whose table is too
+// large for a note.
 const writeWithFile = async (context: Context, body: string): Promise<AttachmentOutcome> => {
-  const raw = await context.deps.reader.attachmentBytes(context.input.messageId, context.input.attachment.id);
+  const raw = await bytesOf(context);
   if (!raw.ok) {
     context.lost.push(`the file could not be kept: ${raw.error.kind}: ${raw.error.message}`);
     return writeAlone(context, body);

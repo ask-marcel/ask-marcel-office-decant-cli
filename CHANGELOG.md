@@ -188,6 +188,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The comments, headers, footers and deleted tracked text of an Office file are in more notes.** A note of a library or of
   a mail always had them. Now they are also in the note of a file in a group inbox post, in a zip and in a saved mail. A note
   that is already written gets this when the file changes.
+- **A Word file (`.docx`, `.docm`, `.doc`) stays beside its note.** A note does not hold a chart, a SmartArt drawing, a formula
+  or whether a box is ticked, and before only the note was in the copy. This is for new files and for files that change, in a
+  library, behind a link, and on a mail, a group inbox post or a chat message. The copy gets larger. A file that
+  is already copied keeps its note alone until it changes: the first update does not download all your Word files. Not kept are
+  a file that a password closes, a damaged file, and a file inside an Outlook file (`.msg`) or inside a mail that is attached
+  to another mail. When Microsoft refuses the file itself, the note comes and the next run asks for the file again.
 - **The note of a calendar file (`.ics`) has more of what a person wrote in it.** Now it also gives the description, the link,
   the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they
   were missing without a word, and the file is not kept. When the mail or the event that brought it surely has the

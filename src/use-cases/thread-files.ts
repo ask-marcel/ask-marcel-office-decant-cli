@@ -128,14 +128,14 @@ const SHARED_LINK = 'a link to a shared file, not the file: when the message tex
 // and handed on, so the conversion does not ask for it a second time.
 // A file with bytes is also named by what it is: a picture whose bytes say another kind than its name
 // takes the extension of that kind.
-type Addressed = { readonly hash: string; readonly rendered?: string; readonly name?: string };
+type Addressed = { readonly hash: string; readonly rendered?: string; readonly bytes?: Uint8Array; readonly name?: string };
 
 type ReadAddress = Result<Addressed, MailReaderError>;
 
 const addressOf = async (deps: FileDeps, messageId: string, attachment: MailAttachment): Promise<ReadAddress> => {
   if (attachment.kind !== 'item') {
     const raw = await deps.reader.attachmentBytes(messageId, attachment.id);
-    return raw.ok ? ok({ hash: contentHash(raw.value), name: namedForBytes(attachment.name, raw.value) }) : raw;
+    return raw.ok ? ok({ hash: contentHash(raw.value), name: namedForBytes(attachment.name, raw.value), bytes: raw.value }) : raw;
   }
   const rendered = await deps.reader.attachmentMarkdown(messageId, attachment.id);
   return rendered.ok ? ok({ hash: contentHash(new TextEncoder().encode(rendered.value)), rendered: rendered.value }) : rendered;
@@ -262,6 +262,7 @@ const freshOf = (place: FilePlace, placing: Placing, arrived: Arrived, seen: Att
     hash: address.hash,
     inline: isInlinePicture(arrival.attachment),
     rendered: address.rendered,
+    bytes: address.bytes,
     held: isHeld(seen, arrival, asName),
   };
 };
@@ -340,19 +341,20 @@ type Fresh = {
   readonly hash: string;
   readonly inline: boolean;
   readonly rendered: string | undefined;
+  readonly bytes: Uint8Array | undefined;
   readonly held: boolean;
 };
 
 // Converted once, then recorded in the store it belongs to: the mailbox's for a picture, the
 // thread's for anything else.
 const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<string, AttachmentRecord>, fresh: Fresh): Promise<Placed> => {
-  const { messageId, mail, attachment, sentAs, stamp, asName, hash, inline, rendered, held } = fresh;
+  const { messageId, mail, attachment, sentAs, stamp, asName, hash, inline, rendered, bytes, held } = fresh;
   const folder = inline ? `${place.mailboxRoot}/${INLINE_FOLDER}` : `${place.here}/${ATTACHMENTS_FOLDER}`;
   // A shared folder needs names that cannot collide across every thread that writes into it, which
   // is what the content address gives. Inside one thread only a same-name-different-content pair
   // needs separating, and a number says that more plainly than ten hex.
   const storedAs = inline ? disambiguateSegment(attachment.name, hash) : asName;
-  const outcome = await deps.convertAttachment({ messageId, mail, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline, held });
+  const outcome = await deps.convertAttachment({ messageId, mail, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, bytes, textOnly: inline, held });
   if (outcome.kind === 'skipped') return { asName, paths: [], skipped: { path: sentAs, reason: skipReason(outcome.reason, place.maxBytes, attachment.name) } };
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
   into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };
