@@ -20,7 +20,6 @@ import type { PeopleState, PersonRecord, PlannedPerson } from '../domain/people-
 import type { Person } from '../domain/person.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -28,6 +27,7 @@ import type { PeopleReader } from './ports/people-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { TeamReader } from './ports/team-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -79,15 +79,11 @@ const failed = (step: string, cause: string, message: string): Result<never, Ste
 
 export const peopleRoot = (kbRoot: string): string => `${kbRoot}/${PEOPLE_NAME}`;
 
-const loadState = async (deps: SyncPeopleDeps, path: string): Promise<PeopleState> => {
-  const text = await deps.files.readText(path);
-  if (!text.ok) return emptyPeopleState();
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return emptyPeopleState();
-  const state = parsePeopleState(parsed.value);
-  if (state.ok) return state.value;
-  deps.logger.warn('people-state.unreadable', { cause: state.error.message });
-  return emptyPeopleState();
+const loadState = async (deps: SyncPeopleDeps): Promise<Result<PeopleState, StepError>> => {
+  const held = await readState(deps.files, `${peopleRoot(deps.kbRoot)}/${PEOPLE_STATE_FILE}`, parsePeopleState, ({ message }) =>
+    deps.logger.warn('people-state.unreadable', { cause: message })
+  );
+  return held.ok ? ok(held.value ?? emptyPeopleState()) : held;
 };
 
 // Everyone the rosters name, by user id: the name the roster gave them, which is what a person who
@@ -323,7 +319,9 @@ const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: Peop
 export const createSyncPeople =
   (run: SyncPeopleDeps): SyncPeople =>
   async (input) => {
-    const state: PeopleState = { ...(await loadState(run, `${peopleRoot(run.kbRoot)}/${PEOPLE_STATE_FILE}`)), version: PEOPLE_STATE_VERSION };
+    const held = await loadState(run);
+    if (!held.ok) return held;
+    const state: PeopleState = { ...held.value, version: PEOPLE_STATE_VERSION };
     const deps: SyncPeopleDeps = { ...run, lastRun: state.lastRun };
     const listed = await rosters(deps);
     if (!listed.ok) return listed;

@@ -9,7 +9,6 @@ import { ok } from '../domain/result.ts';
 import { isPeopleList, isShownColumn, listFingerprint } from '../domain/sharepoint-list.ts';
 import type { ListColumn, ListItem, SharePointList } from '../domain/sharepoint-list.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { ListReader } from './ports/list-reader.ts';
@@ -17,6 +16,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, isLeftAlone, nextAttempt, recordAttempt, triedReads } from '../domain/retry-ledger.ts';
@@ -79,14 +79,11 @@ const rootsOf = (deps: SyncListsDeps, site: SyncListsInput['site']): Roots => ({
 
 // No state file is the first run; one that will not parse, as JSON or as a state, is started over
 // with a warning, since the run then rewrites every table and a person should know why.
-const loadState = async (deps: SyncListsDeps, roots: Roots, site: SyncListsInput['site']): Promise<ListsState> => {
-  const text = await deps.files.readText(`${roots.root}/${LISTS_STATE_FILE}`);
-  if (!text.ok) return emptyListsState(site.id, site.name);
-  const parsed = parseJson(text.value);
-  const state = parsed.ok ? parseListsState(parsed.value) : parsed;
-  if (state.ok) return state.value;
-  deps.logger.warn('lists-state.unreadable', { site: site.id, cause: state.error.message });
-  return emptyListsState(site.id, site.name);
+const loadState = async (deps: SyncListsDeps, roots: Roots, site: SyncListsInput['site']): Promise<Result<ListsState, StepError>> => {
+  const held = await readState(deps.files, `${roots.root}/${LISTS_STATE_FILE}`, parseListsState, ({ message }) =>
+    deps.logger.warn('lists-state.unreadable', { site: site.id, cause: message })
+  );
+  return held.ok ? ok(held.value ?? emptyListsState(site.id, site.name)) : held;
 };
 
 // A list read whole: its columns and every row, with the fingerprint that says whether the table on
@@ -300,7 +297,9 @@ export const createSyncLists =
   (run: SyncListsDeps): SyncLists =>
   async (input) => {
     const roots = rootsOf(run, input.site);
-    const state: ListsState = { ...(await loadState(run, roots, input.site)), version: LISTS_STATE_VERSION };
+    const held = await loadState(run, roots, input.site);
+    if (!held.ok) return held;
+    const state: ListsState = { ...held.value, version: LISTS_STATE_VERSION };
     const deps: SyncListsDeps = { ...run, lastRun: state.lastRun };
     const listed = await deps.reader.lists(input.site.id);
     if (!listed.ok) return refusedStep('listLists', listed.error);

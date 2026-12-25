@@ -12,13 +12,13 @@ import { agesOf, prunedTodo, todoAge } from '../domain/prune-tasks.ts';
 import { TODO_STATE_VERSION, emptyTodoState, parseTodoState, serializeTodoState, taskMarks, todoRootName, todoWorklist, withTask, withoutTask } from '../domain/todo-state.ts';
 import type { PlannedTask, TaskRecord, TodoState } from '../domain/todo-state.ts';
 import type { TodoTask } from '../domain/todo-task.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -75,19 +75,14 @@ const failed = (step: string, cause: string, message: string): Result<never, Ste
 
 export const todoRoot = (kbRoot: string, name: string): string => `${kbRoot}/${todoRootName(name)}`;
 
-const loadState = async (deps: SyncTodoDeps, path: string, list: TodoList): Promise<TodoState> => {
-  const text = await deps.files.readText(path);
-  if (!text.ok) return emptyTodoState(list.id, list.name);
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return emptyTodoState(list.id, list.name);
-  const state = parseTodoState(parsed.value);
+// A state this code cannot use is left where it is and started over in memory, never written back over: the documents
+// on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
+// it cannot account for.
+const loadState = async (deps: SyncTodoDeps, path: string, list: TodoList): Promise<Result<TodoState, StepError>> => {
+  const held = await readState(deps.files, path, parseTodoState, ({ message }) => deps.logger.warn('todo-state.unreadable', { list: list.id, cause: message }));
+  if (!held.ok) return held;
   // The list travels in from the run: one made again under the same name takes over the folder.
-  if (state.ok) return { ...state.value, source: { kind: 'todo', id: list.id, name: list.name } };
-  // A state this code cannot read is left where it is and started over in memory, never written back
-  // over: the documents on disk are the valuable half, and a run that cannot read its own notes
-  // should re-file them rather than delete what it cannot account for.
-  deps.logger.warn('todo-state.unreadable', { list: list.id, cause: state.error.message });
-  return emptyTodoState(list.id, list.name);
+  return ok(held.value === undefined ? emptyTodoState(list.id, list.name) : { ...held.value, source: { kind: 'todo', id: list.id, name: list.name } });
 };
 
 type Done = {
@@ -306,7 +301,9 @@ export const createSyncTodo =
   (run: SyncTodoDeps): SyncTodo =>
   async (input) => {
     const roots: Roots = { root: todoRoot(run.kbRoot, input.list.name) };
-    const loaded = await loadState(run, `${roots.root}/${TODO_STATE_FILE}`, input.list);
+    const held = await loadState(run, `${roots.root}/${TODO_STATE_FILE}`, input.list);
+    if (!held.ok) return held;
+    const loaded = held.value;
     const deps: SyncTodoDeps = { ...run, lastRun: loaded.lastRun };
     const listed = await tasksOf(deps, input);
     if (!listed.ok) return refusedStep('listTasks', listed.error);

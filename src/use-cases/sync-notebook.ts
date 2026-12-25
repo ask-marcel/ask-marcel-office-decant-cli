@@ -20,7 +20,6 @@ import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -28,6 +27,7 @@ import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
 import { clearAttempt, gaveUpNotes, givenUpNotes, heldAttempts, isGivenUp, lastAsked, nextAttempt, recordAttempt, triedReads, withRefusedDays } from '../domain/retry-ledger.ts';
@@ -86,14 +86,10 @@ type Roots = { readonly root: string };
 
 const rootsFor = (kbRoot: string, segment: string): Roots => ({ root: `${kbRoot}/${segment}` });
 
-const readState = async (deps: SyncNotebookDeps, root: string): Promise<Result<NotebookState, StepError> | undefined> => {
-  const text = await deps.files.readText(`${root}/${NOTEBOOK_STATE_FILE}`);
-  if (!text.ok) return undefined;
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return undefined;
-  const state = parseNotebookState(parsed.value);
-  return state.ok ? state : failed('parseState', state.error.kind, state.error.message);
-};
+const loadState = async (deps: SyncNotebookDeps, root: string, notebook: Notebook): Promise<Result<NotebookState | undefined, StepError>> =>
+  readState(deps.files, `${root}/${NOTEBOOK_STATE_FILE}`, parseNotebookState, ({ message }) =>
+    deps.logger.warn('notebook-state.unreadable', { notebook: notebook.id, cause: message })
+  );
 
 type Resolved = { readonly roots: Roots; readonly state: NotebookState };
 
@@ -101,18 +97,14 @@ type Resolved = { readonly roots: Roots; readonly state: NotebookState };
 // sites can share a name), so a folder already claimed by another notebook's state is left to it
 // and this one takes the id-suffixed folder a site does in the same case. A state this code cannot
 // read is left where it is and started over in memory, never written back over.
-const resolve = async (deps: SyncNotebookDeps, notebook: Notebook): Promise<Resolved> => {
+const resolve = async (deps: SyncNotebookDeps, notebook: Notebook): Promise<Result<Resolved, StepError>> => {
   const plain = rootsFor(deps.kbRoot, notebookRootName(notebook.name));
-  const held = await readState(deps, plain.root);
-  if (held === undefined) return { roots: plain, state: emptyNotebookState(notebook) };
-  if (held.ok && held.value.source.id === notebook.id) return { roots: plain, state: held.value };
-  if (held.ok) {
-    const own = rootsFor(deps.kbRoot, notebookRootName(disambiguateSegment(notebook.name, idHash(notebook.id))));
-    const state = await readState(deps, own.root);
-    return { roots: own, state: state?.ok === true ? state.value : emptyNotebookState(notebook) };
-  }
-  deps.logger.warn('notebook-state.unreadable', { notebook: notebook.id, cause: held.error.message });
-  return { roots: plain, state: emptyNotebookState(notebook) };
+  const held = await loadState(deps, plain.root, notebook);
+  if (!held.ok) return held;
+  if (held.value === undefined || held.value.source.id === notebook.id) return ok({ roots: plain, state: held.value ?? emptyNotebookState(notebook) });
+  const own = rootsFor(deps.kbRoot, notebookRootName(disambiguateSegment(notebook.name, idHash(notebook.id))));
+  const state = await loadState(deps, own.root, notebook);
+  return state.ok ? ok({ roots: own, state: state.value ?? emptyNotebookState(notebook) }) : state;
 };
 
 type Listing = {
@@ -361,7 +353,9 @@ const writePages = async (
 export const createSyncNotebook =
   (run: SyncNotebookDeps): SyncNotebook =>
   async (input) => {
-    const { roots, state } = await resolve(run, input.notebook);
+    const resolved = await resolve(run, input.notebook);
+    if (!resolved.ok) return resolved;
+    const { roots, state } = resolved.value;
     const deps: SyncNotebookDeps = { ...run, lastRun: state.lastRun };
     const sections = await deps.reader.sections(input.notebook);
     if (!sections.ok) return refusedStep('listSections', sections.error);

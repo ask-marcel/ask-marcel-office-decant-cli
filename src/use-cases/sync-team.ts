@@ -25,7 +25,6 @@ import {
   withoutPost,
 } from '../domain/team-state.ts';
 import type { ChannelState, PlannedPost, PostRecord, TeamState } from '../domain/team-state.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import { latestById, widens } from '../domain/sync-window.ts';
 import { reachingBack } from '../domain/prune-mark.ts';
 import { saveStateWith } from './paced-states.ts';
@@ -36,6 +35,7 @@ import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { ChannelSummary, CutPost, PostsDelta, TeamReader, TeamReaderError, TeamSummary } from './ports/team-reader.ts';
 import type { RefusedPart, RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -122,18 +122,14 @@ const channelRoots = (deps: SyncTeamDeps, team: TeamSummary, channel: ChannelSum
   root: `${teamRoot(deps.kbRoot, team.name)}/${safeSegment(channel.name)}`,
 });
 
-const loadState = async (deps: SyncTeamDeps, path: string, team: TeamSummary): Promise<TeamState> => {
-  const text = await deps.files.readText(path);
-  if (!text.ok) return emptyTeamState(team.id, team.name);
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return emptyTeamState(team.id, team.name);
-  const state = parseTeamState(parsed.value);
-  if (state.ok) return state.value;
-  // Left where it is and started over in memory, never written back over: the documents on disk are
-  // the valuable half, and a run that cannot read its own notes should re-file them rather than
-  // delete what it cannot account for.
-  deps.logger.warn('team-state.unreadable', { team: team.id, cause: state.error.message });
-  return emptyTeamState(team.id, team.name);
+// A state this code cannot use is left where it is and started over in memory, never written back over: the documents
+// on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
+// it cannot account for.
+const loadState = async (deps: SyncTeamDeps, team: TeamSummary): Promise<Result<TeamState, StepError>> => {
+  const held = await readState(deps.files, `${teamRoot(deps.kbRoot, team.name)}/${TEAM_STATE_FILE}`, parseTeamState, ({ message }) =>
+    deps.logger.warn('team-state.unreadable', { team: team.id, cause: message })
+  );
+  return held.ok ? ok(held.value ?? emptyTeamState(team.id, team.name)) : held;
 };
 
 type Done = {
@@ -673,7 +669,9 @@ export const createSyncTeam =
   (run: SyncTeamDeps): SyncTeam =>
   async (input) => {
     if (input.channels.length === 0) return failed('sync', 'no-channel', `no channel chosen for ${input.team.name}`);
-    const loaded = withinReach(await loadState(run, `${teamRoot(run.kbRoot, input.team.name)}/${TEAM_STATE_FILE}`, input.team), input);
+    const held = await loadState(run, input.team);
+    if (!held.ok) return held;
+    const loaded = withinReach(held.value, input);
     const deps: SyncTeamDeps = { ...run, lastRun: loaded.lastRun };
     const done = await syncChannels(deps, input, { ...loaded, version: TEAM_STATE_VERSION });
     if (!done.ok) return done;

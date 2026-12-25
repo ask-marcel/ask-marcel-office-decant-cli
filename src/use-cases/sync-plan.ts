@@ -31,6 +31,7 @@ import type { PlanReader } from './ports/plan-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { REPORT_FILE_NAME, writeReport } from './sync-site.ts';
 import { CURSOR_FILE_NAME } from './cursor-files.ts';
@@ -157,14 +158,12 @@ const leaveFolder = async (deps: SyncPlanDeps, former: Roots): Promise<void> => 
 
 // No state file is the first run; one that will not parse, as JSON or as a state, is started over
 // with a warning. The plan travels in from the run, so a renamed plan is recorded under its name.
-const loadState = async (deps: SyncPlanDeps, roots: Roots, plan: Plan): Promise<PlanState> => {
-  const text = await deps.files.readText(`${roots.root}/${PLAN_STATE_FILE}`);
-  if (!text.ok) return emptyPlanState(plan);
-  const parsed = parseJson(text.value);
-  const state = parsed.ok ? parsePlanState(parsed.value) : parsed;
-  if (state.ok) return { ...state.value, plan, source: { kind: 'plan', id: plan.id, name: plan.title } };
-  deps.logger.warn('plan-state.unreadable', { plan: plan.id, cause: state.error.message });
-  return emptyPlanState(plan);
+const loadState = async (deps: SyncPlanDeps, roots: Roots, plan: Plan): Promise<Result<PlanState, StepError>> => {
+  const held = await readState(deps.files, `${roots.root}/${PLAN_STATE_FILE}`, parsePlanState, ({ message }) =>
+    deps.logger.warn('plan-state.unreadable', { plan: plan.id, cause: message })
+  );
+  if (!held.ok) return held;
+  return ok(held.value === undefined ? emptyPlanState(plan) : { ...held.value, plan, source: { kind: 'plan', id: plan.id, name: plan.title } });
 };
 
 const inWindows = async <T, U>(items: ReadonlyArray<T>, size: number, each: (item: T) => Promise<U>): Promise<ReadonlyArray<U>> => {
@@ -461,14 +460,21 @@ const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Boar
   return lack;
 };
 
+// A plan renamed reads its state where its files are, and places every task under the new title.
+const openPlan = async (deps: SyncPlanDeps, input: SyncPlanInput): Promise<Result<Placed & { readonly loaded: PlanState }, StepError>> => {
+  const where = await placedOf(deps, input);
+  if (!where.ok) return where;
+  const { roots, former, recorded } = where.value;
+  const held = await loadState(deps, former ?? roots, recorded);
+  return held.ok ? ok({ ...where.value, loaded: { ...held.value, version: PLAN_STATE_VERSION } }) : held;
+};
+
 export const createSyncPlan =
   (run: SyncPlanDeps): SyncPlan =>
   async (input) => {
-    const where = await placedOf(run, input);
-    if (!where.ok) return where;
-    // A plan renamed reads its state where its files are, and places every task under the new title.
-    const { roots, former } = where.value;
-    const loaded: PlanState = { ...(await loadState(run, former ?? roots, where.value.recorded)), version: PLAN_STATE_VERSION };
+    const opened = await openPlan(run, input);
+    if (!opened.ok) return opened;
+    const { roots, former, loaded } = opened.value;
     const deps: SyncPlanDeps = { ...run, lastRun: loaded.lastRun };
     const read = await listed(deps, input.plan);
     if (!read.ok) return read;
