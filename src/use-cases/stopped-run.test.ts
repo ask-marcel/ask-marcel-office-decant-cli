@@ -9,7 +9,7 @@ import { openFirstCopy } from './first-copy.ts';
 import type { SettledRun } from './first-copy.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
 import type { StepError } from './ports/step-error.ts';
-import { namingRun } from './stopped-run.ts';
+import { namingRun, stoppedWith } from './stopped-run.ts';
 import type { SourceRun } from './sync-site.ts';
 
 const SITE: ChosenSource = { kind: 'site', id: 'site-1', name: 'Northwind', parts: [{ id: 'd1', name: 'Documents' }] };
@@ -87,6 +87,30 @@ describe('a source of the first copy that was refused for the last time', () => 
     await settleOn('2026-12-03', record);
 
     expect(given).toEqual([[], ['Northwind']]);
+  });
+});
+
+describe('what a source that stopped takes with its error', () => {
+  const OWN = { kind: 'mailbox', source: 'Mailbox' } as const;
+  const PART = { path: 'Costs.xlsx', reason: 'its pictures were left in the file' };
+
+  it('is what it recorded, then the notes of its other work, and the sum of the files it made whole', async () => {
+    const beside = [{ mended: async () => 2, notes: { failed: [PART] } }, { notes: { skipped: [PART], givenUp: [PART] } }, { mended: async () => 1 }];
+
+    expect(await stoppedWith(SAVED, OWN, beside)).toEqual({
+      mended: 3,
+      saved: { ...SAVED, notes: { ...SAVED.notes, skipped: [LOCKED, PART], failed: [PART], givenUp: [LOST, PART] } },
+    });
+  });
+
+  it.each(['skipped', 'failed', 'givenUp'] as const)('is the notes of its other work alone when it recorded nothing: %s', async (list) => {
+    const notes = { skipped: [], failed: [], givenUp: [], archived: [], [list]: [PART] };
+
+    expect(await stoppedWith(undefined, OWN, [{ notes: { [list]: [PART] } }])).toStrictEqual({ saved: { ...OWN, notes } });
+  });
+
+  it('is nothing when it did nothing yet', async () => {
+    expect(await stoppedWith(undefined, OWN, [{ mended: async () => 0, notes: { failed: [] } }])).toStrictEqual({});
   });
 });
 

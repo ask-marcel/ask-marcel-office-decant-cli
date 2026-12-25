@@ -9,7 +9,7 @@ import { MAILBOX_ID, MAILBOX_NAME } from '../domain/mail-state.ts';
 import { PEOPLE_COMMAND, PEOPLE_ID, PEOPLE_NAME } from '../domain/people-state.ts';
 import { CALENDAR_ID, CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { CHATS_SOURCE } from '../domain/chat-state.ts';
-import { sourceKey } from '../domain/sync-state.ts';
+import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { SourceKind, SyncedSource } from '../domain/sync-state.ts';
 import { inScope, isByOrderOnly, isTakenByUpdate } from '../domain/update-scope.ts';
 import type { UpdateScope } from '../domain/update-scope.ts';
@@ -27,7 +27,8 @@ import type { PickerView } from './ports/picker-view.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
 import type { ProblemSource } from '../domain/problem-row.ts';
-import type { RunFiles } from './record-rows.ts';
+import type { BesideItems, RunFiles } from './record-rows.ts';
+import { mendedRemark } from '../domain/mended-notes.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { ChannelSummary, TeamReader, TeamSummary } from './ports/team-reader.ts';
@@ -42,7 +43,7 @@ import type { PlanReader } from './ports/plan-reader.ts';
 import type { Plan } from '../domain/planner.ts';
 import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Notebook } from '../domain/onenote.ts';
-import { namingRun, reportedOf } from './stopped-run.ts';
+import { namingRun, reportedOf, stoppedWith } from './stopped-run.ts';
 import type { SyncTeam } from './sync-team.ts';
 import type { SyncTodo } from './sync-todo.ts';
 import type { SourceRun, SyncSite } from './sync-site.ts';
@@ -207,10 +208,15 @@ const chooseChannels = async (deps: RunSyncDeps, channels: ReadonlyArray<Channel
   return ok(chosen.value.indices.flatMap((index) => (channels[index] === undefined ? [] : [channels[index]])));
 };
 
+// What names a source in the report.
+type Own = Pick<ProblemSource, 'kind' | 'source'>;
+
 // One source with the two files of the run. One that stops part way takes with its error what it recorded
-// last, which is all that it could not get so far.
-const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<Result<SourceRun, StepError>>): Promise<Result<SourceRun, StepError>> => {
+// last, which is all that it could not get so far, and what it did beside its items. `own` names a source that can
+// stop after such work and before it recorded anything.
+const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<Result<SourceRun, StepError>>, own?: Own): Promise<Result<SourceRun, StepError>> => {
   let saved: ProblemSource | undefined;
+  const beside: BesideItems[] = [];
   const recordProblems: RecordProblems = async (problems) => {
     const landed = (): void => {
       saved = problems;
@@ -219,8 +225,15 @@ const synced = async (input: RunSyncInput, source: (files: RunFiles) => Promise<
     landed();
     return ok(undefined);
   };
-  const summary = await source({ recordChanges: input.recordChanges, recordProblems });
-  return summary.ok || saved === undefined ? summary : err({ ...summary.error, saved });
+  const beforeStop = (done: BesideItems): void => {
+    beside.push(done);
+  };
+  const summary = await source({ recordChanges: input.recordChanges, recordProblems, beforeStop });
+  if (summary.ok) return summary;
+  const stopped = await stoppedWith(saved, own, beside);
+  // Its other work was not in what it recorded. Refused by the disk, the report names it all the same.
+  if (stopped.saved !== undefined) await recordProblems(stopped.saved);
+  return err({ ...summary.error, ...stopped });
 };
 
 // The same rule a site's libraries follow: asked about only when this team is the one thing chosen.
@@ -230,8 +243,9 @@ const channelsFor = async (deps: RunSyncDeps, team: TeamSummary, ask: boolean): 
   return ask ? chooseChannels(deps, channels.value) : ok(channels.value);
 };
 
-const showRemark = (deps: RunSyncDeps, done: Result<SourceRun, StepError>): void => {
-  if (done.ok && done.value.remark !== undefined) deps.prompt.show(done.value.remark);
+const showRemark = (deps: RunSyncDeps, name: string, done: Result<SourceRun, StepError>): void => {
+  const remark = done.ok ? done.value.remark : mendedRemark(done.error.mended ?? 0, name);
+  if (remark !== undefined) deps.prompt.show(remark);
 };
 
 const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSummary, channels: ReadonlyArray<ChannelSummary>): Promise<Result<SourceRun, StepError>> => {
@@ -274,23 +288,26 @@ const syncOne = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRef, dr
     })
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(site.name, summary.value.summary, input.dryRun));
-  showRemark(deps, summary);
+  showRemark(deps, site.name, summary);
   return summary;
 };
 
 const syncTheMailbox = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('mailbox.started', {});
-  const summary = await synced(input, async (files) =>
-    deps.syncMailbox({
-      maxBytes: input.maxBytes,
-      concurrency: input.concurrency,
-      dryRun: input.dryRun,
-      since: dayOf(input.since),
-      ...files,
-    })
+  const summary = await synced(
+    input,
+    async (files) =>
+      deps.syncMailbox({
+        maxBytes: input.maxBytes,
+        concurrency: input.concurrency,
+        dryRun: input.dryRun,
+        since: dayOf(input.since),
+        ...files,
+      }),
+    { kind: 'mailbox', source: MAILBOX_NAME }
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(MAILBOX_NAME, summary.value.summary, input.dryRun));
-  showRemark(deps, summary);
+  showRemark(deps, MAILBOX_NAME, summary);
   return summary;
 };
 
@@ -321,7 +338,7 @@ const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
     })
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(CALENDAR_NAME, summary.value.summary, input.dryRun));
-  showRemark(deps, summary);
+  showRemark(deps, CALENDAR_NAME, summary);
   return summary;
 };
 
@@ -330,18 +347,21 @@ const syncTheCalendar = async (deps: RunSyncDeps, input: RunSyncInput): Promise<
 const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('chats.started', {});
   const follow = { ...(input.chats === true ? { all: true } : {}), ...(input.chat === undefined ? {} : { chat: input.chat }) };
-  const summary = await synced(input, async (files) =>
-    deps.syncChats({
-      concurrency: input.concurrency,
-      dryRun: input.dryRun,
-      maxBytes: input.maxBytes,
-      since: dayOf(input.since),
-      ...follow,
-      ...files,
-    })
+  const summary = await synced(
+    input,
+    async (files) =>
+      deps.syncChats({
+        concurrency: input.concurrency,
+        dryRun: input.dryRun,
+        maxBytes: input.maxBytes,
+        since: dayOf(input.since),
+        ...follow,
+        ...files,
+      }),
+    { kind: 'chats', source: CHATS_SOURCE.name }
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(CHATS_SOURCE.name, summary.value.summary, input.dryRun));
-  showRemark(deps, summary);
+  showRemark(deps, CHATS_SOURCE.name, summary);
   return summary;
 };
 
@@ -995,18 +1015,22 @@ const teamWithChannels = async (deps: RunSyncDeps, input: RunSyncInput, copy: Fi
 
 const syncTheGroup = async (deps: RunSyncDeps, input: RunSyncInput, group: GroupSummary): Promise<Result<SourceRun, StepError>> => {
   deps.logger.info('group.started', { group: group.id });
-  const summary = await synced(input, async (files) =>
-    deps.syncGroup({
-      group,
-      maxBytes: input.maxBytes,
-      dryRun: input.dryRun,
-      concurrency: input.concurrency,
-      since: dayOf(input.since),
-      ...files,
-    })
+  const groupLabel = sourceLabel({ name: group.name, kind: 'group' });
+  const summary = await synced(
+    input,
+    async (files) =>
+      deps.syncGroup({
+        group,
+        maxBytes: input.maxBytes,
+        dryRun: input.dryRun,
+        concurrency: input.concurrency,
+        since: dayOf(input.since),
+        ...files,
+      }),
+    { kind: 'group', source: groupLabel }
   );
-  if (summary.ok) deps.prompt.show(deps.view.summary(`${group.name} (group inbox)`, summary.value.summary, input.dryRun));
-  showRemark(deps, summary);
+  if (summary.ok) deps.prompt.show(deps.view.summary(groupLabel, summary.value.summary, input.dryRun));
+  showRemark(deps, groupLabel, summary);
   return summary;
 };
 
