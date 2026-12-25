@@ -27,6 +27,7 @@ const BUN = [
   'if [ "$1" = run ]; then [ "${LIST:-}" != fails ] || exit 1; shift; exec "$REAL_BUN" run "$@"; fi',
   'shift; files=$*; ran="${__STRYKER_ACTIVE_MUTANT__:-none} ${files%% --*}"',
   'echo "$ran |${files#"${files%% --*}"}" >> "$CALLS"',
+  '[ -z "${LOUD:-}" ] || { head -c 1200000 /dev/zero | tr "\\0" x; echo; echo "the end of $ran"; }',
   '! grep -qxF -- "$ran" <<<"${FAILS:-}"',
   '',
 ].join('\n');
@@ -47,7 +48,7 @@ const inSandbox = (scenario: (sandbox: Sandbox) => void, files = FILES): void =>
       repo,
       run: (number = '', env = {}) => {
         repo.write('calls', '');
-        const { code } = repo.run(['bash', '-c', `cd ${SANDBOX} && bash ../../scripts/run-mutant.sh`], { ...base, __STRYKER_ACTIVE_MUTANT__: number, ...env });
+        const { code } = repo.run(['bash', '-c', `cd ${SANDBOX} && bash ../../scripts/run-mutant.sh > ../../printed 2>&1`], { ...base, __STRYKER_ACTIVE_MUTANT__: number, ...env });
         const lines = repo.run(['cat', 'calls']).out.trim().split('\n');
         expect(lines.every((line) => line.endsWith(`| ${OPTIONS}`))).toBe(true);
         return { code, calls: lines.map((line) => line.slice(0, line.indexOf(' |'))) };
@@ -115,6 +116,24 @@ describe('the tests that Stryker runs for a mutant', () => {
     'fail the first run when all of src fails without a mutant, so Stryker stops',
     () => {
       inSandbox(({ run }) => expect(run('', { FAILS: 'none src' }).code).toBe(1));
+    },
+    SCRATCH_REPO_MS
+  );
+
+  // Stryker stops a command that prints more than 1 MiB, and counts the mutant as killed.
+  it(
+    'print only their end, whatever each of them prints, so a mutant that all of them let live is not lost',
+    () => {
+      inSandbox(({ repo, run }) => {
+        const printed = (): string => repo.run(['cat', 'printed']).out;
+
+        expect(run('', { LOUD: 'yes' })).toMatchObject({ code: 0, calls: { length: 3 } });
+        expect(printed().length).toBeLessThan(250_000);
+        expect(run('1', { LOUD: 'yes' })).toMatchObject({ code: 0, calls: { length: 2 } });
+        expect(printed().length).toBeLessThan(250_000);
+        expect(run('1', { LOUD: 'yes', FAILS: `1 ${REACH_A}` })).toMatchObject({ code: 1, calls: { length: 1 } });
+        expect(printed()).toEndWith(`the end of 1 ${REACH_A}\n`);
+      });
     },
     SCRATCH_REPO_MS
   );
