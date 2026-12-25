@@ -191,6 +191,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   disk (`EBUSY`). Close the file, and a later run brings the new version.
 - **A meeting keeps the Word files, the workbooks and the large CSV files that it carries.** Before, only their notes were in
   the copy, and the note of a large sheet named a file that was not there. This is for new events and for events that change.
+  A meeting that the first update writes again, because the copy lacks a file of it or a part of one, gets its old Word files
+  and workbooks too.
   A PDF on a meeting still gives only its text, and a picture or a zip on a meeting is still left out and named in the report.
 - **The note of a calendar file (`.ics`) has more of what a person wrote in it.** Now it also gives the description, the link,
   the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they

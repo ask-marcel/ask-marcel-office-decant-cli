@@ -292,7 +292,7 @@ describe('a file of an event whose note version 0.3.0 cut', () => {
     expect([second.calls.length, second.run.remark]).toEqual([0, undefined]);
   });
 
-  it('is named with the way to its table when it is a large CSV, which a meeting does not keep', async () => {
+  it('is named with the way to its table when it is a large CSV that did not come with its text', async () => {
     const files = await cutBy030({ 'Seats.csv': TABLE });
 
     const first = await sync(files, '2026-09-11T10:00:00Z', { attachments: { a: [SEATS] }, markdown: { 'id-Seats.csv': LARGE } });
