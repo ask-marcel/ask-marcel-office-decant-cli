@@ -144,6 +144,8 @@ export const reportHeading = (source: string): string => `# What did not reach t
 // The Graph code after it stays, for a report to the maintainer.
 const PERMANENT = /(^|: )permanent: /g;
 
+export const withoutPermanent = (reason: string): string => reason.replaceAll(PERMANENT, '$1');
+
 // A file that the disk does not let go: one of the copy that is open in Word, most often. A move gives the code
 // alone, and a write gives the whole message. A path that is too long is no such case.
 const HELD_BY_THE_DISK = /(?:(?:^|: )write-failed|the file could not be kept): (EBUSY|EPERM|EACCES)(?=:|$)(?!.*\(the path has )/;
@@ -156,7 +158,7 @@ const withAdvice = (plain: string, code: string): string => `${plain}. ${code ==
 // the same words for the same failure. What a person can do comes after the cause, since the Ask Marcel skill
 // knows a cause by its first words.
 export const readableReason = (reason: string): string => {
-  const plain = reason.replaceAll(PERMANENT, '$1');
+  const plain = withoutPermanent(reason);
   const code = HELD_BY_THE_DISK.exec(plain)?.[1];
   return code === undefined ? plain : withAdvice(plain, code);
 };
