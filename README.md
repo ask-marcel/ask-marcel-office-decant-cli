@@ -555,6 +555,8 @@ mark of the mailbox, the calendar, a group inbox, a team, the chats or a site, a
 again. For a site, one library that reaches further back removes the mark of each library of the site.
 A day removes the mark one time for each library, channel and chat, and one time for a source with no such parts. A
 prune after that run counts again, also while Microsoft 365 still refuses one of them (`"reachedBack"` in the state).
+The prune also notes the first day that `kb/.sync-settings.json` keeps then. So a prune made after you gave a day
+counts, also when no run could read the source back to that day yet.
 
 **A prune that stops.** The prune writes the rows first, then the state, then it deletes the files.
 The state keeps the files to delete (`"pruneOwed"`) until they are gone. If the process stops after
