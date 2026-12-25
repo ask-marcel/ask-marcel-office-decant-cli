@@ -138,6 +138,7 @@ import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
+import { createRunRefusals } from '../use-cases/run-refusals.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
@@ -397,7 +398,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const graph = given(overrides.api, () => realApi(child, logger, config.interactive));
   const waits = realWaits(prompt, progress, clock, config, graph.sleep ?? (async (ms) => Bun.sleep(ms)));
   // What a source changes on disk goes through `onDisk`, so one that stopped changes nothing more.
-  const files = whileRunning(ledger.files, waits);
+  const refusals = createRunRefusals();
+  const files = refusals.over(whileRunning(ledger.files, waits));
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
   const converts = graph.convertBytes ?? child.bytes;
@@ -591,7 +593,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
   const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
   const chosen = createChosenStore(files, config.kbRoot);
-  const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot) });
+  const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot), refusals });
   const splitTeams = createSplitTeams({ files, kbRoot: config.kbRoot, chosen, teams: team });
   const repaired = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     sync: (input: I) => Promise<Result<SourceRun, E>>

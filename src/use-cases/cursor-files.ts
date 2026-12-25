@@ -1,10 +1,11 @@
 import { ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import { restartOf } from '../domain/source-states.ts';
 import type { Restart } from '../domain/source-states.ts';
 import { cursorFor, mergeCursor, namesIn, namesKept, serializeCursor, splitCursor } from '../domain/state-cursor.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { STATE_FILE_NAME } from './state-file.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 
 export const CURSOR_FILE_NAME = '.sync-cursor.json';
@@ -46,10 +47,12 @@ export const withCursorFiles = (files: Files, logger?: Logger): Files => ({
   },
 });
 
-// Where a source starts again whose state is damaged, by what the state still says, or by what is kept beside it.
-export const restartAt = async (files: Pick<Files, 'readText'>, kbRoot: string, folder: string, state: string): Promise<Restart | undefined> => {
+// Where a source starts again whose state is damaged, by what the state still says, or by what is kept beside it. Not known
+// while the disk refuses that file.
+export const restartAt = async (files: Pick<Files, 'readText'>, kbRoot: string, folder: string, state: string): Promise<Result<Restart | undefined, FilesError>> => {
   const said = restartOf(folder, state);
-  if (said !== undefined) return said;
+  if (said !== undefined) return ok(said);
   const beside = await files.readText(`${kbRoot}/${folder}/${CURSOR_FILE_NAME}`);
-  return beside.ok ? restartOf(folder, namesKept(beside.value)) : undefined;
+  if (!beside.ok) return beside.error.kind === 'not-found' ? ok(undefined) : beside;
+  return ok(restartOf(folder, namesKept(beside.value)));
 };

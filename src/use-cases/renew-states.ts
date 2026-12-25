@@ -8,14 +8,15 @@ import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
 import type { ChosenSource } from '../domain/chosen-sources.ts';
 import { restartAt } from './cursor-files.ts';
 import type { ChosenStore } from './chosen-store.ts';
-import { STATE_FILE_NAME } from './list-synced-sources.ts';
 import type { Clock } from './ports/clock.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { StepError } from './ports/step-error.ts';
 import { placeAside } from './put-aside.ts';
 import type { Repairs } from './repairs.ts';
 import { withReread } from './reread-sources.ts';
 import type { Reread, RereadStore } from './reread-sources.ts';
+import type { RunRefusals } from './run-refusals.ts';
+import { STATE_FILE_NAME, refusedFolder } from './state-file.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 
 export type RenewStatesDeps = {
@@ -25,6 +26,8 @@ export type RenewStatesDeps = {
   readonly chosen: ChosenStore;
   readonly repairs: Pick<Repairs, 'rereads'>;
   readonly rereads: RereadStore;
+  // Told of each record that the disk refuses, and of each folder of sources: nothing of them is read in this run.
+  readonly refusals: Pick<RunRefusals, 'start' | 'refuse'>;
 };
 
 // A source whose damaged state was put aside, and what is said of it to the person.
@@ -62,9 +65,9 @@ const lineOf = ({ source }: Restart, aside: string): string =>
   `The record of what was copied from ${sourceLabel(source)} was damaged. It is kept in ${aside}, and everything of this source is read again. ` +
   `A note that a prune deleted can come back, and a note of something deleted at the source since then stays.${NEXT[source.kind] ?? ''}`;
 
-const namesIn = async (files: Files, path: string): Promise<ReadonlyArray<string>> => {
+const namesIn = async (files: Files, path: string): Promise<Result<ReadonlyArray<string>, FilesError>> => {
   const listed = await files.listDirectoryNames(path);
-  return listed.ok ? listed.value : [];
+  return listed.ok || listed.error.kind !== 'not-found' ? listed : ok([]);
 };
 
 // The report names each one, also when its source did not run or was stopped.
@@ -82,10 +85,18 @@ export const withRenewed = (ran: ReadonlyArray<SourceRun>, renewed: ReadonlyArra
 };
 
 // The folders that can hold the state of a source: one of a source that stands alone, and each below a category.
-const sourceFolders = async (files: Files, kbRoot: string): Promise<ReadonlyArray<string>> => {
+const sourceFolders = async ({ files, kbRoot, refusals }: Pick<RenewStatesDeps, 'files' | 'kbRoot' | 'refusals'>): Promise<Result<ReadonlyArray<string>, StepError>> => {
   const top = await namesIn(files, kbRoot);
-  const below = await Promise.all(top.filter(isCategoryFolder).map(async (category) => (await namesIn(files, `${kbRoot}/${category}`)).map((name) => `${category}/${name}`)));
-  return [...top.filter((folder) => kindOfFolder(folder) !== undefined), ...below.flat()];
+  if (!top.ok) return err(refusedFolder(top.error));
+  const foldersIn = async (category: string): Promise<ReadonlyArray<string>> => {
+    const path = `${kbRoot}/${category}`;
+    const names = await namesIn(files, path);
+    if (names.ok) return names.value.map((name) => `${category}/${name}`);
+    refusals.refuse(path, names.error);
+    return [];
+  };
+  const below = await Promise.all(top.value.filter(isCategoryFolder).map(foldersIn));
+  return ok([...top.value.filter((folder) => kindOfFolder(folder) !== undefined), ...below.flat()]);
 };
 
 const idOf = (whole: string | undefined, restart: Restart | undefined): Pick<Reread, 'id'> => {
@@ -105,7 +116,7 @@ const stillWaiting = (entry: ChosenSource | undefined, one: Reread): ReadonlyArr
   return (entry.parts ?? []).map(({ name }) => ({ ...one, folder: `${folder}/${safeSegment(name)}` }));
 };
 
-export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rereads }: RenewStatesDeps): RenewStates => {
+export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rereads, refusals }: RenewStatesDeps): RenewStates => {
   const over = new Set<string>();
   // Which libraries or channels were copied is in the lost record. Their folders still say it.
   const keepParts = async (folder: string, restart: Restart | undefined): Promise<Result<void, StepError>> => {
@@ -113,7 +124,8 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
     const held = await chosen.load();
     if (!held.ok) return held;
     const wanted = await namesIn(files, `${kbRoot}/${folder}`);
-    return chosen.save(withSource(held.value, { ...restart.source, ...(wanted.length === 0 ? {} : { wanted }) }));
+    if (!wanted.ok) return err(refusedFolder(wanted.error));
+    return chosen.save(withSource(held.value, { ...restart.source, ...(wanted.value.length === 0 ? {} : { wanted: wanted.value }) }));
   };
   const copyAside = async (path: string): Promise<Result<string, StepError>> => {
     const bytes = await files.readBytes(path);
@@ -136,10 +148,16 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
   // Each look can add a folder to the ones that are read again, on the disk before anything of it changes.
   const look = async (folder: string, before: ReadonlyArray<Reread>): Promise<Result<Looked, StepError>> => {
     const path = `${kbRoot}/${folder}/${STATE_FILE_NAME}`;
+    const leave = (error: FilesError): Result<Looked, StepError> => {
+      if (error.kind !== 'not-found') refusals.refuse(path, error);
+      return ok({ again: before, done: [] });
+    };
     const text = await files.readText(path);
-    if (!text.ok) return ok({ again: before, done: [] });
+    if (!text.ok) return leave(text.error);
     const whole = recordedId(text.value);
-    const restart = whole === undefined ? await restartAt(files, kbRoot, folder, text.value) : undefined;
+    const said = whole === undefined ? await restartAt(files, kbRoot, folder, text.value) : ok(undefined);
+    if (!said.ok) return leave(said.error);
+    const restart = said.value;
     const isListed = whole === undefined || before.some((one) => one.folder === folder);
     const again = isListed ? withReread(before, { folder, ...idOf(whole, restart) }) : before;
     const kept = JSON.stringify(again) === JSON.stringify(before) ? ok(undefined) : await rereads.save(again);
@@ -149,11 +167,14 @@ export const createRenewStates = ({ files, clock, kbRoot, chosen, repairs, rerea
   };
   return {
     renew: async () => {
+      refusals.start();
       const held = await rereads.load();
       if (!held.ok) return held;
+      const folders = await sourceFolders({ files, kbRoot, refusals });
+      if (!folders.ok) return folders;
       let again = held.value;
       const done: RenewedState[] = [];
-      for (const folder of await sourceFolders(files, kbRoot)) {
+      for (const folder of folders.value) {
         const one = await look(folder, again);
         if (!one.ok) return one;
         again = one.value.again;

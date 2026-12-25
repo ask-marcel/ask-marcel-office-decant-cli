@@ -4,12 +4,14 @@ import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
 import { withFolders } from '../test-helpers/whole-copy-world.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import { createChosenStore } from './chosen-store.ts';
 import type { ChosenStore } from './chosen-store.ts';
 import { createRenewStates, withRenewed } from './renew-states.ts';
 import type { RenewStates } from './renew-states.ts';
 import { createRepairs } from './repairs.ts';
 import { createRereadStore } from './reread-sources.ts';
+import { createRunRefusals } from './run-refusals.ts';
 
 const TEAM = 'kb/Teams/Leads/.sync-state.json';
 const CUT = '{\n  "version": 1,\n  "source": {\n    "kind": "team",\n    "id": "t",\n    "name": "Leads"\n  },\n  "lastRun": "2026-09-10T10:00:00Z",\n  "chan';
@@ -22,7 +24,15 @@ const renewing = (
 ): { readonly renew: RenewStates['renew']; readonly repairs: ReturnType<typeof createRepairs> } => {
   const repairs = createRepairs();
   return {
-    renew: createRenewStates({ files, clock: createClockFake('2026-09-11T10:00:00Z'), kbRoot: 'kb', chosen, repairs, rereads: createRereadStore(files, 'kb') }).renew,
+    renew: createRenewStates({
+      files,
+      clock: createClockFake('2026-09-11T10:00:00Z'),
+      kbRoot: 'kb',
+      chosen,
+      repairs,
+      rereads: createRereadStore(files, 'kb'),
+      refusals: createRunRefusals(),
+    }).renew,
     repairs,
   };
 };
@@ -82,6 +92,67 @@ describe('a damaged state', () => {
     const files = holding({ [TEAM]: whole, ...others });
     expect(await renewing(files).renew()).toEqual(ok([]));
     expect([files.writeLog, files.binary.size]).toEqual([[], 0]);
+  });
+});
+
+// A sync that reads such a record a moment later would start from nothing, and the damaged one has no copy yet.
+describe('a record that the disk refuses while damaged ones are looked for', () => {
+  const LOCKED: FilesError = { kind: 'read-failed', path: 'refused', message: 'locked' };
+  const looking = (disk: FilesFake, over: Partial<Files>): { readonly renew: RenewStates['renew']; readonly files: Files } => {
+    const refusals = createRunRefusals();
+    const files = refusals.over({ ...disk, ...over });
+    const [chosen, rereads] = [createChosenStore(files, 'kb'), createRereadStore(files, 'kb')];
+    return { files, renew: createRenewStates({ files, clock: createClockFake(), kbRoot: 'kb', chosen, repairs: createRepairs(), rereads, refusals }).renew };
+  };
+  // The first look at this path is refused.
+  const once = (asked: string): ((path: string) => boolean) => {
+    let isAsked = false;
+    return (path) => {
+      const isRefused = path === asked && !isAsked;
+      isAsked ||= isRefused;
+      return isRefused;
+    };
+  };
+
+  it('stays refused till the end of the run, and the next run looks at it again', async () => {
+    const mailbox = 'kb/Mailbox/.sync-state.json';
+    const disk = holding({ [TEAM]: CUT, [mailbox]: '{"source":{"kind":"mailbox","id":"me","name":"Mailbox"}}' });
+    const isRefused = once(TEAM);
+    const { renew, files } = looking(disk, { readText: async (path) => (isRefused(path) ? err(LOCKED) : disk.readText(path)) });
+
+    expect(await renew()).toEqual(ok([]));
+    expect([await files.readText(TEAM), (await files.readText(mailbox)).ok, disk.written.get(TEAM)]).toEqual([err(LOCKED), true, CUT]);
+    expect(await renew()).toMatchObject({ ok: true, value: [{ id: 't' }] });
+    expect((await files.readText(TEAM)).ok).toBe(true);
+  });
+
+  it('stays refused with each record of a kind whose folder is not listed', async () => {
+    const disk = holding({ [TEAM]: CUT, 'kb/Teams/Leads/note.md': 'text' });
+    const isRefused = once('kb/Teams');
+    const { renew, files } = looking(disk, { listDirectoryNames: async (path) => (isRefused(path) ? err(LOCKED) : disk.listDirectoryNames(path)) });
+
+    expect(await renew()).toEqual(ok([]));
+    expect([await files.readText(TEAM), (await files.readText('kb/Teams/Leads/note.md')).ok]).toEqual([err(LOCKED), true]);
+  });
+
+  it('is left as it is when the file beside it is the one that is refused', async () => {
+    const disk = holding({ [TEAM]: '{' });
+    const isRefused = once('kb/Teams/Leads/.sync-cursor.json');
+    const { renew, files } = looking(disk, { readText: async (path) => (isRefused(path) ? err(LOCKED) : disk.readText(path)) });
+
+    expect(await renew()).toEqual(ok([]));
+    expect([await files.readText(TEAM), disk.written.get(TEAM), disk.binary.size]).toEqual([err(LOCKED), '{', 0]);
+  });
+
+  it('stops the run when the list of the copy, or of the channels of a damaged team, is refused', async () => {
+    for (const asked of ['kb', 'kb/Teams/Leads']) {
+      const disk = holding({ [TEAM]: CUT });
+      const isRefused = once(asked);
+      const { renew } = looking(disk, { listDirectoryNames: async (path) => (isRefused(path) ? err(LOCKED) : disk.listDirectoryNames(path)) });
+
+      expect(await renew()).toMatchObject({ ok: false, error: { step: 'listFolder', cause: 'read-failed' } });
+      expect(disk.written.get(TEAM)).toBe(CUT);
+    }
   });
 });
 
