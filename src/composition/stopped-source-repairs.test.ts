@@ -230,6 +230,14 @@ describe('a source that stops after it read some of its older files again', () =
     attachments: { m1: carried('a1'), m2: carried('a2') },
     attachmentTexts: { a1: text, a2: text },
   });
+  // A stop right after the first item, at any speed: the note of the second one is refused, and so is the row that says it.
+  // A save of the state can be held back, so a refused one stops a source later on a slow disk.
+  const stoppingAt = (files: FilesFake, second: string): FilesFake => ({
+    ...files,
+    writeText: async (path, text) =>
+      path.includes(second) || path.endsWith('/problems.jsonl') ? err({ kind: 'write-failed', path, message: 'EIO' }) : files.writeText(path, text),
+  });
+  const STOPPED = 'failed at recordProblems: ';
   const forget = (files: FilesFake, state: string, mark: string): void => {
     files.written.set(state, JSON.stringify({ ...JSON.parse(files.written.get(state) ?? ''), [mark]: undefined }));
   };
@@ -239,8 +247,10 @@ describe('a source that stops after it read some of its older files again', () =
     await run(files, { command: 'sync', mailbox: true }, { mail: mailbox(`Yes.\n\n${QUOTED}`, true) });
     forget(files, 'kb/Mailbox/.sync-state.json', 'cutAsked');
 
-    const shown = await run(files, {}, { mail: { ...mailbox(WHOLE, false), failMessages: { m2: LAPSED } } });
+    // The thread of m2 comes first in the queue.
+    const shown = await run(stoppingAt(files, 'Talk a1.msg'), {}, { mail: { ...mailbox(WHOLE, false), failMessages: { m1: LAPSED } } });
 
+    expect(shown).toContain(STOPPED);
     expect(shown).toContain('1 file of Mailbox, copied before');
   });
 
@@ -258,13 +268,9 @@ describe('a source that stops after it read some of its older files again', () =
     const held = JSON.parse(files.written.get(state) ?? '');
     files.written.set(state, JSON.stringify({ ...held, drives: { d1: { ...held.drives.d1, lacking: undefined } } }));
 
-    // The disk takes no state once the note of the second document is whole.
-    const writeText: Files['writeText'] = async (path, text) =>
-      path === state && (files.written.get('kb/SharePoint sites/Papers/Documents/i2.msg.md') ?? '').includes('> Shall we meet?')
-        ? err({ kind: 'write-failed', path, message: 'EIO' })
-        : files.writeText(path, text);
-    const shown = await run({ ...files, writeText }, {}, { drive: { items, markdown: { i1: WHOLE, i2: WHOLE } } });
+    const shown = await run(stoppingAt(files, '/i2.msg'), {}, { drive: { items, markdown: { i1: WHOLE, i2: WHOLE } } });
 
+    expect(shown).toContain(STOPPED);
     expect(shown).toContain('1 file of Papers, copied before');
   });
 
@@ -283,14 +289,11 @@ describe('a source that stops after it read some of its older files again', () =
     const changes = ['e1', 'e2'].map((id) => ({ id, removed: false }));
     const files = createFilesFake({ directories: { kb: ['Calendar'] } });
     await run(files, { command: 'sync', calendar: true }, { calendar: { ...calendar(`Yes.\n\n${QUOTED}`), changes } });
-    const state = 'kb/Calendar/.sync-state.json';
-    forget(files, state, 'wholeLists');
-    // The disk takes no state once the file of the first meeting is whole.
-    const isWhole = (): boolean => [...files.written.values()].some((text) => text.includes('> Shall we meet?'));
-    const writeText: Files['writeText'] = async (path, text) => (path === state && isWhole() ? err({ kind: 'write-failed', path, message: 'EIO' }) : files.writeText(path, text));
+    forget(files, 'kb/Calendar/.sync-state.json', 'wholeLists');
 
-    const shown = await run({ ...files, writeText }, {}, { calendar: calendar(WHOLE) });
+    const shown = await run(stoppingAt(files, 'Offsite e2'), {}, { calendar: calendar(WHOLE) });
 
+    expect(shown).toContain(STOPPED);
     expect(shown).toContain('1 file of Calendar, copied before');
   });
 });

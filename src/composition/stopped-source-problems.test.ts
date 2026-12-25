@@ -36,19 +36,51 @@ const HOUR = err({ type: 'api_error' as const, status: 429, message: 'TooManyReq
 const PICTURE = '<p>Hello<img itemtype="http://schema.skype.com/AMSImage" src="https://example.com/1"></p>';
 const TITLES = ['Chat 0', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4'];
 
-type Disk = { readonly files: FilesFake; readonly append: AppendText };
+const itemsOf = (files: FilesFake): ReadonlyArray<string> => {
+  const [text = ''] = [...files.written].filter(([path]) => path.endsWith('/problems.jsonl')).map(([, held]) => held);
+  return text
+    .split('\n')
+    .filter((line) => line.length > 0)
+    .map((line) => (JSON.parse(line) as { readonly item: string }).item);
+};
+
+// `rows` waits until the problem file holds so many rows.
+type Disk = { readonly files: FilesFake; readonly append: AppendText; readonly rows: (count: number) => Promise<void> };
 
 const diskOf = (): Disk => {
   const files = createFilesFake({ directories: { kb: ['Chats'] }, texts: { 'kb/Chats/.sync-state.json': serializeChatsState({ ...emptyChatsState(), follow: 'all' }) } });
-  const append: AppendText = async (path, text) => files.writeText(path, `${files.written.get(path) ?? ''}${text}`);
-  return { files, append };
+  const looks: Array<() => void> = [];
+  const append: AppendText = async (path, text) => {
+    const written = await files.writeText(path, `${files.written.get(path) ?? ''}${text}`);
+    for (const look of looks) look();
+    return written;
+  };
+  const rows = async (count: number): Promise<void> =>
+    new Promise((resolve) => {
+      const look = (): void => {
+        if (itemsOf(files).length >= count) resolve();
+      };
+      looks.push(look);
+      look();
+    });
+  return { files, append, rows };
 };
 
-// The wired program over chats of one message with a picture that nobody can get. Microsoft gives the messages of
-// the first `gives` chats, and asks the others for a wait of an hour once `late` has begun.
-const update = async ({ files, append }: Disk, gives: number, late: Late, convert: ConvertBytes = async () => ok({ text: 'Hello' })): Promise<string> => {
+// Microsoft gives the messages of the first `gives` chats, and asks the others for a wait of an hour once `refuses` lets
+// it: the third such wait stops the source. `stopped` is called at that moment.
+type Busy = { readonly gives: number; readonly refuses: (read: number) => Promise<void>; readonly convert?: ConvertBytes; readonly stopped?: () => void };
+
+// The wired program over chats of one message with a picture that nobody can get.
+const update = async (
+  { files, append }: Pick<Disk, 'files' | 'append'>,
+  { gives, refuses, convert = async () => ok({ text: 'Hello' }), stopped = () => {} }: Busy
+): Promise<string> => {
   let reads = 0;
   const prompt = createPromptFake();
+  const show = (text: string): void => {
+    prompt.show(text);
+    if (text.startsWith('stop: ')) stopped();
+  };
   const list: MarcelCommand = {
     execute: async () =>
       ok({ chats: TITLES.map((title) => ({ id: `19:${title}@thread.v2`, title, chatType: 'chat', members: [], lastMessage: { composeTime: LAST } })), hasMoreData: false }),
@@ -57,15 +89,14 @@ const update = async ({ files, append }: Disk, gives: number, late: Late, conver
     execute: async () => {
       reads += 1;
       if (reads <= gives) return ok({ messages: [{ id: 'm1', composetime: LAST, messagetype: 'RichText/Html', imdisplayname: 'Jane Doe', content: PICTURE }], hasMore: false });
-      await late.begun;
-      await Bun.sleep(30);
+      await refuses(reads);
       return HOUR;
     },
   };
   const noPicture: MarcelCommand = { execute: async () => err({ type: 'api_error' as const, status: 404, message: 'itemNotFound' }) };
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: '', machineTimezone: 'UTC' }), {
     files,
-    prompt,
+    prompt: { ...prompt, show },
     logger: createLoggerFake(),
     mail: createMailReaderFake(),
     group: createGroupReaderFake(),
@@ -90,14 +121,6 @@ const update = async ({ files, append }: Disk, gives: number, late: Late, conver
   return prompt.shown.join('\n');
 };
 
-const itemsOf = (files: FilesFake): ReadonlyArray<string> => {
-  const [text = ''] = [...files.written].filter(([path]) => path.endsWith('/problems.jsonl')).map(([, held]) => held);
-  return text
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { readonly item: string }).item);
-};
-
 const reportOf = (files: FilesFake): string => files.written.get('kb/_sync-report.md') ?? '';
 
 describe('the problems of a source that had to stop', () => {
@@ -109,9 +132,10 @@ describe('the problems of a source that had to stop', () => {
       if (path.endsWith('/problems.jsonl') && (begun += 1) === 1) await late.begin();
       return disk.append(path, text);
     };
-    void late.begun.then(async () => Bun.sleep(50)).then(late.end);
+    // The write ends some time after the stop, so a program that does not wait for it is seen. One that waits is right at any speed.
+    const stopped = (): void => void Bun.sleep(20).then(late.end);
 
-    await update({ ...disk, append }, 1, late);
+    await update({ files: disk.files, append }, { gives: 1, refuses: async () => late.begun, stopped });
 
     expect(itemsOf(disk.files)).toEqual(['a picture of Jane Doe', 'Chats']);
     expect(reportOf(disk.files)).toContain('Chat 0/2026-09-08: a picture of Jane Doe');
@@ -127,9 +151,16 @@ describe('the problems of a source that had to stop', () => {
       return ok({ text: 'Hello' });
     };
 
-    await update(disk, 2, late, convert);
+    // The fifth chat is the third one that is refused, so it waits for the rows of the two before it.
+    const refuses = async (read: number): Promise<void> => {
+      await late.begun;
+      await disk.rows(read < 5 ? 1 : 3);
+    };
+
+    await update(disk, { gives: 2, refuses, convert });
     const before = new Map(disk.files.written);
     late.end();
+    // Time for a wrong write to show: nothing right happens here, so no speed makes this fail.
     await Bun.sleep(20);
 
     expect(conversions).toBe(2);
@@ -154,7 +185,7 @@ describe('the problems of a source that had to stop', () => {
       return ok({ text: 'Hello' });
     };
 
-    const shown = await update(disk, 1, late, convert);
+    const shown = await update(disk, { gives: 1, refuses: async () => late.begun, convert });
     late.end();
 
     expect(shown).toContain('1 file of Chats, copied before');
