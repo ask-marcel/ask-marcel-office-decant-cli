@@ -39,12 +39,14 @@ const exclusive = async (path: string, text: string, write: WriteNew = writeNew)
 // nobody writes it any more. A time far in the future comes from a wrong clock, and would hold the store until then.
 const WRITTEN_MS = 60_000;
 
-const isBeingWritten = async (path: string, text: string): Promise<boolean> => {
-  if (text.endsWith('\n')) return false;
+// The time of a lock that nobody writes any more, which tells it from the next one with the same text: each lock that is
+// being made has no text at first. None when its process can still write it, or when there is no file.
+const leftAt = async (path: string, text: string): Promise<number | undefined> => {
   try {
-    return Math.abs(Date.now() - (await stat(path)).mtimeMs) < WRITTEN_MS;
+    const { mtimeMs } = await stat(path);
+    return text.endsWith('\n') || Math.abs(Date.now() - mtimeMs) >= WRITTEN_MS ? mtimeMs : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
@@ -85,10 +87,13 @@ const rightTo = async (path: string, text: string, asking: Asking, step = 0): Pr
 };
 
 const removeOnly = async (path: string, text: string, asking: Asking): Promise<Result<void, FilesError>> => {
-  if (await isBeingWritten(path, text)) return failed(path, 'another process writes it now. Run again in one minute');
+  const left = await leftAt(path, text);
+  if (left === undefined) return failed(path, 'another process writes it now. Run again in one minute');
   const right = await rightTo(path, text, asking);
   if (!right.ok) return right;
-  const removed = (await textAt(path)) === text ? await remove(path) : failed(path, 'another process has this lock now');
+  // The right is for the lock that was judged, and no other one: the text first, then its time.
+  const isSame = (await textAt(path)) === text && (await leftAt(path, text)) === left;
+  const removed = isSame ? await remove(path) : failed(path, 'another process has this lock now');
   await remove(right.value);
   return removed;
 };

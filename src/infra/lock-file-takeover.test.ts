@@ -98,6 +98,31 @@ describe('the delete of a lock that holds nothing', () => {
     expect(readdirSync(folder)).toStrictEqual([]);
   });
 
+  it('deletes only the lock that it judged: not the next one, which has no text either while another run makes it', async () => {
+    const folder = folderWith({ '.sync.lock': '' });
+    const path = join(folder, '.sync.lock');
+    utimesSync(path, new Date(0), new Date(0));
+    // The other run comes at the moment at which this one gets the right.
+    const lock = createLockFileAt(path, async (right, text) => {
+      writeFileSync(right, text);
+      rmSync(path);
+      writeFileSync(path, '');
+    });
+
+    expect((await lock.remove('')).ok).toBe(false);
+    expect(readdirSync(folder)).toStrictEqual(['.sync.lock']);
+  });
+
+  it('asks for no right when no file is there', async () => {
+    const asked: string[] = [];
+    const lock = createLockFileAt(join(folderWith({}), '.sync.lock'), async (path) => {
+      asked.push(path);
+    });
+
+    expect((await lock.remove('')).ok).toBe(false);
+    expect(asked).toStrictEqual([]);
+  });
+
   it('a run whose lock another one took over before its text was in the file does not have it', async () => {
     const folder = folderWith({});
     const lock = createLockFileAt(join(folder, '.sync.lock'), async (path) => writeFileSync(path, OLD));
