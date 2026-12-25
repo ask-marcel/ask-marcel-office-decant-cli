@@ -31,7 +31,7 @@ const FIRST = '2026-11-20';
 const OLD = '2026-09-01T09:00:00Z';
 const MARK = { since: FIRST, prunedBefore: '2026-11-25' };
 
-type Shared = Omit<SyncCalendarDeps, 'reader' | 'files'>;
+type Shared = Pick<SyncCalendarDeps, 'clock' | 'logger' | 'progress' | 'kbRoot' | 'timezone'>;
 const shared = (): Shared => ({ clock: createClockFake('2026-12-03T09:00:00Z'), logger: createLoggerFake(), progress: createProgressFake(), kbRoot: 'kb', timezone: 'UTC' });
 const dayless: Pick<SyncCalendarInput, 'dryRun' | 'concurrency' | 'recordChanges'> = { dryRun: false, concurrency: 1, recordChanges: async () => ok(undefined) };
 
