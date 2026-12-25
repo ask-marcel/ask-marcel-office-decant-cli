@@ -104,16 +104,30 @@ describe('a team folder that version 0.3.0 mixed with another team of its name',
   });
 
   it('waits for a later run when Microsoft does not say whose a channel without a post is', async () => {
-    const teams = teamsOf({ failChannels: { kind: 'transient', message: 'busy' } });
+    const kinds = ['transient', 'throttled', 'auth'] as const;
     const [disk, chosen] = [diskOf(CHANNELS), storeOf()];
     const line = 'Teams/Leads holds the channels of two teams with one name. Microsoft did not give the list of the channels, so the two are separated in a later run.';
-    expect(await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })()).toEqual(ok([{ id: 'team-1', source: { kind: 'team', id: 'team-1', name: 'Leads' }, line }]));
+    for (const kind of kinds) {
+      const teams = teamsOf({ failChannels: { kind, message: 'busy' } });
+      expect(await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })()).toEqual(ok([{ id: 'team-1', source: { kind: 'team', id: 'team-1', name: 'Leads' }, line }]));
+    }
     expect([channelsIn(disk), chosen.held()]).toEqual([['c1', 'c2', 'c3', 'c4'], NOTHING_CHOSEN]);
 
     // With a post in each channel nobody has to ask.
     const full = diskOf({ c1: CHANNELS.c1, c2: CHANNELS.c2 });
-    await createSplitTeams({ files: full, kbRoot: 'kb', chosen, teams })();
+    await createSplitTeams({ files: full, kbRoot: 'kb', chosen, teams: teamsOf({ failChannels: { kind: 'transient', message: 'busy' } }) })();
     expect(channelsIn(full)).toEqual(['c1']);
+  });
+
+  it('does not wait for a first team that is deleted, and names the channels that nobody can tell', async () => {
+    for (const status of [403, 404]) {
+      const [disk, chosen] = [diskOf(CHANNELS), storeOf()];
+      const teams = teamsOf({ failChannels: { kind: 'permanent', status, message: 'no such team' } });
+      const done = await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })();
+      expect(channelsIn(disk)).toEqual(['c1', 'c3', 'c4']);
+      expect(chosen.held().sources).toEqual([expect.objectContaining({ id: 'team-2', parts: [{ id: 'c2', name: 'Sales' }] })]);
+      expect(done.ok ? done.value[0]?.line : '').toEndWith('nothing new comes to them. Nothing says which team these are of, so they stay with the first one: Quiet, Silent.');
+    }
   });
 });
 

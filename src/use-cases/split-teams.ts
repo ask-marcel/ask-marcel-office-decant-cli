@@ -3,6 +3,7 @@ import { idOfNote } from '../domain/folder-owner.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import { isBusyKind } from '../domain/retry-policy.ts';
 import { sourceKey } from '../domain/sync-state.ts';
 import { parseTeamState, serializeTeamState } from '../domain/team-state.ts';
 import type { ChannelState, TeamState } from '../domain/team-state.ts';
@@ -25,9 +26,17 @@ type Split = Result<ReadonlyArray<RenewedState>, StepError>;
 
 type Channel = { readonly id: string; readonly state: ChannelState; readonly team: string };
 
-const lineOf = (folder: string, channels: ReadonlyArray<Channel>): string =>
+// `unsure`: channels that nobody could tell the team of, which stay with the first.
+type Others = { readonly channels: ReadonlyArray<Channel>; readonly unsure: ReadonlyArray<string> };
+
+const unsureLine = (unsure: ReadonlyArray<string>): string =>
+  unsure.length === 0 ? '' : ` Nothing says which team these are of, so they stay with the first one: ${unsure.join(', ')}.`;
+
+const lineOf = (folder: string, { channels, unsure }: Others): string =>
   `${folder} held the channels of two teams with one name. These are of the other team and are read again into a folder of its own: ` +
-  `${channels.map(({ state }) => state.name).join(', ')}. The notes that they have in ${folder} stay there, and nothing new comes to them.`;
+  `${channels.map(({ state }) => state.name).join(', ')}. The notes that they have in ${folder} stay there, and nothing new comes to them.${unsureLine(unsure)}`;
+
+const canPass = (kind: string): boolean => isBusyKind(kind) || kind === 'auth';
 
 const laterLine = (folder: string): string =>
   `${folder} holds the channels of two teams with one name. Microsoft did not give the list of the channels, so the two are separated in a later run.`;
@@ -52,16 +61,17 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     return undefined;
   };
   // A channel without a note is of the other team when the first one does not list it.
-  // Undefined when Microsoft does not give that list.
-  const othersOf = async (folder: string, { source, channels }: TeamState): Promise<ReadonlyArray<Channel> | undefined> => {
+  // Undefined when Microsoft does not give that list now. When it never does, as for a team that is deleted, the channel stays.
+  const othersOf = async (folder: string, { source, channels }: TeamState): Promise<Others | undefined> => {
     const told = await Promise.all(Object.entries(channels).map(async ([id, state]) => ({ id, state, team: await teamOf(folder, state) })));
     const other = told.find(({ team }) => team !== undefined && team !== source.id)?.team;
-    if (other === undefined) return [];
-    const silent = told.some(({ team }) => team === undefined);
-    const listed = silent ? await teams.listChannels(source.id) : ok([]);
-    if (!listed.ok) return undefined;
-    const own = new Set(listed.value.map(({ id }) => id));
-    return told.map(({ id, state, team }) => ({ id, state, team: team ?? (own.has(id) ? source.id : other) })).filter(({ team }) => team !== source.id);
+    if (other === undefined) return { channels: [], unsure: [] };
+    const silent = told.filter(({ team }) => team === undefined);
+    const listed = silent.length === 0 ? ok([]) : await teams.listChannels(source.id);
+    if (!listed.ok && canPass(listed.error.kind)) return undefined;
+    const own = new Set((listed.ok ? listed.value : silent).map(({ id }) => id));
+    const leaving = told.map(({ id, state, team }) => ({ id, state, team: team ?? (own.has(id) ? source.id : other) })).filter(({ team }) => team !== source.id);
+    return { channels: leaving, unsure: listed.ok ? [] : silent.map(({ state }) => state.name) };
   };
   const choose = async (name: string, channels: ReadonlyArray<Channel>): Promise<Result<void, StepError>> => {
     const held = await chosen.load();
@@ -79,10 +89,10 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
     const { source } = state.value;
     const others = await othersOf(folder, state.value);
     if (others === undefined) return ok([{ id: sourceKey(source), source, line: laterLine(folder) }]);
-    if (others.length === 0) return ok([]);
-    const kept = await choose(source.name, others);
+    if (others.channels.length === 0) return ok([]);
+    const kept = await choose(source.name, others.channels);
     if (!kept.ok) return kept;
-    const written = await files.writeText(path, serializeTeamState(without(state.value, others)));
+    const written = await files.writeText(path, serializeTeamState(without(state.value, others.channels)));
     if (!written.ok) return err({ step: 'splitTeam', cause: written.error.kind, message: `${path} will not write: ${written.error.message}` });
     return ok([{ id: sourceKey(source), source, line: lineOf(folder, others) }]);
   };
