@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { emptyChatsState, serializeChatsState } from '../domain/chat-state.ts';
 import type { ChatsState } from '../domain/chat-state.ts';
 import { emptyGroupState, serializeGroupState } from '../domain/group-state.ts';
-import { emptyMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
+import { emptyMailboxState, serializeMailboxState, THREAD_FORM } from '../domain/mail-state.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -13,6 +13,7 @@ import type { LoggerFake } from '../test-helpers/logger-fake.ts';
 import type { Mended } from './mend-carried.ts';
 import { createMendSources, createSyncMended } from './mend-sources.ts';
 import type { MendSources } from './mend-sources.ts';
+import type { BesideItems } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
 const STATE = 'kb/Source/.sync-state.json';
@@ -109,6 +110,71 @@ describe('the mails that a saved mail or a zip of a source carried', () => {
 
     expect((await pass.mailbox(STATE)).mended).toBe(1);
     expect(logger.calls).toEqual([{ level: 'warn', event: 'mend.unsaved', meta: { path: STATE, cause: 'write-failed' } }]);
+  });
+});
+
+describe('a repair whose start the disk refused to save', () => {
+  const LEFT = 'the one-time repair of its older files could not be saved, and the next run does what is left of it: write-failed: ';
+
+  it('names the state as failed in a mailbox, a group inbox and the chats, and the next run does it', async () => {
+    const cases: ReadonlyArray<readonly [keyof MendSources, string]> = [
+      ['mailbox', MAILBOX],
+      ['group', serializeGroupState({ ...emptyGroupState('g1', 'Leads'), threads: { t1: thread(FILES) } })],
+      ['chats', serializeChatsState(chats('UTC'))],
+    ];
+    for (const [kind, state] of cases) {
+      const refusing = holding(state, { failWritesMatching: STATE });
+      const { unsaved } = await passOver(refusing).pass[kind](STATE);
+
+      expect(unsaved?.path).toBe('Source/.sync-state.json');
+      expect(unsaved?.reason).toStartWith(LEFT);
+      expect(refusing.written.get(STATE)).toBe(state);
+
+      const working = holding(state);
+      expect(await passOver(working).pass[kind](STATE)).not.toHaveProperty('unsaved');
+      expect(markIn(working)).toBe(true);
+    }
+  });
+
+  it('still names each note that it would ask for, so a sync that writes one for another reason keeps the words in it', async () => {
+    const saved = 'kb/Source/_attachments/Offsite.eml';
+    const held = [saved, `${saved}.md`];
+    const state = serializeMailboxState({ ...emptyMailboxState(), threads: { t1: { ...thread(held), file: 'note.md', form: THREAD_FORM } } });
+    const namedWith = async (seed: FilesFakeSeed): Promise<ReadonlyArray<string>> => {
+      const named: Array<string> = [];
+      const files = createFilesFake({ ...seed, texts: { [STATE]: state, [saved]: 'raw', [`${saved}.md`]: CUT } });
+      const reader = { localMarkdown: async () => ok(''), localArchive: async () => ok([]) };
+      const repairs = {
+        name: (notes: ReadonlyArray<string>): void => {
+          named.push(...notes);
+        },
+        doubt: (): void => undefined,
+      };
+      await createMendSources({ files, logger: createLoggerFake(), reader, repairs, kbRoot: 'kb' }).mailbox(STATE);
+      return named;
+    };
+
+    expect(await namedWith({})).toContain('kb/Source/note.md');
+    expect(await namedWith({ failWritesMatching: STATE })).toEqual(await namedWith({}));
+  });
+
+  it('counts one failure more in the sync that follows, also when that sync stops', async () => {
+    const RUN: SourceRun = {
+      id: 'me',
+      kind: 'mailbox',
+      source: 'Mailbox',
+      summary: { converted: 0, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 },
+      notes: { skipped: [], failed: [], givenUp: [], archived: [] },
+    };
+    const unsaved = { path: 'Mailbox/.sync-state.json', reason: LEFT };
+    const stopped: Array<unknown> = [];
+    const beforeStop = ({ notes }: BesideItems): void => {
+      stopped.push(notes);
+    };
+    const sync = createSyncMended({ kbRoot: 'kb', mendFirst: async () => ({ mended: 0, refused: [], unsaved }), sync: async () => ok(RUN) });
+
+    expect(await sync({ dryRun: false, beforeStop })).toMatchObject({ value: { summary: { failed: 1 }, notes: { failed: [unsaved] } } });
+    expect(stopped).toEqual([{ failed: [unsaved] }]);
   });
 });
 
