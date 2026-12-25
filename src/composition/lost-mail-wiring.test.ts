@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { emptyMailboxState, serializeMailboxState, withFolderCursor } from '../domain/mail-state.ts';
 import type { MailMessage } from '../domain/mail-message.ts';
+import { err } from '../domain/result.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
@@ -89,5 +90,25 @@ describe('the wired update of a copy that version 0.3.0 kept', () => {
     await update(files);
 
     expect(files.written.get(STATE) ?? '').not.toContain('"lostMail":');
+  });
+
+  // The save of what the look for pictures found is tried two times.
+  it('says what came back also when the disk refuses the record of the pictures, and names that as failed', async () => {
+    const files = oldCopy(serializeMailboxState(withFolderCursor(emptyMailboxState(), INBOX.id, INBOX.name, 'cursor')));
+    let saves = 0;
+    const writeText: FilesFake['writeText'] = async (path, text) => {
+      if (path === STATE) saves += 1;
+      const isRefused = path === STATE && (saves === 2 || saves === 3);
+      return isRefused ? err({ kind: 'write-failed', path, message: 'EBUSY: locked' }) : files.writeText(path, text);
+    };
+    const first = await update({ ...files, writeText });
+
+    expect(saves).toBeGreaterThan(3);
+    expect(first.shown.join('\n')).toContain('Mailbox: looked one time for mail that version 0.3.0 did not copy. 1 conversation was missing, and the copy has it now.');
+    expect(first.shown).toContain('Mailbox: 1 converted, 0 moved, 0 archived, 0 skipped, 1 failed.');
+    expect(first.shown.join('\n')).toContain('EBUSY: locked');
+    expect(files.written.get('kb/_sync-report.md')).toContain('Mailbox/.sync-state.json: what the look for its missing pictures found could not be saved');
+    expect((await update(files)).shown.join('\n')).not.toContain('EBUSY');
+    expect(files.written.get(STATE)).toContain('"picturesBrought": true');
   });
 });

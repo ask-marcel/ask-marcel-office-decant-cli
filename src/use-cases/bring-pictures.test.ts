@@ -597,30 +597,29 @@ describe('a record that the disk does not take after the look for pictures', () 
     expect(stateOf(files, path)).toMatchObject({ picturesBrought: true });
   });
 
-  it.each(RECORDS)('is told when it is refused two times, and stays as it was for the next run: %s', async (kind, path, text) => {
+  it.each(RECORDS)('is named as failed when it is refused two times, and stays as it was for the next run: %s', async (kind, path, text) => {
     const files = createFilesFake({ texts: { [path]: text }, failWritesMatching: path });
+    const { failed, unsaved } = await passOver(files).pass[kind](path);
 
-    expect((await passOver(files).pass[kind](path)).unsaved).toMatchObject({ step: 'saveState', cause: 'write-failed' });
+    expect(failed.map((one) => one.path)).toEqual([path.slice('kb/'.length)]);
+    expect(failed[0]?.reason).toStartWith('what the look for its missing pictures found could not be saved, and the next run looks again: write-failed: ');
+    expect(unsaved).toBe(failed[0]?.reason);
     expect(files.written.get(path)).toBe(text);
   });
 
-  it('makes its source fail after the sync, with what the sync says itself when that stopped', async () => {
+  it('leaves the good result of the sync, with one failure more and the reason below the lines of the sync', async () => {
     const summary = { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 };
     const run: SourceRun = { id: 'me', kind: 'mailbox', source: 'Mailbox', summary, notes: { skipped: [], failed: [], givenUp: [], archived: [] } };
-    const unsaved = { step: 'saveState', cause: 'write-failed', message: 'EBUSY: locked' };
-    const done: string[] = [];
+    const refused = { path: 'Mailbox/.sync-state.json', reason: 'EBUSY: locked' };
     const after = async (result: Result<SourceRun, string>): Promise<unknown> =>
       syncAfter(
         { dryRun: false },
-        async () => ({ skipped: [{ path: 'b', reason: 'y' }], failed: [], givenUp: [], unsaved, inReport: () => done.push('named') }),
-        async () => {
-          done.push('sync');
-          return result;
-        }
+        async () => ({ skipped: [], failed: [refused], givenUp: [], unsaved: refused.reason, inReport: () => undefined }),
+        async () => result
       );
 
-    expect(await after(ok(run))).toEqual(err(unsaved));
+    expect(await after(ok(run))).toEqual(ok({ ...run, remark: 'Mailbox: EBUSY: locked', summary: { ...summary, failed: 1 }, notes: { ...run.notes, failed: [refused] } }));
+    expect(await after(ok({ ...run, remark: 'Looked one time.' }))).toMatchObject({ value: { remark: 'Looked one time.\nMailbox: EBUSY: locked' } });
     expect(await after(err('stopped'))).toEqual(err('stopped'));
-    expect(done).toEqual(['sync', 'sync']);
   });
 });
