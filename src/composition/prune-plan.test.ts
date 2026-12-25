@@ -33,6 +33,15 @@ describe('what a run does about prune', () => {
     expect(plan('prune', '{"sinceDays": 7}')).toEqual(err('prune needs --older-than <days>, or a number that update --prune-older-than kept'));
   });
 
+  it('a prune leaves out and keeps what the settings say, also when they keep no number any more', () => {
+    const rules = '{"pruneSkip": ["mailbox"], "pruneKeepFolders": ["Projects"]}';
+
+    expect(plan('prune --older-than 2', rules)).toEqual(ok({ prune: { days: 2, skip: ['mailbox'], keepFolders: ['Projects'] } }));
+    expect(plan('prune --older-than 2 --prune-skip site', rules)).toEqual(ok({ prune: { days: 2, skip: ['site'], keepFolders: ['Projects'] } }));
+    expect(plan('prune', rules)).toEqual(err('prune needs --older-than <days>, or a number that update --prune-older-than kept'));
+    expect(plan('update', rules)).toEqual(ok({}));
+  });
+
   it('a sync that gives a number prunes with it after its run and keeps it, and a dry run keeps nothing', () => {
     const kept = plan('update --prune-older-than 30 --prune-skip site', '{"sinceDays": 7}');
 
