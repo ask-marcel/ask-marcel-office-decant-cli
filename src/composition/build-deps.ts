@@ -571,6 +571,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   };
   const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
   const watched = createWatchSources({ waits, states, started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)), stopped: progress.done });
+  const reach = sinceAt(files, logger, config.kbRoot, config.timezone);
   const run = createRunSync({
     reader,
     prompt,
@@ -617,7 +618,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     savedChannels: createSavedChannels(files, config.kbRoot),
     cachedSites,
     rememberSites,
-    ...sinceAt(files, logger, config.kbRoot, config.timezone),
+    ...reach,
     allTodoLists: choiceAt(files, logger, config.kbRoot, ALL_TODO_LISTS),
     peopleByOrder: choiceAt(files, logger, config.kbRoot, PEOPLE_BY_ORDER),
     chosen: createChosenStore(files, config.kbRoot),
@@ -649,7 +650,17 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
   const today = (): string => dayIn(clock.nowIso(), config.timezone);
-  const prune = createPrune({ files, disk: pruneDisk, logger, kbRoot: config.kbRoot, timezone: config.timezone, today, sources: listSyncedSources, owesDelete: ledger.owesDelete });
+  const prune = createPrune({
+    files,
+    disk: pruneDisk,
+    logger,
+    kbRoot: config.kbRoot,
+    timezone: config.timezone,
+    today,
+    sources: listSyncedSources,
+    owesDelete: ledger.owesDelete,
+    storedSince: reach.storedSince,
+  });
   const writeProblems = createWriteProblemFile({ files, logger, kbRoot: config.kbRoot });
   const runSync = createUpdateWhenStale({
     runSync: runAll,
