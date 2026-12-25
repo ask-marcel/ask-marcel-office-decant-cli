@@ -53,22 +53,25 @@ import { reachingBack } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
 import { appendReportRun, hasSomethingToReport, partEntries, skipReason, unreadReason } from '../domain/report.ts';
+import type { CarriedMail } from '../domain/carried-mails.ts';
 import type { Manifest, ManifestEntry, WorkItem } from '../domain/worklist.ts';
 import type { RunSummary } from '../domain/run-summary.ts';
 import { causeKind } from '../domain/utilities/cause-kind.ts';
+import { textsAskedAgain } from '../domain/wrong-letters.ts';
 import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { sweepDrive } from './enumerate-drive.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
 import { inPool } from './in-pool.ts';
 import { askAgain, countRepaired, lackingNotes, shownLacking } from './lacking-notes.ts';
 import type { AskedAgain } from './lacking-notes.ts';
-import { mendCarried, unmended } from './mend-carried.ts';
+import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts';
 import type { DriveSweep } from './enumerate-drive.ts';
 import { heldOwnAddresses } from './own-addresses.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState, SavesState } from './paced-states.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader, DriveReaderError, DriveSummary } from './ports/drive-reader.ts';
+import type { Repairs } from './repairs.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -99,6 +102,8 @@ export type SyncSiteDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  // Where the notes are named that a one-time repair writes again.
+  readonly repairs?: Pick<Repairs, 'name'>;
   readonly lastRun?: string;
 };
 
@@ -385,15 +390,25 @@ const repairsOf = async (
   return { repaired, kept: (now) => (reached = now) };
 };
 
+const outputsIn = (held: DriveState): ReadonlyArray<string> => Object.values(held.items).flatMap((entry) => entry.outputs);
+
+const pagesToMend = async (deps: SyncSiteDeps, held: DriveState | undefined): Promise<ReadonlyArray<CarriedMail>> =>
+  held === undefined || held.carriedMended === true ? [] : wrongPages(deps.files, outputsIn(held));
+
+// The notes of the documents that an older version left without a part, while they are still to be converted again.
+const nameLacking = (deps: SyncSiteDeps, held: DriveState | undefined): void => deps.repairs?.name((held?.lacking ?? []).flatMap((id) => held?.items[id]?.outputs ?? []));
+
 const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<DriveSynced, StepError>> => {
   const queued = await queueWork(deps, input, drive, state, statePath);
   if (!queued.ok) return queued;
   if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
   const { repaired, kept } = await repairsOf(deps, input, queued.value.state.drives[drive.id]);
+  const pages = await pagesToMend(deps, queued.value.state.drives[drive.id]);
+  nameLacking(deps, queued.value.state.drives[drive.id]);
   const { unplaced } = queued.value;
   const done = await processQueue(deps, { ...input, reported: soFar(input, unplaced) }, { drive, statePath, kept }, queued.value.state);
   if (!done.ok) return done;
-  const carried = await mendDrive(deps, drive.id, done.value);
+  const carried = await mendDrive(deps, drive.id, done.value, pages);
   input.beforeStop?.({ mended: async () => carried.mended });
   const stamped = await stampDrive(deps, drive.id, carried.outcome);
   const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
@@ -411,13 +426,16 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
 
 // The mails that a zip or a saved mail of the library unpacked, made whole one time from the disk. A note that the
 // disk refuses keeps the library owed for the next run.
-const mendDrive = async (deps: SyncSiteDeps, driveId: string, done: DriveOutcome): Promise<{ readonly outcome: DriveOutcome; readonly mended: number }> => {
+const mendDrive = async (
+  deps: SyncSiteDeps,
+  driveId: string,
+  done: DriveOutcome,
+  pages: ReadonlyArray<CarriedMail>
+): Promise<{ readonly outcome: DriveOutcome; readonly mended: number }> => {
   const held = done.state.drives[driveId];
   if (held === undefined || held.carriedMended === true) return { outcome: done, mended: 0 };
-  const { mended, refused } = await mendCarried(
-    deps,
-    Object.values(held.items).flatMap((entry) => entry.outputs)
-  );
+  const [carried, read] = [await mendCarried(deps, outputsIn(held)), await mendPages(deps, pages)];
+  const [mended, refused] = [carried.mended + read.mended, [...carried.refused, ...read.refused]];
   if (refused.length === 0) return { outcome: { ...done, state: withDrive(done.state, driveId, { ...held, ...CARRIED_MENDED }) }, mended };
   return { outcome: { ...done, summary: add(done.summary, { failed: refused.length }), notes: mergeNotes(done.notes, { failed: unmended(deps.kbRoot, refused) }) }, mended };
 };
@@ -543,10 +561,14 @@ const saveQueue = async (deps: SyncSiteDeps, input: ResolvedInput, statePath: st
   return saved.ok ? ok(queued) : saved;
 };
 
+// A library whose older notes are not looked for yet: the texts that version 0.3.0 refused are tried in the same run.
+const withTextsOwed = (known: DriveState): DriveState => (known.lacking === undefined ? { ...known, retry: textsAskedAgain(known.retry) } : known);
+
 const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<Queued, StepError>> => {
   const held: DriveState = state.drives[drive.id] ?? { name: drive.name, pending: [], items: {}, retry: {} };
-  const known = queueUnder(held, input.since);
-  if (known.pending.length > 0) return resumeQueue(deps, input, state, statePath, { driveId: drive.id, held, known });
+  const reached = queueUnder(held, input.since);
+  if (reached.pending.length > 0) return resumeQueue(deps, input, state, statePath, { driveId: drive.id, held, known: reached });
+  const known = withTextsOwed(reached);
   const swept = await sweepFor(deps, drive.id, known, input.since);
   if (!swept.ok) return refusedStep('enumerate', swept.error);
   deps.logger.info('sync.enumerated', { driveId: drive.id, items: swept.value.items.length, skipped: swept.value.skipped });
