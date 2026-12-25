@@ -136,6 +136,27 @@ describe('the notes of a plan that changed at the source', () => {
     }
   });
 
+  it('have the board looked through when it is drawn again although no card is written', async () => {
+    // The state of this version: Microsoft did not find the person, whose name can be read now, or the time of the last run is lost.
+    const starts: ReadonlyArray<readonly [Readonly<Record<string, string>>, (state: string) => string]> = [
+      [{}, (state) => state],
+      [{ u1: 'Ana' }, (state) => JSON.stringify({ ...JSON.parse(state), lastRun: '' })],
+    ];
+    for (const [names, change] of starts) {
+      const files = await older({}, names);
+      files.written.set(STATE, change(files.written.get(STATE) ?? ''));
+      const untouched = createFilesFake({ texts: Object.fromEntries(files.written) });
+      expect(await run(untouched, [TASK], '24')).toStrictEqual([]);
+      expect(untouched.written.get(BOARD)).toContain('| Ana |');
+
+      const own = write(files, (note) => `${note}\nAsk Ben\n`);
+      expect(await run(files, [TASK], '24')).toEqual([copyOf(BOARD)]);
+      expect(files.written.get(copyOf(BOARD))).toBe(own[1] ?? '');
+      expect(files.written.get(BOARD)).toContain('| Ana |');
+      expect(await run(files, [TASK], '25')).toStrictEqual([]);
+    }
+  });
+
   it('are named on no run that has nothing to write', async () => {
     const files = await older({});
     const own = write(files, (note) => `${note}\nAsk Ben\n`);

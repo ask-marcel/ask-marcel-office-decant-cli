@@ -473,11 +473,14 @@ type Board = {
 };
 
 // Drawn when something on it changed, when it lacks what is known now, or when it shows a person by id whose
-// name is known now. Answers with what it lacks after that.
-const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: boolean, lack: BoardLack | undefined): Promise<Drawn> => {
+// name is known now. Answers with what it lacks after that. With nothing changed in Planner, the words of a person in it are
+// looked for first, as in a note that a repair writes again.
+const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: number, isOwed: boolean, lack: BoardLack | undefined): Promise<Drawn> => {
+  const board = `${roots.root}/${BOARD_FILE}`;
   const curable = lack === 'unwritten' || lack === 'unmended' || (lack === 'unlabelled' && names.labels.known);
-  if (changed || curable || (await boardShowsId(deps.files, `${roots.root}/${BOARD_FILE}`, names.people))) return writeBoard(deps, input, roots, entries, buckets, names);
-  return { lack, failed: [] };
+  if (!isOwed && !curable && !(await boardShowsId(deps.files, board, names.people))) return { lack, failed: [] };
+  if (changed === 0) deps.repairs?.name([board]);
+  return writeBoard(deps, input, roots, entries, buckets, names);
 };
 
 // A plan renamed reads its state where its files are, and places every task under the new title.
@@ -537,7 +540,7 @@ export const createSyncPlan =
     // A task whose details were refused by this run still has its card, and the board is drawn again with it; a plan that
     // moved draws it in its new folder. A name that was refused changes nothing on it.
     const changed = work.length + gone.length + unreadTasks(entries.map((entry) => entry.read)).length;
-    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former), lack);
+    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, changed, boardOwed(changed, state, former), lack);
     const finished = await finish(deps, input, roots, state, withBoard(done, board));
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
     return finished;
