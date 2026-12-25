@@ -56,7 +56,7 @@ import {
 import { searchRemark } from '../domain/lost-mail.ts';
 import { joinedUnresolved, notFoundIn, unresolvedNotes, withUnresolved } from '../domain/unresolved-mail.ts';
 import { widens } from '../domain/sync-window.ts';
-import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
+import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -602,9 +602,10 @@ const sweepFolders = async (deps: SyncMailboxDeps, state: MailboxState, tree: Fo
 // through them, so every folder is swept from the start. What is already filed stays as it is, since
 // a conversation is written again only when it holds a message the state has not seen.
 const sweptFrom = (deps: SyncMailboxDeps, state: MailboxState, since: string | undefined): MailboxState => {
-  if (!widens(state.since, since)) return state;
+  const reached = reachingBack(state, { [state.source.id]: state.since }, since);
+  if (!widens(state.since, since)) return reached;
   deps.logger.info('mail.widened', { from: state.since, to: since ?? 'all' });
-  return withoutPruneMark(withoutCursors(state));
+  return withoutCursors(reached);
 };
 
 // What the sweep brought back, the threads to write again whatever it brought, and the threads that

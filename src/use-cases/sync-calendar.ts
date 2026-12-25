@@ -32,7 +32,7 @@ import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { widens } from '../domain/sync-window.ts';
 import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
-import { prunedAway, withAge, withoutAge, withoutPruneMark } from '../domain/prune-mark.ts';
+import { prunedAway, reachingBack, withAge, withoutAge } from '../domain/prune-mark.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
@@ -813,7 +813,7 @@ export const createSyncCalendar =
     const loaded: CalendarState = { ...(await loadState(run, `${calendarRoot(run.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
     const deps: SyncCalendarDeps = { ...run, lastRun: loaded.lastRun };
     // A day given by hand that reaches further back than the cursor gets the old events again.
-    const kept = widens(loaded.since, input.since) ? withoutPruneMark(loaded) : loaded;
+    const kept = reachingBack(loaded, { [CALENDAR_ID]: loaded.since }, input.since);
     const delta = await deltaFor(deps, kept, input.since);
     if (!delta.ok) return refusedStep('eventsDelta', delta.error);
     const removed = new Set(delta.value.changes.flatMap((change) => (change.removed ? [change.id] : [])));
@@ -822,7 +822,7 @@ export const createSyncCalendar =
     const due = dueEvents(deps, state).filter((id) => !removed.has(id) && !changed.has(id));
     const ids = [...changed, ...due];
     if (input.dryRun) return ok({ id: CALENDAR_ID, kind: KIND, source: CALENDAR_NAME, summary: { ...EMPTY, queued: ids.length }, notes: NO_NOTES });
-    const owed = await saveOwed(deps, kept, { ...state, prunedBefore: loaded.prunedBefore });
+    const owed = await saveOwed(deps, kept, { ...state, prunedBefore: loaded.prunedBefore, reachedBack: loaded.reachedBack });
     if (!owed.ok) return owed;
     const repaired = async (): Promise<number> => countRepairedCards(deps.files, cut, { before: [], now: [] });
     input.beforeStop?.({ mended: repaired });

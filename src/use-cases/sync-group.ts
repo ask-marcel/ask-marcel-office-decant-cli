@@ -30,7 +30,7 @@ import { sourceLabel } from '../domain/sync-state.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
-import { prunedAway, withoutPruneMark } from '../domain/prune-mark.ts';
+import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { GroupReader, GroupSummary } from './ports/group-reader.ts';
@@ -457,7 +457,7 @@ const render = async (
 
 // A day given by hand before the one the threads were filed under gets the old threads again: the mark
 // of the last prune goes.
-const withinReach = (state: GroupState, since: string | undefined): GroupState => (widens(state.since, since) ? withoutPruneMark(state) : state);
+const withinReach = (state: GroupState, since: string | undefined): GroupState => reachingBack(state, { [state.source.id]: state.since }, since);
 
 export const createSyncGroup =
   (deps: SyncGroupDeps): SyncGroup =>
