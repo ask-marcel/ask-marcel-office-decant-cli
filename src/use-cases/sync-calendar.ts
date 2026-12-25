@@ -3,6 +3,7 @@ import { renderEventAttachment, renderEventDocument } from '../domain/calendar-d
 import type { EventAttachmentLink, RenderEventInput } from '../domain/calendar-document.ts';
 import { AGENDA_FILE, agendaChanges, agendaEntries, agendaRange, agendaText, parseAgenda } from '../domain/agenda.ts';
 import type { CalendarEvent, EventChange } from '../domain/calendar-event.ts';
+import { isWorkbook, keepsOriginal } from '../domain/conversion-plan.ts';
 import type { Change } from '../domain/change-row.ts';
 import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
@@ -34,7 +35,7 @@ import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
 import { prunedAway, withAge, withoutAge, withoutPruneMark } from '../domain/prune-mark.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
@@ -57,7 +58,7 @@ import {
   recordAttempt,
   triedReads,
 } from '../domain/retry-ledger.ts';
-import { largeSheets } from '../domain/library-hints.ts';
+import { besideTheNote, largeSheets } from '../domain/library-hints.ts';
 import { partEntries, withGaveUp } from '../domain/report.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import type { Attempts } from '../domain/retry-ledger.ts';
@@ -197,43 +198,75 @@ type Attached = {
 const NONE: Attached = { links: [], outputs: [], failed: [], skipped: [] };
 
 // One attachment, written beside the event. One that fails for any reason but a picture the library
-// will not render keeps the file the event held for it before, when it held one at this path: the
-// failure says nothing about that file. A picture never had one.
-type OneAttached = { readonly kept: boolean; readonly failed?: ReportEntry; readonly skipped?: ReportEntry; readonly busy?: boolean };
+// will not render keeps the files the event held for it before, when it held them at these paths: the
+// failure says nothing about them. A picture never had one.
+type OneAttached = { readonly outputs: ReadonlyArray<string>; readonly failed?: ReportEntry; readonly skipped?: ReportEntry; readonly busy?: boolean };
 
-const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachment: EventAttachment, path: string, earlier: ReadonlyArray<string>): Promise<OneAttached> => {
-  const text = await deps.reader.attachmentMarkdown(event.id, attachment.id);
-  const written = text.ok
-    ? await deps.files.writeText(
-        path,
-        renderEventAttachment({ event, name: attachment.name, contentType: attachment.contentType, size: attachment.size, text: text.value, syncedAt: deps.clock.nowIso() })
-      )
-    : text;
+// Where an attachment goes. The file itself has a name of its own and not that of its note: of two files
+// with one name the second gets a number, and there the file has to keep its extension.
+type Paths = { readonly note: string; readonly original: string };
+
+// A Word file and a workbook are kept, for a note cannot hold all of them, and so is a CSV whose table is
+// too large for a note: the same as on a mail.
+const isKept = (attachment: EventAttachment, text: string): boolean => keepsOriginal(attachment.name) || isWorkbook(attachment.name) || largeSheets(text).length > 0;
+
+type Original = { readonly path?: string; readonly failed?: ReportEntry };
+
+const keepOriginal = async (deps: SyncCalendarDeps, path: string, named: string, bytes: Uint8Array | undefined, earlier: ReadonlyArray<string>): Promise<Original> => {
+  if (bytes === undefined) return {};
+  const written = await deps.files.writeBytes(path, bytes);
+  if (written.ok) return { path };
+  return { path: earlier.includes(path) ? path : undefined, failed: { path: named, reason: `the file could not be kept: ${written.error.message}` } };
+};
+
+const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachment: EventAttachment, paths: Paths, earlier: ReadonlyArray<string>): Promise<OneAttached> => {
   const named = `${event.subject}/${attachment.name}`;
-  const sheets = text.ok ? largeSheets(text.value) : [];
-  if (written.ok) return { kept: true, skipped: sheets.length === 0 ? undefined : partEntries(named, { tooLarge: sheets })[0] };
-  const note = { path: named, reason: written.error.message };
-  return written.error.kind === 'unrenderable'
-    ? { kept: false, skipped: note }
-    : { kept: earlier.includes(path), failed: note, busy: isBusy(`${written.error.kind}: ${written.error.message}`) };
+  let bytes: Uint8Array | undefined;
+  const text = await deps.reader.attachmentMarkdown(event.id, attachment.id, (arrived) => {
+    bytes = arrived;
+  });
+  const notWritten = (error: CalendarReaderError | FilesError, wrote: Original = {}): OneAttached => {
+    const held = [paths.note, paths.original].filter((path) => earlier.includes(path) || path === wrote.path);
+    const note = { path: named, reason: error.message };
+    return error.kind === 'unrenderable' ? { outputs: [], skipped: note } : { outputs: held, failed: note, busy: isBusy(`${error.kind}: ${error.message}`) };
+  };
+  if (!text.ok) return notWritten(text.error);
+  const original = isKept(attachment, text.value) ? await keepOriginal(deps, paths.original, named, bytes, earlier) : {};
+  const document = renderEventAttachment({
+    event,
+    name: attachment.name,
+    contentType: attachment.contentType,
+    size: attachment.size,
+    text: original.path === undefined ? text.value : besideTheNote(text.value),
+    syncedAt: deps.clock.nowIso(),
+    original: original.path === undefined ? undefined : `./${original.path.slice(original.path.lastIndexOf('/') + 1)}`,
+  });
+  const written = await deps.files.writeText(paths.note, document);
+  if (!written.ok) return notWritten(written.error, original);
+  const sheets = largeSheets(text.value);
+  return {
+    outputs: [paths.note, ...(original.path === undefined ? [] : [original.path])],
+    failed: original.failed,
+    skipped: sheets.length === 0 ? undefined : partEntries(named, { tooLarge: sheets })[0],
+  };
 };
 
 // The attachment files the event held before, past its own note: all kept when the list will not
 // read this run, since a list that said nothing says nothing of them either.
 const earlierAttachments = (before: EventRecord | undefined): ReadonlyArray<string> => (before === undefined ? [] : filesOfEvent(before));
 
-// Links to the files kept when the list will not read, those in the folder the note links into, named
+// Links to the notes kept when the list will not read, those in the folder the note links into, named
 // by their file: the name the list would give is out of reach.
 const keptLinks = (earlier: ReadonlyArray<string>, folder: string): ReadonlyArray<EventAttachmentLink> =>
   earlier
-    .filter((path) => path.startsWith(`${folder}/`))
+    .filter((path) => path.startsWith(`${folder}/`) && path.endsWith(MARKDOWN))
     .map((path) => {
       const name = path.slice(folder.length + 1);
       return { name: name.slice(0, -MARKDOWN.length), file: `${folder.slice(folder.lastIndexOf('/') + 1)}/${name}` };
     });
 
-// Markdown only: the bytes are read to convert the file and are not kept, so there is no PDF and no
-// original the way a mail attachment has. One that gives no text, a picture or an archive, is left
+// Each has its note, and a Word file, a workbook and a large CSV also the file itself. There is no PDF the
+// way a mail attachment has. One that gives no text, a picture or an archive, is left
 // out and said to be, with the reason; one that fails for any other reason is a failure to try again. The event lands either way, without it.
 const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file: string, before: EventRecord | undefined): Promise<Attached> => {
   if (!event.hasAttachments) return NONE;
@@ -244,19 +277,20 @@ const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file:
     const failed = [{ path: `${event.subject}/attachments`, reason: listed.error.message }];
     return { links: keptLinks(earlier, folder), outputs: earlier, failed, skipped: [], busy: isBusyKind(listed.error.kind) };
   }
-  const taken = new Set<string>();
+  const taken = { notes: new Set<string>(), originals: new Set<string>() };
   const links: EventAttachmentLink[] = [];
   const outputs: string[] = [];
   const failures: ReportEntry[] = [];
   const leftOut: ReportEntry[] = [];
   let busy = false;
   for (const attachment of listed.value) {
-    const name = attachmentName(attachment, taken, folder, deps.pathBudget);
-    const one = await attachOne(deps, event, attachment, `${folder}/${name}`, earlier);
-    if (one.kept) {
+    const name = attachmentName(attachment, taken.notes, folder, deps.pathBudget);
+    const original = attachmentName(attachment, taken.originals, folder, deps.pathBudget, '');
+    const one = await attachOne(deps, event, attachment, { note: `${folder}/${name}`, original: `${folder}/${original}` }, earlier);
+    if (one.outputs.includes(`${folder}/${name}`)) {
       links.push({ name: attachment.name, file: `${folder.slice(folder.lastIndexOf('/') + 1)}/${name}` });
-      outputs.push(`${folder}/${name}`);
     }
+    outputs.push(...one.outputs);
     if (one.failed !== undefined) failures.push(one.failed);
     busy ||= one.busy === true;
     if (one.skipped !== undefined) leftOut.push(one.skipped);
