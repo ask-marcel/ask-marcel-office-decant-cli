@@ -557,7 +557,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const list = given(overrides.list, () => createListReaderFromCall(createMarcelCall(api)));
   const syncLists = createSyncLists({ reader: list, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown });
   const plan = given(overrides.plan, () => createPlanReaderFromCall(createMarcelCall(api), config.timezone));
-  const syncPlan = lastTries.fromZero(createSyncPlan({ lastTries, reader: plan, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
+  const syncPlan = lastTries.fromZero(createSyncPlan({ repairs, lastTries, reader: plan, files, clock, logger, progress, kbRoot: config.kbRoot, pathBudget, writeDown }));
   const savedDrives = createSavedDrives(files, logger, config.kbRoot);
   const { cached: cachedSites, remember: rememberSites } = siteCacheAt(files, config.kbRoot, clock);
   // Kept to few lines on purpose: Bun's line coverage reports the inner lines of a multi-line
