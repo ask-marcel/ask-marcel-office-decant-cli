@@ -23,6 +23,8 @@ export const withCursorFiles = (files: Files, logger?: Logger): Files => ({
     if (!text.ok || !isState(path)) return text;
     const state = parseJson(text.value);
     const saved = await files.readText(cursorPathOf(path));
+    // One that is there and that the disk refuses is not one that is missing: the source would be read whole for nothing.
+    if (!saved.ok && saved.error.kind !== 'not-found') return saved;
     const cursor = saved.ok ? cursorFor(text.value, saved.value) : undefined;
     return state.ok && cursor !== undefined ? ok(asText(mergeCursor(state.value, cursor))) : text;
   },

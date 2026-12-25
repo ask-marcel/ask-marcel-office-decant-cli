@@ -39,7 +39,7 @@ const readOne = async (deps: ListSyncedSourcesDeps, folder: string, tell: Tell):
   const path = `${deps.kbRoot}/${folder}/${STATE_FILE_NAME}`;
   const text = await deps.files.readText(path);
   if (!text.ok) {
-    if (text.error.kind !== 'not-found') tell(folder, refusedState(path, text.error));
+    if (text.error.kind !== 'not-found') tell(folder, refusedState(text.error));
     return undefined;
   }
   const parsed = parseJson(text.value);

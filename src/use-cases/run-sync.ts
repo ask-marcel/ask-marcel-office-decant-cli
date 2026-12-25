@@ -68,6 +68,9 @@ import type { Asked, Chosen as ChosenFile, ChosenSource, Part } from '../domain/
 // `queued` says that a run stopped before it had written every document that it had listed of the library.
 export type SavedDrive = DriveSummary & { readonly queued?: true };
 
+// Told of a record that is there and that the disk refuses, beside an answer of nothing.
+type Refused = (error: StepError) => void;
+
 export type RunSyncDeps = {
   readonly reader: DriveReader;
   readonly prompt: Prompt;
@@ -77,7 +80,7 @@ export type RunSyncDeps = {
   readonly syncSite: SyncSite;
   readonly listSyncedSources: ListSyncedSources;
   // The libraries a previous run chose for this site, so `update` repeats them without asking.
-  readonly savedDrives: (site: SiteRef) => Promise<ReadonlyArray<SavedDrive>>;
+  readonly savedDrives: (site: SiteRef, refused?: Refused) => Promise<ReadonlyArray<SavedDrive>>;
   // What the last run listed, so this one draws its picker at once instead of waiting on Graph.
   readonly cachedSites: () => Promise<SiteCache | undefined>;
   readonly rememberSites: (sites: ReadonlyArray<SiteSummary>, short: ReadonlyArray<Part>, told?: ToldLeftOut) => Promise<void>;
@@ -114,18 +117,18 @@ export type RunSyncDeps = {
   // asked about its libraries, so the picker needs both listings and none of the reading.
   readonly teams: Pick<TeamReader, 'listTeams' | 'listChannels'>;
   // The channels a previous run chose for this team, so `update` repeats them without asking.
-  readonly savedChannels: (team: TeamSummary) => Promise<ReadonlyArray<ChannelSummary>>;
+  readonly savedChannels: (team: TeamSummary, refused?: Refused) => Promise<ReadonlyArray<ChannelSummary>>;
   // The listing half of the notebook reader. A notebook is found through the sites the picker
   // already knows, so the listing takes those and asks each in turn.
   readonly notebooks: Pick<NotebookReader, 'listNotebooks'>;
   // The notebook as an earlier run recorded it, site and all, so `update` can reach it without
   // listing every site again.
-  readonly savedNotebook: (source: { readonly id: string; readonly name: string }) => Promise<Notebook | undefined>;
+  readonly savedNotebook: (source: { readonly id: string; readonly name: string }, refused?: Refused) => Promise<Notebook | undefined>;
   // The plans are found through the groups the picker already lists, and one named by id is
   // fetched outright, which is what a plan no listing answers for needs.
   readonly plans: Pick<PlanReader, 'listPlans' | 'plan'>;
   // The plan as an earlier run recorded it, so `update` can reach it without listing again.
-  readonly savedPlan: (source: { readonly id: string; readonly name: string }) => Promise<Plan | undefined>;
+  readonly savedPlan: (source: { readonly id: string; readonly name: string }, refused?: Refused) => Promise<Plan | undefined>;
   // What was chosen and is not in the copy yet. Absent, a run keeps none of it.
   readonly chosen?: ChosenStore;
   // One file naming what the whole run left behind, written once every source is done.
@@ -374,34 +377,56 @@ const syncTheChats = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Res
   return summary;
 };
 
+// What the copy holds of a source. A record that the disk refuses is not one that is missing.
+const recordOf = async <T>(ask: (refused: Refused) => Promise<T>): Promise<Result<T, StepError>> => {
+  let refusal: StepError | undefined;
+  const held = await ask((error) => {
+    refusal = error;
+  });
+  return refusal === undefined ? ok(held) : err(refusal);
+};
+
+const refreshParts = async (
+  deps: RunSyncDeps,
+  copy: FirstCopy,
+  holder: Omit<Holder, 'saved'>,
+  ask: (refused: Refused) => Promise<ReadonlyArray<Part>>
+): ReturnType<Item['step']> => {
+  const saved = await recordOf(ask);
+  return saved.ok ? refreshHolder(deps, copy, { ...holder, saved: async () => saved.value }) : saved;
+};
+
 const siteItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
   const site = siteOf(source);
-  const holder: Holder = {
+  const holder = {
     source,
-    saved: async () => deps.savedDrives(site),
     list: async () => librariesFor(deps, site, [], false),
-    sync: async (parts) => syncOne(deps, input, site, parts),
+    sync: async (parts: ReadonlyArray<Part>) => syncOne(deps, input, site, parts),
   };
   const landed = async (): Promise<ReadonlyArray<string>> => idsOf((await deps.savedDrives(site)).filter((drive) => drive.queued !== true));
-  return { source, step: async () => refreshHolder(deps, copy, holder), landed };
+  return { source, step: async () => refreshParts(deps, copy, holder, async (refused) => deps.savedDrives(site, refused)), landed };
 };
 
 const teamItem = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, source: ChosenSource): Item => {
   const team = { id: source.id, name: source.name };
-  const saved = async (): Promise<ReadonlyArray<Part>> => deps.savedChannels(team);
-  const holder: Holder = { source, saved, list: async () => channelsFor(deps, team, false), sync: async (parts) => syncOneTeam(deps, input, team, parts) };
-  return { source, step: async () => refreshHolder(deps, copy, holder), landed: async () => idsOf(await saved()) };
+  const saved = async (refused?: Refused): Promise<ReadonlyArray<Part>> => deps.savedChannels(team, refused);
+  const holder = { source, list: async () => channelsFor(deps, team, false), sync: async (parts: ReadonlyArray<Part>) => syncOneTeam(deps, input, team, parts) };
+  return { source, step: async () => refreshParts(deps, copy, holder, saved), landed: async () => idsOf(await saved()) };
 };
 
 const refreshNotebook = async (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource): Promise<Result<SourceRun, StepError>> => {
-  const notebook = await deps.savedNotebook(source);
+  const held = await recordOf(async (refused) => deps.savedNotebook(source, refused));
+  if (!held.ok) return held;
+  const notebook = held.value;
   return notebook === undefined ? failed('savedNotebook', 'not-found', `no record of the notebook ${source.name}`) : syncTheNotebook(deps, input, notebook);
 };
 
 // The plan as Planner holds it now, read by id, so a title changed since the last run moves its files
 // to the folder of the new title. A plan that will not read is synced as it was saved.
 const refreshPlan = async (deps: RunSyncDeps, input: RunSyncInput, source: SyncedSource): Promise<Result<SourceRun, StepError>> => {
-  const saved = await deps.savedPlan(source);
+  const held = await recordOf(async (refused) => deps.savedPlan(source, refused));
+  if (!held.ok) return held;
+  const saved = held.value;
   if (saved === undefined) return failed('savedPlan', 'not-found', `no record of the plan ${source.name}`);
   const current = await deps.plans.plan(saved.id);
   if (!current.ok) deps.logger.warn('plan.unread', { plan: saved.id, cause: current.error.kind });

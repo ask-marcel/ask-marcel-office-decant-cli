@@ -321,6 +321,10 @@ export const writeReport = async (
   if (input.dryRun || !hasSomethingToReport(run)) return;
   const path = `${root}/${REPORT_FILE_NAME}`;
   const existing = await deps.files.readText(path);
+  if (!existing.ok && existing.error.kind !== 'not-found') {
+    deps.logger.warn('report.failed', { cause: existing.error.kind });
+    return;
+  }
   const written = await deps.files.writeText(path, appendReportRun(existing.ok ? existing.value : undefined, run));
   if (!written.ok) deps.logger.warn('report.failed', { cause: written.error.kind });
 };
