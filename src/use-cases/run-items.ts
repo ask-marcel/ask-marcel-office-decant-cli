@@ -1,5 +1,6 @@
 import { isDone, isResting, owesItsList, sourceOfKey, withListed } from '../domain/chosen-sources.ts';
 import type { ChosenSource, Part } from '../domain/chosen-sources.ts';
+import { safeSegment } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
@@ -88,10 +89,13 @@ const chooseAgain = (name: string): Result<never, StepError> =>
 // the only one there is. Several that nobody chose from are left to the person.
 type Taken = { readonly parts: ReadonlyArray<Part>; readonly of: ChosenSource; readonly unsaid?: StepError };
 
+// By its id, or by the folder that holds it when the record of its source is lost.
+const isWanted = ({ wanted = [] }: ChosenSource, { id, name }: Part): boolean => wanted.includes(id) || wanted.includes(safeSegment(name));
+
 const takenOf = (entry: ChosenSource, listed: ReadonlyArray<Part>): Taken => {
   const unsaid = entry.open === true && listed.length > 1 ? chooseParts(entry) : undefined;
   const takesAll = unsaid === undefined && (entry.open === true || entry.wanted === undefined);
-  const parts = takesAll ? listed : listed.filter((part) => entry.wanted?.includes(part.id) === true);
+  const parts = takesAll ? listed : listed.filter((part) => isWanted(entry, part));
   // What the person has still to say stays chosen, beside the libraries that were named.
   return { parts, of: unsaid === undefined ? entry : { ...entry, open: undefined }, unsaid };
 };
