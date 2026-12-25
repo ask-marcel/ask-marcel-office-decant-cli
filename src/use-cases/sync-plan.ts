@@ -49,6 +49,7 @@ import { letGo, putAside, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordAll } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
+import type { Repairs } from './repairs.ts';
 
 // The kind of this source, in the run it answers with and in its dry run.
 const KIND = 'plan' as const;
@@ -81,6 +82,8 @@ export type SyncPlanDeps = {
   // How a task out of tries is asked for: one time a day, with no wait.
   readonly lastTries?: LastTries;
   readonly lastRun?: string;
+  // Where the notes are named that a one-time repair writes again.
+  readonly repairs?: Pick<Repairs, 'name'>;
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
@@ -339,6 +342,17 @@ const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: Labels,
     return stale && !isLeftAlone(tried, fingerprint, today);
   });
 
+// The notes to write although nothing changed in Planner, such as one with a wrong day of version 0.3.0. The board is one
+// when nothing else is on the way to it.
+const notesToMend = (state: PlanState, work: ReadonlyArray<DetailedWriting>, names: Names, gone: number, board: string): ReadonlyArray<string> => {
+  const files = work.flatMap(({ read, planned }) => {
+    const record = state.tasks[read.task.id];
+    if (record === undefined || record.file !== planned.file || showsId(record, names.people)) return [];
+    return record.fingerprint === taskFingerprint(read.task, read.details, labelsOf(read.task, names.labels.names)) ? [record.file] : [];
+  });
+  return gone === 0 && files.length > 0 && files.length === work.length ? [...files, board] : files;
+};
+
 const writePages = async (
   deps: SyncPlanDeps,
   input: SyncPlanInput,
@@ -468,13 +482,14 @@ export const createSyncPlan =
     const shown = await withIdsShown(deps, loaded, plan.value.tasks);
     const state: PlanState = { ...shown, names: planNames(people.names, labels.known ? labels.names : undefined) };
     const work = owed(state, entries, labels, today, people);
+    const gone = goneTasks(state, plan.value.tasks);
     const owing = unreadNames(input.plan, plan.value.tasks, labels, people);
     deps.progress.start(work.length, input.plan.title);
+    deps.repairs?.name(notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
     const opening = triedReadsOf(state, entries, names, owing, today);
     const written = await writePages(deps, input, roots, opening, work, names);
     deps.progress.done();
     if (!written.ok) return written;
-    const gone = goneTasks(state, plan.value.tasks);
     const held = new Set([...plan.value.tasks.map((task) => task.id), ...owedNames(plan.value.tasks, labels, people)]);
     const folded = fold(written.value, await Promise.all(gone.map((entry) => archiveGone(deps, input, entry))));
     // A task the plan no longer holds leaves the ledger too: given up on, it would be named in every report.
