@@ -24,6 +24,11 @@ const REFUSALS: ReadonlyArray<Refusal> = [
     said: 'the disk is full',
     over: (files, note) => ({ writeText: async (path, text) => (isArchive(path) && path.endsWith(note.replace('kb/', '/')) ? FULL : files.writeText(path, text)) }),
   },
+  {
+    name: 'to save the record',
+    said: 'the disk is full',
+    over: (files) => ({ writeText: async (path, text) => (path.endsWith('/.sync-state.json') ? FULL : files.writeText(path, text)) }),
+  },
 ];
 
 const REFUSED_DAYS = ['10', '11', '12', '13'];
