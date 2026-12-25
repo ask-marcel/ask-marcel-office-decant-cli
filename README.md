@@ -474,6 +474,9 @@ ask-marcel-office-sync update --prune-older-than 30
 - `--prune-keep-folder <name>` keeps each thread that has a mail in this mail folder. Give the option
   again for more folders. ask-marcel-office-sync keeps these two options with the number. A `prune` follows the kept ones
   that it does not name itself, also when the settings hold no number.
+  But `update --prune-older-than 30` keeps a new number and new options in place of the kept ones: without `--prune-skip`
+  and `--prune-keep-folder`, nothing is left out any more, and the same run prunes these sources too. Give them again with
+  each new number.
 - `--prune-keep-list <file>` keeps each unit of the file. Write one unit on each line:
   `<source_kind> <source> <key>`, the three fields of a row of the change file (see The change file).
   Separate the fields with tabs, or with spaces when the key has no space. ask-marcel-office-sync skips an empty line
