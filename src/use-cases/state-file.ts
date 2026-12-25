@@ -1,0 +1,31 @@
+import type { Result } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
+import { parseJson } from '../domain/utilities/parse-json.ts';
+import type { Files, FilesError } from './ports/files.ts';
+import type { StepError } from './ports/step-error.ts';
+
+type Fault = { readonly kind: string; readonly message: string };
+
+// Said to a person who never opened the file: what happened, the likely reason, and what comes next.
+export const refusedState = (path: string, error: FilesError): StepError => ({
+  step: 'readState',
+  cause: error.kind,
+  message: `${path} cannot be read (${error.message}). Another program can have it open, or you have no right to read it. Nothing of this source was changed, and the next run tries again.`,
+});
+
+// What a source recorded before. Nothing when it has no state yet. A state that is there and that the disk refuses stops
+// the source: taken for none, it would be written over. `unusable` is told of a text that is no state of this version.
+export const readState = async <S>(
+  files: Pick<Files, 'readText'>,
+  path: string,
+  parse: (raw: unknown) => Result<S, Fault>,
+  unusable: (fault: Fault) => void
+): Promise<Result<S | undefined, StepError>> => {
+  const text = await files.readText(path);
+  if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err(refusedState(path, text.error));
+  const raw = parseJson(text.value);
+  const state = raw.ok ? parse(raw.value) : raw;
+  if (state.ok) return state;
+  unusable(state.error);
+  return ok(undefined);
+};
