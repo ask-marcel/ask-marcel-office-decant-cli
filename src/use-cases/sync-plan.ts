@@ -84,7 +84,7 @@ export type SyncPlanDeps = {
   readonly lastTries?: LastTries;
   readonly lastRun?: string;
   // Where the notes are named that a one-time repair writes again.
-  readonly repairs?: Pick<Repairs, 'name' | 'isNamed'>;
+  readonly repairs?: Pick<Repairs, 'name' | 'isNamed' | 'called'>;
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
@@ -345,16 +345,21 @@ const owed = (state: PlanState, entries: ReadonlyArray<Writing>, labels: Labels,
     return stale && !isLeftAlone(tried, fingerprint, today);
   });
 
-// The notes to write although nothing changed in Planner, such as one with a wrong day of version 0.3.0. The board is one
-// when nothing else is on the way to it.
+// The notes to write although nothing changed in Planner, such as one with a wrong day of version 0.3.0, or one that shows
+// a person by an id whose name is known now. The board is one when nothing else is on the way to it.
 const notesToMend = (state: PlanState, work: ReadonlyArray<DetailedWriting>, names: Names, gone: number, board: string): ReadonlyArray<string> => {
   const files = work.flatMap(({ read, planned }) => {
     const record = state.tasks[read.task.id];
-    if (record === undefined || record.file !== planned.file || showsId(record, names.people)) return [];
+    if (record === undefined || record.file !== planned.file) return [];
     return record.fingerprint === taskFingerprint(read.task, read.details, labelsOf(read.task, names.labels.names)) ? [record.file] : [];
   });
   const isMended = gone === 0 && files.length > 0 && files.length === work.length;
   return isMended || state.board === 'unmended' ? [...files, board] : files;
+};
+
+const tellRepairs = ({ repairs }: SyncPlanDeps, people: People, notes: ReadonlyArray<string>): void => {
+  repairs?.called(people.names);
+  repairs?.name(notes);
 };
 
 const writePages = async (
@@ -502,7 +507,7 @@ export const createSyncPlan =
     const gone = goneTasks(state, plan.value.tasks);
     const owing = unreadNames(input.plan, plan.value.tasks, labels, people);
     deps.progress.start(work.length, input.plan.title);
-    deps.repairs?.name(notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
+    tellRepairs(deps, names.people, notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
     const lack = lackBefore(deps, roots, state);
     // Each save on the way says that the board is behind its cards, so a run that is killed leaves it to the next one. One
     // that a repair has to draw stays that one, since the words in it are still to be looked for.

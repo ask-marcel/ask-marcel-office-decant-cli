@@ -5,6 +5,7 @@ import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createPlanReaderFake } from '../test-helpers/plan-reader-fake.ts';
+import { refusingReads } from '../test-helpers/refusing-reads.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
 import { createRepairs } from './repairs.ts';
 import { withSteadyWrites } from './steady-files.ts';
@@ -106,13 +107,33 @@ describe('the notes of a plan that changed at the source', () => {
     }
   });
 
-  it('are written over when the name of a person is known at last', async () => {
+  it('are looked through when the name of a person is known at last, since nothing changed at the source', async () => {
     const files = await older({}, {});
     files.written.set(STATE, JSON.stringify(JSON.parse(files.written.get(STATE) ?? '', (key, value: unknown) => (['unnamed', 'names'].includes(key) ? undefined : value))));
-    write(files, (note) => `${note}\nAsk Ben\n`);
+    const untouched = createFilesFake({ texts: Object.fromEntries(files.written) });
+    expect(await run(untouched, [TASK], '24')).toStrictEqual([]);
+    expect([CARD, BOARD].map((path) => untouched.written.get(path)?.includes('u1'))).toEqual([false, false]);
 
-    expect(await run(files, [TASK], '24')).toStrictEqual([]);
+    const own = write(files, (note) => `${note}\nAsk Ben\n`);
+    expect(await run(files, [TASK], '24')).toEqual([copyOf(CARD), copyOf(BOARD)]);
+    expect([CARD, BOARD].map((path) => files.written.get(copyOf(path)))).toEqual([...own]);
     expect(files.written.get(CARD)).toContain('Ana');
+  });
+
+  it('stay on a day on which the disk does not give the card, and the board keeps its words', async () => {
+    for (const most of [Infinity, 1]) {
+      const files = await older(EARLY, {});
+      files.written.set(STATE, JSON.stringify(JSON.parse(files.written.get(STATE) ?? '', (key, value: unknown) => (['unnamed', 'names'].includes(key) ? undefined : value))));
+      const own = write(files, (note) => `${note}\nAsk Ben\n`);
+
+      await run(refusingReads(files, CARD, most), [TASK], '24');
+      expect(files.written.get(CARD)).toBe(own[0] ?? '');
+      expect([files.written.get(BOARD), files.written.get(copyOf(BOARD))]).toContain(own[1] ?? '');
+
+      expect(await run(files, [TASK], '24')).toContain(copyOf(CARD));
+      expect(files.written.get(copyOf(CARD))).toBe(own[0] ?? '');
+      expect(files.written.get(CARD)).toContain('Ana');
+    }
   });
 
   it('are named on no run that has nothing to write', async () => {
