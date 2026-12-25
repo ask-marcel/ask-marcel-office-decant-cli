@@ -2412,7 +2412,8 @@ A `_sync-report.md` that cannot be read is not written over.
 When the record is damaged (empty, or cut off), the next run that is not a dry run copies it to `_archive/<day of the run>/`, reads the
 whole source again, and says so on the screen and in `kb/_sync-report.md`. A large source can need several runs for
 that, as its first copy. Until then, a copy of each note that you wrote into goes to `_archive/` before the note is
-written again. Five things are different after that:
+written again. This does not hold for the pages that the tool draws itself, such as `_board.md` and `_index.md`: do not
+keep words of your own in them. Five things are different after that:
 
 - A note that a prune deleted can come back.
 - A note of something that was deleted at the source since the last good run stays in `kb/`. Delete it yourself.
