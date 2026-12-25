@@ -500,7 +500,9 @@ export const createSyncPlan =
     deps.progress.start(work.length, input.plan.title);
     deps.repairs?.name(notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
     const lack = lackBefore(deps, roots, state);
-    const opening = triedReadsOf({ ...state, board: lack }, entries, names, owing, today);
+    // Each save on the way says that the board is behind its cards, so a run that is killed leaves it to the next one. One
+    // that a repair has to draw stays that one, since the words in it are still to be looked for.
+    const opening = triedReadsOf({ ...state, board: lack === 'unmended' ? lack : 'unwritten' }, entries, names, owing, today);
     const written = await writePages(deps, input, roots, opening, work, names);
     deps.progress.done();
     if (!written.ok) return written;

@@ -34,6 +34,8 @@ export type PeopleState = {
   // The profiles that could not be read and the pages that could not be written, by person id,
   // three runs at most on the same version.
   readonly retry?: Attempts;
+  // The org chart is behind the pages: a run was killed between the two, or the chart did not write.
+  readonly chart?: 'unwritten';
 };
 
 export type PeopleStateError = { readonly kind: 'malformed'; readonly message: string };
@@ -75,6 +77,7 @@ export const parsePeopleState = (raw: unknown): Result<PeopleState, PeopleStateE
     people: peopleOf(raw['people']),
     retry: parseAttempts(raw['retry']),
     ...(raw['idsStamped'] === true ? { idsStamped: true } : {}),
+    ...(raw['chart'] === 'unwritten' ? { chart: 'unwritten' as const } : {}),
   });
 };
 
