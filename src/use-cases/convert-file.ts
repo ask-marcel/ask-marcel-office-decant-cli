@@ -1,5 +1,5 @@
 import type { ConversionRoute } from '../domain/conversion-plan.ts';
-import { embedsImages, nameCopies, picturesInText, planFile } from '../domain/conversion-plan.ts';
+import { embedsImages, keepsOriginal, nameCopies, picturesInText, planFile } from '../domain/conversion-plan.ts';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { renderCalendar } from '../domain/icalendar.ts';
 import { savedMailBody } from '../domain/saved-mail.ts';
@@ -167,13 +167,24 @@ const writeMarkdown = async (context: Context, fileName: string, stamp: Document
   return written.ok ? ok([path, ...withPictures.value.paths]) : written;
 };
 
+// A Word file is kept beside its note, for a note cannot hold all of it, and so is a CSV whose table is too
+// large for a note. The bytes that the text was read from are used again when the reader gives them.
+const originalOf = async (context: Context, body: string, arrived: Uint8Array | undefined): Promise<Result<Uint8Array, DriveReaderError> | undefined> => {
+  if (!keepsOriginal(context.name) && largeSheets(body).length === 0) return undefined;
+  return arrived === undefined ? context.deps.reader.bytes({ driveId: context.input.driveId, itemId: context.input.item.id }) : ok(arrived);
+};
+
 const convertDocument = async (context: Context): Promise<ConvertOutcome> => {
   const ref = { driveId: context.input.driveId, itemId: context.input.item.id };
   saying(context, 'reading the text');
-  const converted = await context.deps.reader.markdown(ref, { pictures: picturesInText(context.name) });
+  let arrived: Uint8Array | undefined;
+  const onBytes = (bytes: Uint8Array): void => {
+    arrived = bytes;
+  };
+  const converted = await context.deps.reader.markdown(ref, { pictures: picturesInText(context.name), onBytes });
   if (!converted.ok) return failure(converted.error);
   const body = readOrSaid(converted.value, { name: context.name, size: context.input.item.size });
-  const kept = largeSheets(body).length === 0 ? undefined : await context.deps.reader.bytes(ref);
+  const kept = await originalOf(context, body, arrived);
   if (kept?.ok === true) return writeBesideRaw(context, kept.value, body);
   if (kept !== undefined) context.lost.push(`the file could not be kept: ${kept.error.kind}: ${kept.error.message}`);
   context.tooLarge.push(...largeSheets(body));
@@ -181,8 +192,7 @@ const convertDocument = async (context: Context): Promise<ConvertOutcome> => {
   return written.ok ? { kind: 'converted', outputs: written.value } : failure(written.error);
 };
 
-// The file as it came, and the note of its text beside it: a workbook, and a CSV whose table is too large
-// for a note, which is nowhere else then.
+// The file as it came, and the note of its text beside it.
 const writeBesideRaw = async (context: Context, raw: Uint8Array, body: string): Promise<ConvertOutcome> => {
   context.tooLarge.push(...largeSheets(body));
   const rawPath = `${context.dir}/${context.name}`;

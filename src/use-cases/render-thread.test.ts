@@ -140,6 +140,7 @@ describe('writing one conversation as one file', () => {
       `${ATTACHMENTS_STORE}/Contrat.docx.md`,
       `${ATTACHMENTS_STORE}/Enorme.docx.md`,
       `${linked}/Budget.xlsx.md`,
+      `${linked}/Rapport.docx`,
       `${linked}/Rapport.docx.md`,
     ]);
   });
