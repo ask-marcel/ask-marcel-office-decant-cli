@@ -9,6 +9,7 @@ import { openFirstCopy } from './first-copy.ts';
 import type { SettledRun } from './first-copy.ts';
 import type { RecordProblems } from './ports/record-problems.ts';
 import type { StepError } from './ports/step-error.ts';
+import { namingRun } from './stopped-run.ts';
 import type { SourceRun } from './sync-site.ts';
 
 const SITE: ChosenSource = { kind: 'site', id: 'site-1', name: 'Northwind', parts: [{ id: 'd1', name: 'Documents' }] };
@@ -86,5 +87,20 @@ describe('a source of the first copy that was refused for the last time', () => 
     await settleOn('2026-12-03', record);
 
     expect(given).toEqual([[], ['Northwind']]);
+  });
+});
+
+describe('the run of a source that a stop came right after', () => {
+  const run = (list?: string): SourceRun => ({
+    ...{ id: 'site-1', kind: 'site', source: 'Northwind', summary: { converted: 1, moved: 0, archived: 0, skipped: 0, failed: 0, queued: 0 } },
+    notes: { skipped: [], failed: [], givenUp: [], archived: [], ...(list === undefined ? {} : { [list]: [LOST] }) },
+  });
+
+  it.each(['skipped', 'failed', 'givenUp', 'gaveUp', 'archived'])('is named when it has something to name: %s', (list) => {
+    expect(namingRun(run(list))).toEqual([run(list)]);
+  });
+
+  it('is not named when it has nothing, or when there is none', () => {
+    expect([...namingRun(run()), ...namingRun(undefined)]).toStrictEqual([]);
   });
 });
