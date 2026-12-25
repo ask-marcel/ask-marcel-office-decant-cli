@@ -20,10 +20,30 @@ type Property = { readonly name: string; readonly params: string; readonly value
 
 const unescape = (value: string): string => value.replace(/\\([nN,;\\])/g, (_, char: string) => (char.toLowerCase() === 'n' ? '\n' : char));
 
-// A property is `NAME;PARAM=VALUE:the value`, and the first colon ends the head however many
-// parameters carried one of their own before it.
+// The text between the marks that stand outside quotes: `CN="Doe; Jane: guest"` is one parameter.
+const splitOutside = (text: string, mark: string): ReadonlyArray<string> => {
+  const pieces: string[] = [];
+  let quoted = false;
+  let from = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    if (text[at] === '"') quoted = !quoted;
+    if (text[at] !== mark || quoted) continue;
+    pieces.push(text.slice(from, at));
+    from = at + 1;
+  }
+  return [...pieces, text.slice(from)];
+};
+
+// Where the head of a line ends: at the first colon outside quotes, or at the first of all when a quote
+// never closes.
+const headEnd = (line: string): number => {
+  const [head, ...rest] = splitOutside(line, ':');
+  return head === undefined || rest.length === 0 ? line.indexOf(':') : head.length;
+};
+
+// A property is `NAME;PARAM=VALUE:the value`.
 const propertyOf = (line: string): Property | undefined => {
-  const colon = line.indexOf(':');
+  const colon = headEnd(line);
   if (colon <= 0) return undefined;
   const head = line.slice(0, colon);
   const semicolon = head.indexOf(';');
@@ -31,8 +51,10 @@ const propertyOf = (line: string): Property | undefined => {
   return { name: name.toUpperCase(), params: semicolon === -1 ? '' : head.slice(semicolon + 1), value: unescape(line.slice(colon + 1)) };
 };
 
+const paramsOf = (params: string): ReadonlyArray<string> => (params.split('"').length % 2 === 0 ? params.split(';') : splitOutside(params, ';'));
+
 const paramOf = (params: string, name: string): string | undefined =>
-  params.split(';').flatMap((pair) => (pair.toUpperCase().startsWith(`${name}=`) ? [pair.slice(name.length + 1)] : []))[0];
+  paramsOf(params).flatMap((pair) => (pair.toUpperCase().startsWith(`${name}=`) ? [pair.slice(name.length + 1).replace(/^"(.*)"$/, '$1')] : []))[0];
 
 // A person is named by their common name where the invitation gives one, and by their address
 // otherwise, which is all a `mailto:` holds.
