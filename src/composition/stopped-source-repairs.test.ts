@@ -194,6 +194,21 @@ describe('a site that stops at its second library', () => {
     expect(problemsOf(files).split('its note could not be repaired: ')).toHaveLength(2);
   });
 
+  it('names what the first one could not get when the second one stops in its own queue', async () => {
+    const files = copy({ ...library, unplaced });
+    const changed: DriveItem = { id: 'i9', name: 'New.txt', kind: 'file', size: 10, path: 'New.txt', lastModified: WHEN, cTag: 'v1', webUrl: '' };
+    // The disk takes no state once the document of the second library is written.
+    const disk = refusing(files, (path) => path === STATE && [...files.written.keys()].some((one) => one.includes('/Plans/New.txt')));
+    const pages = [
+      { items: [], skipped: 0, deltaLink: 'c1' },
+      { items: [changed], skipped: 0, deltaLink: 'c2' },
+    ];
+    await run(disk, {}, { drive: { pages, failItemReads: { i1: DENIED } } });
+
+    expect(reportOf(files)).toContain('EIO');
+    expect(reportOf(files)).toContain('Moved.eml');
+  });
+
   it('names the first one in the report when Microsoft did not list it', async () => {
     const files = copy(library);
     await run(files, {}, { drive: { failCursors: { c1: DENIED, c2: LAPSED } } });
