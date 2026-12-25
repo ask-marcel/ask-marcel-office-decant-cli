@@ -20,6 +20,7 @@ import { createChatReaderFromCall } from '../infra/chat-reader-marcel.ts';
 import type { ChatReader } from '../use-cases/ports/chat-reader.ts';
 import { createBringPictures, syncAfter } from '../use-cases/bring-pictures.ts';
 import type { SourceRun } from '../use-cases/sync-site.ts';
+import type { RunFiles } from '../use-cases/record-rows.ts';
 import { createMendSources, createSyncMended } from '../use-cases/mend-sources.ts';
 import { CHATS_STATE_FILE, chatsRoot, createSyncChats } from '../use-cases/sync-chats.ts';
 import type { CalendarReader } from '../use-cases/ports/calendar-reader.ts';
@@ -537,7 +538,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
   const mendSources = createMendSources({ files, logger, reader, kbRoot: config.kbRoot });
   // Both passes over the files on the disk, and then the sync of the source.
-  const afterPasses = <I extends { readonly dryRun: boolean }, E>(
+  const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     kind: keyof typeof mendSources,
     stateOf: (input: I) => string,
     sync: (input: I) => Promise<Result<SourceRun, E>>

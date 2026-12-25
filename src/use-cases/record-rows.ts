@@ -1,5 +1,6 @@
 import type { Change } from '../domain/change-row.ts';
 import type { RunningProblems } from '../domain/problem-row.ts';
+import type { ReportNotes } from '../domain/report.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
@@ -7,7 +8,12 @@ import type { RecordProblems } from './ports/record-problems.ts';
 import type { StepError } from './ports/step-error.ts';
 
 // The two files of a run that a source writes in before it saves its state. Absent, the run has none.
-export type RunFiles = { readonly recordChanges?: RecordChanges; readonly recordProblems?: RecordProblems };
+// `beforeStop` takes what a source did beside its items, for the report of one that stops: one that ends says it itself.
+export type RunFiles = { readonly recordChanges?: RecordChanges; readonly recordProblems?: RecordProblems; readonly beforeStop?: (done: BesideItems) => void };
+
+// `mended` counts, at the stop, the files of an older version that are whole by then, which is told one time. `notes` are
+// of the files that a pass before the sync left or could not write.
+export type BesideItems = { readonly mended?: () => Promise<number>; readonly notes?: Partial<Pick<ReportNotes, 'skipped' | 'failed' | 'givenUp'>> };
 
 // The rows that wait for a state save, handed over in one call before it. No rows, or no change file
 // for this run, is nothing to hand over.

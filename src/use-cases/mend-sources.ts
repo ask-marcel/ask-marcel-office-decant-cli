@@ -13,6 +13,7 @@ import { readableChats } from './bring-pictures.ts';
 import { countRepairedCards, findCutCards } from './find-cut-cards.ts';
 import { mendCarried, unmended } from './mend-carried.ts';
 import type { MendCarriedDeps, Mended } from './mend-carried.ts';
+import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
 export type MendSourcesDeps = MendCarriedDeps & { readonly kbRoot: string };
@@ -101,19 +102,22 @@ export type SyncMendedDeps<I, E> = {
 // A sync with the mails that its files carried made whole first, their number and that of the files it asked for again
 // in the line under its counts, and each note that the disk refused named as failed. A dry run writes nothing.
 export const createSyncMended =
-  <I extends { readonly dryRun: boolean }, E>(deps: SyncMendedDeps<I, E>) =>
+  <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(deps: SyncMendedDeps<I, E>) =>
   async (input: I): Promise<Result<SourceRun, E>> => {
     if (input.dryRun) return deps.sync(input);
     const { mended, refused, later } = await deps.mendFirst(input);
+    const failed = unmended(deps.kbRoot, refused);
+    const wholeNow = async (): Promise<number> => mended + (later === undefined ? 0 : await later());
+    input.beforeStop?.({ mended: wholeNow, notes: { failed } });
     const done = await deps.sync(input);
     if (!done.ok) return done;
-    const whole = mended + (later === undefined ? 0 : await later());
+    const whole = await wholeNow();
     const { summary, notes, source, remark } = done.value;
     const lines = [remark, mendedRemark(whole, source)].filter((line) => line !== undefined);
     return ok({
       ...done.value,
       ...(lines.length === 0 ? {} : { remark: lines.join('\n') }),
       summary: { ...summary, failed: summary.failed + refused.length },
-      notes: { ...notes, failed: [...notes.failed, ...unmended(deps.kbRoot, refused)] },
+      notes: { ...notes, failed: [...notes.failed, ...failed] },
     });
   };

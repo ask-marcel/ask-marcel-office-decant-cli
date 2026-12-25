@@ -20,6 +20,7 @@ import { findLostFiles } from './find-lost-files.ts';
 import { placeImages } from './place-images.ts';
 import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
+import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -254,14 +255,15 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
 };
 
 // A sync with its pictures brought first, and the files that the disk refused named with what it says
-// itself. A dry run writes nothing.
-export const syncAfter = async <I extends { readonly dryRun: boolean }, E>(
+// itself. A dry run writes nothing. The names of a sync that stops stay in its state too, so the next run gives them again.
+export const syncAfter = async <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
   input: I,
   bringFirst: () => Promise<BroughtNotes>,
   sync: (input: I) => Promise<Result<SourceRun, E>>
 ): Promise<Result<SourceRun, E>> => {
   if (input.dryRun) return sync(input);
   const { skipped, failed, givenUp, inReport } = await bringFirst();
+  input.beforeStop?.({ notes: { skipped, failed, givenUp } });
   const done = await sync(input);
   if (!done.ok || skipped.length + failed.length + givenUp.length === 0) return done;
   inReport();

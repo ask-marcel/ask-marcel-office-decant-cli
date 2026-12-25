@@ -1,5 +1,7 @@
 import type { ProblemSource } from '../domain/problem-row.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import type { StepError } from './ports/step-error.ts';
+import type { BesideItems } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 
 // A source that stopped part way, as a run in the report. Its counts are those of what it named: how much it
@@ -11,6 +13,30 @@ const savedRun = ({ kind, source, notes }: ProblemSource): SourceRun => {
   // Some sources have their new ones in `givenUp` already.
   const added = gaveUp.filter((entry) => !notes.givenUp.some(({ path, reason }) => path === entry.path && reason === entry.reason));
   return { id: `stopped:${source}`, kind, source, summary, notes: { ...notes, givenUp: [...notes.givenUp, ...added] } };
+};
+
+const NOTHING: ProblemSource['notes'] = { skipped: [], failed: [], givenUp: [], archived: [] };
+
+// What the error of a source that stopped takes with it: what the source recorded, with the notes of its other work
+// behind it, and how many older files it made whole.
+export const stoppedWith = async (
+  saved: ProblemSource | undefined,
+  own: Pick<ProblemSource, 'kind' | 'source'> | undefined,
+  beside: ReadonlyArray<BesideItems>
+): Promise<Pick<StepError, 'saved' | 'mended'>> => {
+  const more = (list: 'skipped' | 'failed' | 'givenUp'): ReadonlyArray<ReportEntry> => beside.flatMap(({ notes }) => notes?.[list] ?? []);
+  const [skipped, failed, givenUp] = [more('skipped'), more('failed'), more('givenUp')];
+  let count = 0;
+  for (const { mended: counted } of beside) count += counted === undefined ? 0 : await counted();
+  const mended = count === 0 ? {} : { mended: count };
+  if (skipped.length + failed.length + givenUp.length === 0) return { ...mended, ...(saved === undefined ? {} : { saved }) };
+  const from = saved ?? (own === undefined ? undefined : { ...own, notes: NOTHING });
+  if (from === undefined) return mended;
+  const { notes } = from;
+  return {
+    ...mended,
+    saved: { ...from, notes: { ...notes, skipped: [...notes.skipped, ...skipped], failed: [...notes.failed, ...failed], givenUp: [...notes.givenUp, ...givenUp] } },
+  };
 };
 
 // The run of a source that failed, with what it saved before that in front of the failure.
