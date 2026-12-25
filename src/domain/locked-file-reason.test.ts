@@ -21,7 +21,14 @@ describe('the reason of a file that the disk holds', () => {
     expect(readableReason(reason)).toBe(`${reason}. ${OPEN}`);
   });
 
+  it.each(['', 'the pictures could not be saved: '])('says it for a write that no move came before: "%s"', (before) => {
+    const reason = `${before}write-failed: EBUSY: resource busy or locked, rename 'a' -> 'b'`;
+
+    expect(readableReason(reason)).toBe(`${reason}. ${OPEN}`);
+  });
+
   it.each([
+    'write-failed: EBUSY (since 2026-10-14)',
     `${HELD}ENOSPC`,
     'its earlier version would not move to _archive/: write-failed',
     `${HELD}EPERM (the path has 270 characters, and Windows accepts at most 259)`,

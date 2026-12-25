@@ -145,8 +145,8 @@ export const reportHeading = (source: string): string => `# What did not reach t
 const PERMANENT = /(^|: )permanent: /g;
 
 // A file that the disk does not let go: one of the copy that is open in Word, most often. A move gives the code
-// alone, and the write of a file of a meeting gives the whole message. A path that is too long is no such case.
-const HELD_BY_THE_DISK = /(?:would not move to _archive\/: write-failed|the file could not be kept): (EBUSY|EPERM|EACCES)\b(?!.*\(the path has )/;
+// alone, and a write gives the whole message. A path that is too long is no such case.
+const HELD_BY_THE_DISK = /(?:(?:^|: )write-failed|the file could not be kept): (EBUSY|EPERM|EACCES)(?=:|$)(?!.*\(the path has )/;
 const IS_OPEN = 'The file is probably open in another program: close it, and a later run brings the new version';
 const IS_OPEN_OR_NO_RIGHT = 'The file is open in another program, or you have no right to write there: close it or get the right, and a later run brings the new version';
 
