@@ -8,9 +8,11 @@ import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import { placeAside } from './put-aside.ts';
 import type { Repairs } from './repairs.ts';
+import type { UnrecordedNotes } from './unrecorded-notes.ts';
 
-// Where a copy of an old note goes that somebody wrote in, and the notes that are looked through for that.
-export type KeepOld = { readonly clock: Clock; readonly kbRoot: string; readonly repairs: Repairs };
+// Where a copy of an old note goes that somebody wrote in, and the notes that are looked through for that: those that a repair
+// names, and with `unrecorded` those that no record names.
+export type KeepOld = { readonly clock: Clock; readonly kbRoot: string; readonly repairs: Repairs; readonly unrecorded?: UnrecordedNotes };
 
 type Write = (path: string, held: string, content: string) => Promise<Result<void, FilesError>>;
 
@@ -81,13 +83,15 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
 // Put between every sync and the disk. A note is written only when its text changed, not counting
 // when it was synced, so it keeps the time of its last real change, and a file kept as bytes only
 // when its bytes changed: a run that found nothing new changes no file. Markdown is written with line
-// feeds alone, whatever the source sent. With `keepOld`, the notes that a repair names are looked through first.
+// feeds alone, whatever the source sent. With `keepOld`, the notes that a repair names, and those that no
+// record names, are looked through first.
 //
 // Nobody knows what is in a file that the disk did not give, so nothing takes its place in the same run, also when a later
 // read works: the sync that looked at it took it for one that says nothing. That write is refused, whatever its reason is,
 // and the next run makes it. A state that this run has read or written before is known, so its next save is made: one refused
 // look at it does not stop each later save.
 export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
+  const unrecorded = keepOld?.unrecorded;
   const repairs = keepOld?.repairs;
   const repair = keepOld === undefined ? undefined : createRepair(files, keepOld);
   const unread = new Map<string, string>();
@@ -115,9 +119,13 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
       if (isSafeAfter(path, held, text)) repairs?.makeSafe(path, held);
       return ok(undefined);
     }
-    if (repair === undefined || repairs?.isNamed(path) !== true) return plain(path, held, text);
-    if (!isFree(repairs, path, held)) return repair(path, held, text);
-    return plain(path, held, text);
+    if (repair === undefined || repairs === undefined || isFree(repairs, path, held)) return plain(path, held, text);
+    const isLookedThrough = repairs.isNamed(path) || (await unrecorded?.isUnrecorded(path)) === true;
+    return isLookedThrough ? repair(path, held, text) : plain(path, held, text);
+  };
+  const put = async (path: string, held: Awaited<ReturnType<Files['readText']>>, text: string): Promise<Result<void, FilesError>> => {
+    if (held.ok) return over(path, held.value, text);
+    return plain(path, held.error.kind === 'not-found' ? undefined : '', text);
   };
   return {
     ...files,
@@ -127,12 +135,18 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
       const held = await look(path);
       const refused = unread.get(path);
       if (refused !== undefined) return err({ kind: 'write-failed', path, message: refused });
-      if (held.ok) return over(path, held.value, text);
-      return plain(path, held.error.kind === 'not-found' ? undefined : '', text);
+      const written = await put(path, held, text);
+      if (written.ok) unrecorded?.made(path);
+      return written;
     },
     writeBytes: async (path, bytes) => {
       const held = await files.readBytes(path);
       return held.ok && sameBytes(held.value, bytes) ? ok(undefined) : files.writeBytes(path, bytes);
+    },
+    move: async (from, to) => {
+      const moved = await files.move(from, to);
+      if (moved.ok) unrecorded?.made(to);
+      return moved;
     },
   };
 };
