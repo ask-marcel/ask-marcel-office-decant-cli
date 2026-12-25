@@ -104,6 +104,25 @@ describe('the file itself of an event attachment', () => {
     expect(synced?.notes.skipped).toHaveLength(1);
   });
 
+  it('a large CSV whose table version 0.3.0 left out comes with the one-time repair, and is not asked for again', async () => {
+    const omitted = "> _Table omitted: this sheet's used range is ~60,006 cells (10,001 rows × 6 cols), over the guard_";
+    let read = 0;
+    const attachmentMarkdown: CalendarReader['attachmentMarkdown'] = async (_event, _id, onBytes) => {
+      read += 1;
+      onBytes?.(BYTES);
+      return ok(TOO_LARGE);
+    };
+    const old = await sync([file('Big.csv')], { reader: { attachmentMarkdown: async () => ok(omitted) } });
+    const texts = { ...after(old), [STATE]: JSON.stringify({ ...JSON.parse(old.files.written.get(STATE) ?? '{}'), wholeLists: undefined }) };
+
+    const repaired = await sync([file('Big.csv')], { files: { texts }, reader: { attachmentMarkdown } });
+    await sync([file('Big.csv')], { files: { texts: after(repaired) }, reader: { attachmentMarkdown } });
+
+    expect([old.files.binary.size, read]).toEqual([0, 1]);
+    expect(repaired.files.binary.get(`${FOLDER}/Big.csv`)).toEqual(BYTES);
+    expect(repaired.files.written.get(`${FOLDER}/Big.csv.md`)).toContain('Open the file beside this note to read it.');
+  });
+
   it('two files of one name are both kept, each with its extension', async () => {
     const { files, outputs } = await sync([file('Plan.docx', 'f1'), file('Plan.docx', 'f2')]);
     const originals = [...files.binary.keys()];
