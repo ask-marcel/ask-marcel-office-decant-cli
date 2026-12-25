@@ -604,11 +604,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     };
   };
   // Both passes over the files on the disk, and then the sync of the source.
-  const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
+  const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }>(
     kind: keyof typeof mendSources,
     stateOf: (input: I) => string,
-    sync: (input: I) => Promise<Result<SourceRun, E>>
-  ): ((input: I) => Promise<Result<SourceRun, E>>) =>
+    sync: (input: I) => Promise<Result<SourceRun, StepError>>
+  ): ((input: I) => Promise<Result<SourceRun, StepError>>) =>
     repaired(
       createSyncMended({
         kbRoot: config.kbRoot,

@@ -178,6 +178,33 @@ describe('a repair whose start the disk refused to save', () => {
   });
 });
 
+// A sync that reads the record a moment later would write old notes again that nobody named for the words of a person.
+describe('a repair whose start the disk refused to read', () => {
+  const REFUSED = { step: 'readState', cause: 'read-failed', message: expect.stringContaining(`${STATE} cannot be read`) };
+
+  it('stops a mailbox, a group inbox and the chats, and writes nothing', async () => {
+    const files = holding(MAILBOX, { failReadWith: { kind: 'read-failed', path: STATE, message: 'held open' } });
+    const { pass } = passOver(files);
+
+    for (const one of [pass.mailbox, pass.group, pass.chats]) expect(await one(STATE)).toEqual({ mended: 0, refused: [], stopped: REFUSED });
+    expect(files.writeLog).toStrictEqual([]);
+  });
+
+  it('lets no sync of the source start', async () => {
+    let isStarted = false;
+    const sync = async (): Promise<Result<SourceRun, string>> => {
+      isStarted = true;
+      return { ok: false, error: 'started' };
+    };
+
+    expect(await createSyncMended({ kbRoot: 'kb', mendFirst: async () => ({ mended: 0, refused: [], stopped: 'held open' }), sync })({ dryRun: false })).toEqual({
+      ok: false,
+      error: 'held open',
+    });
+    expect(isStarted).toBe(false);
+  });
+});
+
 describe('a sync after its carried mails were made whole', () => {
   const RUN: SourceRun = {
     id: 'me',
