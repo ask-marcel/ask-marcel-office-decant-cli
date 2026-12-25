@@ -224,6 +224,40 @@ describe('a prune of two sources of one name', () => {
   });
 });
 
+describe('two teams that version 0.3.0 mixed in one folder', () => {
+  it('are two folders after the first update, and no note is deleted', async () => {
+    const [{ folder, second } = { folder: '', second: {} }] = TWINS.filter(({ kind }) => kind === 'team');
+    const disk = withFolders(copyOf(MADE));
+    await choose(disk, second);
+    const own = besideOf(disk, folder);
+    const state = `${folder}/.sync-state.json`;
+    const stateOf = (root: string): { readonly channels: Readonly<Record<string, unknown>> } =>
+      JSON.parse((disk.written.get(`${root}/.sync-state.json`) ?? '').replaceAll(`${own}/`, `${folder}/`));
+    disk.written.set(state, JSON.stringify({ ...stateOf(folder), channels: { ...stateOf(folder).channels, ...stateOf(own).channels } }));
+    for (const [path, text] of Object.entries(under(disk, own))) {
+      if (path.endsWith('Other.md')) disk.written.set(path.replace(own, folder), text);
+      disk.written.delete(path);
+    }
+    const before = notesUnder(disk, folder);
+    expect([before.some((path) => path.endsWith('Other.md')), besideOf(disk, folder)]).toEqual([true, 'no second folder']);
+
+    const dry = await update(disk, NEXT_DAY, { dryRun: true });
+    expect([dry.shown.includes('two teams with one name'), notesUnder(disk, folder)]).toEqual([false, before]);
+
+    const ran = await update(disk);
+    expect(exitOf(ran)).toBe(EXIT_DONE);
+    expect(ran.shown).toContain('Teams/Leads held the channels of two teams with one name.');
+    expect(disk.written.get('kb/_sync-report.md')).toContain('Teams/Leads held the channels of two teams with one name.');
+    expect(ran.shown).toContain(`so this one has a folder of its own: ${own.slice('kb/'.length)}.`);
+    expect(notesUnder(disk, folder)).toEqual(before);
+    expect(notesUnder(disk, own).some((path) => path.endsWith('Other.md'))).toBe(true);
+    expect([Object.keys(stateOf(folder).channels), Object.keys(stateOf(own).channels)]).toEqual([['c1'], ['c2']]);
+
+    const next = await update(disk);
+    expect([exitOf(next), next.shown.includes('one name')]).toEqual([EXIT_DONE, false]);
+  });
+});
+
 describe('a site whose record was damaged', () => {
   const WORDS = 'Ask Ben first.';
   const [papers] = TWINS;

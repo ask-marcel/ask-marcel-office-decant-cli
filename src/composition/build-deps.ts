@@ -131,6 +131,7 @@ import { foldersOf, namedIn } from '../domain/folder-owner.ts';
 import type { FiledKind } from '../domain/folder-owner.ts';
 import type { SyncGroupInput } from '../use-cases/sync-group.ts';
 import type { SyncPlanInput } from '../use-cases/sync-plan.ts';
+import { createSplitTeams } from '../use-cases/split-teams.ts';
 import { createPlaceSource } from '../use-cases/place-source.ts';
 import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
@@ -590,6 +591,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
   const chosen = createChosenStore(files, config.kbRoot);
   const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot) });
+  const splitTeams = createSplitTeams({ files, kbRoot: config.kbRoot, chosen, teams: team });
   const repaired = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     sync: (input: I) => Promise<Result<SourceRun, E>>
   ): ((input: I) => Promise<Result<SourceRun, E>>) => {
@@ -747,7 +749,9 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     if (!input.dryRun) await ledger.retry();
     const states = input.dryRun ? ok([]) : await renewStates.renew();
     if (!states.ok) return states;
-    renewed = states.value;
+    const split = input.dryRun ? ok([]) : await splitTeams();
+    if (!split.ok) return split;
+    renewed = [...states.value, ...split.value];
     for (const { line } of renewed) prompt.show(line);
     const ran = await waits.between(async () => run(input));
     if (!input.dryRun) await renewStates.settle();
