@@ -13,6 +13,7 @@ import { teamPrunes } from '../use-cases/prune-team.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import { copyOf } from '../test-helpers/killed-files.ts';
+import { onceForEachDisk } from '../test-helpers/once-for-each-disk.ts';
 import { NEXT_DAY, TWINS, choose, chooseAll, libraryId, update, updateSaying, wholeCopy, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Ran, Said } from '../test-helpers/whole-copy-world.ts';
 import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, exitCodeOf } from './exit-code.ts';
@@ -68,12 +69,12 @@ const OLD_KINDS = new Set(['site', 'notebook']);
 for (const { kind, folder, first, second } of TWINS) {
   const hasLine = !OLD_KINDS.has(kind);
 
-  const both = async (): Promise<FilesFake> => {
-    const disk = withFolders(copyOf(MADE));
+  const withBoth = onceForEachDisk(async (disk) => {
     await choose(disk, second);
     await update(disk);
     return disk;
-  };
+  });
+  const both = async (): Promise<FilesFake> => withFolders(copyOf(await withBoth(withFolders(copyOf(MADE)))));
 
   describe(`two of the kind ${kind} with one name`, () => {
     it('are two folders, in each later run', async () => {
@@ -123,6 +124,11 @@ for (const { kind, folder, first, second } of TWINS) {
     it('never share a folder when the disk refuses one read of a record', async () => {
       const [parent, start] = [folder.slice(0, folder.lastIndexOf('/')), copyOf(MADE)];
       const isRecord = (path: string): boolean => path.startsWith(`${parent}/`) && path.endsWith('.sync-state.json');
+      const goesOn = onceForEachDisk(async (disk) => {
+        expect(exitOf(await choose(disk, second))).toBe(EXIT_DONE);
+        expect(exitOf(await update(disk))).toBe(EXIT_DONE);
+        expect([notesUnder(disk, folder), foldersBeside(disk, folder).length]).toEqual([notesUnder(MADE, folder), 2]);
+      });
       for (const made of [start, await both()]) {
         let reads = Infinity;
         for (let refused = 1; refused <= reads; refused += 1) {
@@ -138,9 +144,7 @@ for (const { kind, folder, first, second } of TWINS) {
           reads = read;
           expect(under(disk, folder)).toEqual(before);
 
-          expect(exitOf(await choose(disk, second))).toBe(EXIT_DONE);
-          expect(exitOf(await update(disk))).toBe(EXIT_DONE);
-          expect([notesUnder(disk, folder), foldersBeside(disk, folder).length]).toEqual([notesUnder(MADE, folder), 2]);
+          await goesOn(disk);
         }
         expect(reads).toBeGreaterThan(1);
       }
