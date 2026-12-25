@@ -41,7 +41,7 @@ const listedAs = ({ name, opens, said }: CarriedPart): string => {
   return said === undefined ? `- ${file}` : `- ${file}: ${said}`;
 };
 
-const LIST_MARKER = '**Carried by this message:**';
+export const CARRIED_LIST = '**Carried by this message:**';
 
 // Shown where the message showed it, listed where it did not. The same rule a thread body follows,
 // for the same reason: a signature logo put back in the signature is not also an inventory entry,
@@ -59,6 +59,6 @@ export const savedMailBody = (text: string, parts: ReadonlyArray<CarriedPart>): 
   // placeholder the conversion lost. Only what is not a picture belongs in an inventory.
   const appended = rest.filter((part) => part.picture).map((part) => showPicture(part.name, part.name));
   const listed = rest.filter((part) => !part.picture).map(listedAs);
-  const inventory = listed.length === 0 ? '' : [LIST_MARKER, ...listed].join('\n');
+  const inventory = listed.length === 0 ? '' : [CARRIED_LIST, ...listed].join('\n');
   return [body.trim(), ...appended, inventory].filter((block) => block.length > 0).join('\n\n');
 };

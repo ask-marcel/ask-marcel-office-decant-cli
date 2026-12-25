@@ -80,3 +80,33 @@ export const oldLosses = (note: string): ReadonlyArray<OldLoss> => {
   const lines = note.split('\n');
   return [...(lines.some((line) => line.startsWith(LARGE_SHEET)) ? (['table'] as const) : []), ...(lines.some((line) => QUOTED_LEFT_OUT.test(line)) ? (['quoted'] as const) : [])];
 };
+
+// The sentence about a large sheet as the library wrote it, whole, or cut in the list of a zip. With other words in it, it
+// is not that sentence any more.
+const OLD_SHEET =
+  /^(?:- .* — )?> _Table omitted: this sheet's used range is ~[\d,]+ cells \([\d,]+ rows × [\d,]+ cols\), over the `--max-cells` [\d,]+ (?:render …|render cap\. Raise the cap with `--max-cells <N>`, with `--output-path` to land a large render on disk; a workbook in OneDrive or SharePoint also reads band-by-band through `get-excel-used-range`, then `get-excel-range --address 'A1:Cn'` per band\._)$/;
+
+export const isOldLossLine = (line: string): boolean => OLD_SHEET.test(line) || QUOTED_LEFT_OUT.test(line);
+
+// One that has such a sentence in it, changed or not.
+export const namesOldLoss = (line: string): boolean => /Table omitted: this sheet|\[Quoted |is not a convertible Office/.test(line);
+
+const QUOTED = '[Quoted reply chain removed — pass --keep-quoted true to include it]';
+
+// What stands before that sentence in the list of a zip, where a mail is one line that can be cut in the sentence too.
+export const beforeOldQuote = (line: string): string | undefined => {
+  const at = line.startsWith('- ') ? line.search(/ _?\\?\[Quoted/) : -1;
+  const said = line
+    .slice(at)
+    .replace(/…$/, '')
+    .replaceAll(/[ _\\]/g, '');
+  return at > 0 && QUOTED.replaceAll(' ', '').startsWith(said) ? line.slice(0, at) : undefined;
+};
+
+const OLD_REFUSAL =
+  /[,:]? unrenderable: \w+ is not a convertible Office\/text format\. For formats Graph can render \(rtf, …\), upload the file to OneDrive and use `download-drive-item-as-pdf`\.$/;
+
+// Without what version 0.3.0 said after the name of a text that was not in UTF-8, which this version reads.
+export const withoutOldRefusal = (line: string): string => line.replace(OLD_REFUSAL, '');
+
+export const isFlattenedSentence = (line: string): boolean => line.startsWith('_This ') && line.includes(' is too large to keep its form in this note: ');
