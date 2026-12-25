@@ -79,8 +79,12 @@ const syncedAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): 
   return state.ok ? state.value : undefined;
 };
 
+// Tried two times: another program often holds a file for a moment only, and a repair that waits brings what it asks for
+// one run later.
 const save = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>, state: S): Promise<ReportEntry | undefined> => {
-  const saved = await deps.files.writeText(path, kept.serialize(state));
+  const text = kept.serialize(state);
+  const first = await deps.files.writeText(path, text);
+  const saved = first.ok ? first : await deps.files.writeText(path, text);
   if (saved.ok) return undefined;
   deps.logger.warn('mend.unsaved', { path, cause: saved.error.kind });
   const reason = `the one-time repair of its older files could not be saved, and the next run does what is left of it: ${saved.error.kind}: ${saved.error.message}`;

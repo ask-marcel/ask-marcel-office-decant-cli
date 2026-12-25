@@ -4,7 +4,7 @@ import type { ChatsState } from '../domain/chat-state.ts';
 import { emptyGroupState, serializeGroupState } from '../domain/group-state.ts';
 import { emptyMailboxState, serializeMailboxState, THREAD_FORM } from '../domain/mail-state.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFake, FilesFakeSeed } from '../test-helpers/files-fake.ts';
@@ -134,6 +134,19 @@ describe('a repair whose start the disk refused to save', () => {
       expect(await passOver(working).pass[kind](STATE)).not.toHaveProperty('unsaved');
       expect(markIn(working)).toBe(true);
     }
+  });
+
+  it('is saved at the second try when the disk refused it for a moment, and then nothing is named', async () => {
+    const files = holding(MAILBOX);
+    const tries: Array<string> = [];
+    const writeText: FilesFake['writeText'] = async (path, text) => {
+      if (path === STATE) tries.push(text);
+      return path === STATE && tries.length === 1 ? err({ kind: 'write-failed', path, message: 'EBUSY: locked' }) : files.writeText(path, text);
+    };
+
+    expect(await passOver({ ...files, writeText }).pass.mailbox(STATE)).not.toHaveProperty('unsaved');
+    expect(tries).toHaveLength(2);
+    expect(markIn(files)).toBe(true);
   });
 
   it('still names each note that it would ask for, so a sync that writes one for another reason keeps the words in it', async () => {
