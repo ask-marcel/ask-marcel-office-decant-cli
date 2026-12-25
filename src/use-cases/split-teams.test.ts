@@ -103,10 +103,17 @@ describe('a team folder that version 0.3.0 mixed with another team of its name',
     expect(channelsIn(disk)).toEqual(['c1']);
   });
 
-  it('keeps a channel without a post when Microsoft does not say whose it is', async () => {
-    const disk = diskOf(CHANNELS);
-    await createSplitTeams({ files: disk, kbRoot: 'kb', chosen: storeOf(), teams: teamsOf({ failChannels: { kind: 'transient', message: 'busy' } }) })();
-    expect(channelsIn(disk)).toEqual(['c1', 'c3', 'c4']);
+  it('waits for a later run when Microsoft does not say whose a channel without a post is', async () => {
+    const teams = teamsOf({ failChannels: { kind: 'transient', message: 'busy' } });
+    const [disk, chosen] = [diskOf(CHANNELS), storeOf()];
+    const line = 'Teams/Leads holds the channels of two teams with one name. Microsoft did not give the list of the channels, so the two are separated in a later run.';
+    expect(await createSplitTeams({ files: disk, kbRoot: 'kb', chosen, teams })()).toEqual(ok([{ id: 'team-1', source: { kind: 'team', id: 'team-1', name: 'Leads' }, line }]));
+    expect([channelsIn(disk), chosen.held()]).toEqual([['c1', 'c2', 'c3', 'c4'], NOTHING_CHOSEN]);
+
+    // With a post in each channel nobody has to ask.
+    const full = diskOf({ c1: CHANNELS.c1, c2: CHANNELS.c2 });
+    await createSplitTeams({ files: full, kbRoot: 'kb', chosen, teams })();
+    expect(channelsIn(full)).toEqual(['c1']);
   });
 });
 
