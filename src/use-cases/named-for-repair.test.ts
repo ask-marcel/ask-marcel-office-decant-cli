@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import { createClockFake } from '../test-helpers/clock-fake.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { SafeText } from '../domain/repair-mark.ts';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createProgressFake } from '../test-helpers/progress-fake.ts';
@@ -17,14 +18,23 @@ const DAY = '2026-09-08T09:00:00Z';
 
 const names = (): {
   readonly named: string[];
-  readonly repairs: { readonly name: (paths: ReadonlyArray<string>) => void; readonly doubt: () => void; readonly isNamed: () => boolean; readonly safeText: () => undefined };
+  readonly safe: SafeText[];
+  readonly repairs: {
+    readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>, texts?: ReadonlyArray<SafeText>) => void;
+    readonly doubt: () => void;
+    readonly isNamed: () => boolean;
+    readonly safeText: () => undefined;
+  };
 } => {
   const named: string[] = [];
+  const safe: SafeText[] = [];
   return {
     named,
+    safe,
     repairs: {
-      name: (paths) => {
+      name: (paths, _, texts = []) => {
         named.push(...paths);
+        safe.push(...texts);
       },
       doubt: () => undefined,
       isNamed: () => false,
@@ -146,6 +156,7 @@ describe('the notes that a repair names in the calendar', () => {
     outputs: [`${root}/${name}.md`, card(name)],
     ...over,
   });
+  const SAFE = { note: card('waits'), text: 'h1' };
   const entry = (attempts: number, asked?: string): unknown => ({ attempts, version: DAY, name: 'a', reason: 'busy', asked });
 
   it('are all of an event with a cut card or with a file that 0.3.0 gave up, and the cut cards alone of one written since', async () => {
@@ -153,7 +164,7 @@ describe('the notes that a repair names in the calendar', () => {
     const events = {
       cut: event('cut'),
       lost: event('lost', { owed: true }),
-      waits: event('waits', { owed: true, again: true }),
+      waits: event('waits', { owed: true, again: [SAFE] }),
       busy: event('busy', { owed: true }),
       good: event('good'),
       gone: event('gone'),
@@ -161,16 +172,19 @@ describe('the notes that a repair names in the calendar', () => {
     const state = { version: 1, source: { kind: 'calendar', id: 'calendar', name: 'Calendar' }, events, retry: { lost: entry(3, '1970-01-01'), waits: entry(1), busy: entry(1) } };
     const texts = { [at]: JSON.stringify(state), ...Object.fromEntries(Object.keys(events).map((name) => [card(name), ['cut', 'gone'].includes(name) ? CUT : 'Yes.'])) };
     const files = createFilesFake({ texts });
+    const known: SafeText[] = [];
     const run = async (changes: ReadonlyArray<string>, kept: FilesFake = files): Promise<ReadonlyArray<string>> => {
-      const { named, repairs } = names();
+      const { named, safe, repairs } = names();
       const reader = createCalendarReaderFake({ changes: [...changes.map((id) => ({ id, removed: false })), { id: 'gone', removed: true }] });
       const deps = { reader, files: kept, repairs, clock: createClockFake('2026-09-10T10:00:00Z'), logger: createLoggerFake(), progress: createProgressFake() };
       await createSyncCalendar({ ...deps, kbRoot: 'kb', timezone: 'UTC' })({ dryRun: false, concurrency: 1 });
+      known.push(...safe);
       return named;
     };
     const whole = ['cut', 'lost', 'waits'].flatMap((name) => [`${root}/${name}.md`, `${root}/${name}.md`, card(name)]);
 
     expect(new Set(await run(['cut']))).toEqual(new Set(whole));
+    expect(new Set(known)).toEqual(new Set([SAFE]));
     const later = { ...state, wholeLists: true, events: { cut: event('cut', { owed: true }), busy: events.busy }, retry: { cut: entry(1), busy: entry(1) } };
     expect(await run([], createFilesFake({ texts: { ...texts, [at]: JSON.stringify(later) } }))).toEqual([card('cut')]);
   });

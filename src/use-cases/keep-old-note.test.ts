@@ -246,7 +246,29 @@ describe('the text of a note that is safe to write over', () => {
     expect(await after(OLD, NEW)).toBe(textHash(NEW));
     expect(await after(NEW, NEW)).toBe(textHash(NEW));
     expect(await after(own, NEW)).toBe(textHash(own));
-    expect(await after(OLD, NEW, { writeText: async (path) => ({ ok: false, error: { kind: 'write-failed', path, message: 'full' } }) })).toBeUndefined();
+    const later = NEW.replace('last_modified: 1', 'last_modified: 1\nsynced_at: 2026-12-25T10:00:00Z');
+    const before = later.replace('T10', 'T09');
+    expect(await after(before, later)).toBe(textHash(before));
+  });
+
+  it('is not one that the disk did not take', async () => {
+    for (const repairs of [named(NOTE), createRepairs()]) {
+      const disk = holding(NEW);
+      const full: FilesFake = {
+        ...disk,
+        writeText: async (path, text) => (path === NOTE ? { ok: false, error: { kind: 'write-failed', path, message: 'full' } } : disk.writeText(path, text)),
+      };
+      await steady(full, repairs).writeText(NOTE, NEW.replace('Café', 'Cafés'));
+      expect(repairs.safeText(NOTE)).toBeUndefined();
+    }
+  });
+
+  it('is not known of a card whose text came from the note of a killed run, into which somebody can have written', async () => {
+    const [disk, repairs] = [createFilesFake({ texts: { [CARD]: `${RAW}\nAsk Ann\n` } }), named(CARD)];
+    await steady(disk, repairs).writeText(CARD, cardOf('Yes.\n\nAsk Ann'));
+
+    expect(disk.written.get(CARD)).toContain('Ask Ann');
+    expect([repairs.copies(), repairs.safeText(CARD)]).toEqual([[], undefined]);
   });
 
   it('is known of a card only when its text did not come from an unsafe card itself', async () => {
