@@ -18,7 +18,13 @@ const PLAN = { id: 'p1', title: 'Offsite', groupId: 'g1' };
 const PLAN_STATE = 'kb/Planner/Offsite/.sync-state.json';
 export const PLAN_FOLDERS = { directories: { kb: ['Planner'], 'kb/Planner': ['Offsite'] } };
 
-export type PlanTurn = { readonly day: string; readonly completed: string; readonly names: Readonly<Record<string, string>>; readonly command?: 'sync' | 'update' };
+export type PlanTurn = {
+  readonly day: string;
+  readonly completed: string;
+  readonly names: Readonly<Record<string, string>>;
+  readonly command?: 'sync' | 'update';
+  readonly saveClock?: () => number;
+};
 
 const taskOf = (id: string, title: string, completed: string): PlanTask => ({
   ...{ id, title, bucketId: 'b1', orderHint: id, percentComplete: 100, priority: 5, assigneeIds: ['u1'], labels: [], createdBy: 'Jane Doe', etag: 'e1' },
@@ -26,7 +32,7 @@ const taskOf = (id: string, title: string, completed: string): PlanTask => ({
 });
 
 // One run on a disk that can refuse, over what `held` keeps.
-export const runPlan = async (held: FilesFake, disk: Files, { day, completed, names, command = 'update' }: PlanTurn): Promise<void> => {
+export const runPlan = async (held: FilesFake, disk: Files, { day, completed, names, command = 'update', ...pace }: PlanTurn): Promise<void> => {
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files: { ...disk, listDirectoryNames: async (path) => (path === 'kb/_archive' ? ok(archiveDays(held)) : disk.listDirectoryNames(path)) },
     runFolders: { appendText: disk.writeText, removeFolder: async () => ok(undefined) },
@@ -37,6 +43,7 @@ export const runPlan = async (held: FilesFake, disk: Files, { day, completed, na
       tasks: { p1: [taskOf('t1', 'Venue', completed), taskOf('t2', 'Food', completed)] },
       names,
     }),
+    ...pace,
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
   await deps.runSync({ command, driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false, ...(command === 'sync' ? { planId: 'p1' } : {}) });
