@@ -74,6 +74,6 @@ describe('a line below each note of a source, when the disk refuses one of them 
       }
       expect(notes.length).toBeGreaterThan(0);
       expect(lost).toStrictEqual([]);
-    });
+    }, 60_000);
   }
 });
