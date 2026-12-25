@@ -76,11 +76,6 @@ describe('the words in a note that waits for its repair, when the disk refuses',
   }
 });
 
-// Read 2 is the one that looks for the known reason, here in the only note that gives it. Without it nobody can tell the
-// line of the tool from one of a person, so there is one copy when the file comes on that day.
-const isInDoubt = (refusal: string, source: Source, comesOn: string): boolean =>
-  refusal.endsWith('read 2') && comesOn === '11' && source.note === 'Notes.msg' && source.ask.chats !== true;
-
 // What a day of the source gives: the file, or a refusal that is told in other words on the second day.
 const worldOn = (source: Source, day: string, comesOn: string): World => {
   if (day >= comesOn) return { ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z` };
@@ -112,7 +107,7 @@ describe('a file that version 0.3.0 gave up, when the disk refuses for two days 
         }, 60_000);
 
         it(`${name}, has no copy when nobody wrote in it, when it comes on day ${comesOn}: ${source.name}`, async () => {
-          expect((await inDays('')).copies).toHaveLength(isInDoubt(name, source, comesOn) ? 1 : 0);
+          expect((await inDays('')).copies).toStrictEqual([]);
         }, 60_000);
       }
     }

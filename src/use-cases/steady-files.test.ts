@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
+import type { FilesFake } from '../test-helpers/files-fake.ts';
+import { refusingReads } from '../test-helpers/refusing-reads.ts';
 import { withSteadyWrites } from './steady-files.ts';
 
 const NOTE = 'kb/Calendar/2026-10-12/Offsite.md';
@@ -64,5 +66,61 @@ describe('writing only what changed', () => {
     await files.writeBytes(picture, new Uint8Array([1, 2]));
 
     expect(disk.binary.get(picture)).toEqual(new Uint8Array([1, 2]));
+  });
+});
+
+describe('a note that this run has read or written, when the disk does not give it at the next write', () => {
+  const NOTE = 'kb/Mail/Offer.md';
+  it('is not written over, since somebody can have written in it', async () => {
+    for (const isRead of [true, false]) {
+      const held = createFilesFake(isRead ? { texts: { [NOTE]: 'old' } } : {});
+      let isClosed = false;
+      const readText: FilesFake['readText'] = async (path) => (isClosed ? { ok: false, error: { kind: 'read-failed', path, message: 'held open' } } : held.readText(path));
+      const files = withSteadyWrites({ ...held, readText });
+      if (isRead) await files.readText(NOTE);
+      else await files.writeText(NOTE, 'old');
+      isClosed = true;
+      expect(await files.writeText(NOTE, 'new')).toEqual({ ok: false, error: { kind: 'write-failed', path: NOTE, message: 'held open' } });
+      expect(held.written.get(NOTE)).toBe('old');
+    }
+  });
+});
+
+describe('a state that the disk does not give', () => {
+  const STATE = 'kb/Mail/.sync-state.json';
+  it('is not known by a save that the disk refused', async () => {
+    const held = createFilesFake();
+    let isClosed = false;
+    const refused = (path: string): Awaited<ReturnType<FilesFake['readText']>> => ({ ok: false, error: { kind: 'read-failed', path, message: 'held open' } });
+    const files = withSteadyWrites({
+      ...held,
+      readText: async (path) => (isClosed ? refused(path) : held.readText(path)),
+      writeText: async (path, text) => (isClosed ? held.writeText(path, text) : { ok: false, error: { kind: 'write-failed', path, message: 'full' } }),
+    });
+    expect((await files.writeText(STATE, 'one')).ok).toBe(false);
+    isClosed = true;
+    expect((await files.writeText(STATE, 'two')).ok).toBe(false);
+    expect(held.written.has(STATE)).toBe(false);
+  });
+
+  it('is not written over when no read of this run gave it, and is saved again when this run knows it', async () => {
+    const disk = createFilesFake({ texts: { [STATE]: 'old' } });
+    const first = withSteadyWrites(refusingReads(disk, STATE, 1));
+    expect((await first.readText(STATE)).ok).toBe(false);
+    expect((await first.readText(STATE)).ok).toBe(true);
+    expect(await first.writeText(STATE, 'new')).toEqual({ ok: false, error: { kind: 'write-failed', path: STATE, message: 'held open' } });
+    expect(disk.written.get(STATE)).toBe('old');
+
+    for (const isRead of [true, false]) {
+      const held = createFilesFake(isRead ? { texts: { [STATE]: 'old' } } : {});
+      let isClosed = false;
+      const readText: FilesFake['readText'] = async (path) => (isClosed ? { ok: false, error: { kind: 'read-failed', path, message: 'held open' } } : held.readText(path));
+      const files = withSteadyWrites({ ...held, readText });
+      if (isRead) await files.readText(STATE);
+      else await files.writeText(STATE, 'one');
+      isClosed = true;
+      expect(await files.writeText(STATE, 'two')).toEqual({ ok: true, value: undefined });
+      expect(held.written.get(STATE)).toBe('two');
+    }
   });
 });
