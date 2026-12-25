@@ -39,11 +39,13 @@ describe('an earlier day and the mark of a prune', () => {
     expect(reachingBack(MARKED, {}, '2026-08-01')).toBe(MARKED);
   });
 
-  it('is noted by a prune for each part that is not read back to the kept day, and the mark stays', () => {
+  it('is noted by a prune for each part that is not read back to the kept day, and takes an older mark away', () => {
     const parts = partsOf({ a: { since: '2026-11-20' }, b: { since: '2026-08-01' }, c: {} });
 
-    expect(withReachNoted(MARKED, parts, { since: '2026-08-01' })).toEqual({ ...MARKED, reachedBack: { a: '2026-08-01' } });
-    expect(withReachNoted(MARKED, parts, { since: undefined })).toEqual({ ...MARKED, reachedBack: { a: '', b: '' } });
+    expect(withReachNoted(MARKED, parts, { since: '2026-08-01' })).toEqual({ reachedBack: { a: '2026-08-01' } });
+    expect(withReachNoted(MARKED, parts, { since: undefined })).toEqual({ reachedBack: { a: '', b: '' } });
+    const known: PruneMark = { ...MARKED, reachedBack: { a: '2026-08-01' } };
+    expect(withReachNoted(known, parts, { since: '2026-08-01' })).toBe(known);
     expect(withReachNoted(MARKED, parts, undefined)).toBe(MARKED);
   });
 

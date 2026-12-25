@@ -80,30 +80,24 @@ export const partsOf = (parts: Readonly<Record<string, { readonly since?: string
 // The day that the runs reach back to, or none for everything.
 export type KeptReach = { readonly since: string | undefined };
 
-type Noted<S> = { readonly state: S; readonly further: boolean };
-
-// The state with this day for each part that is not read back to it yet, and without the day of a part that is.
-const noted = <S extends PruneMark>(state: S, parts: Reaches, since: string | undefined): Noted<S> => {
+// The mark goes one time for each part and each earlier day. A part that Microsoft refuses, or whose cursor
+// waits for an item, is not read back to that day for many runs, and the units of a prune made in between
+// would come back in each of them. The day of a part that is read back to it is forgotten.
+export const reachingBack = <S extends PruneMark>(state: S, parts: Reaches, since: string | undefined): S => {
   const day = since ?? '';
   const before = state.reachedBack ?? {};
   const wider = Object.keys(parts).filter((id) => widens(parts[id], since));
   const further = wider.filter((id) => before[id] === undefined || day < before[id]);
   const kept = Object.entries(before).filter(([id]) => !(id in parts) || wider.includes(id));
-  if (further.length === 0 && kept.length === Object.keys(before).length) return { state, further: false };
+  if (further.length === 0 && kept.length === Object.keys(before).length) return state;
   const days = Object.fromEntries([...kept, ...further.map((id) => [id, day] as const)]);
-  return { state: { ...state, reachedBack: Object.keys(days).length === 0 ? undefined : days }, further: further.length > 0 };
-};
-
-// The mark goes one time for each part and each earlier day. A part that Microsoft refuses, or whose cursor
-// waits for an item, is not read back to that day for many runs, and the units of a prune made in between
-// would come back in each of them.
-export const reachingBack = <S extends PruneMark>(state: S, parts: Reaches, since: string | undefined): S => {
-  const reached = noted(state, parts, since);
-  return reached.further ? withoutPruneMark(reached.state) : reached.state;
+  const reached = { ...state, reachedBack: Object.keys(days).length === 0 ? undefined : days };
+  return further.length === 0 ? reached : withoutPruneMark(reached);
 };
 
 // A prune notes the day that is kept when it is made. No run may have come to the source since a person gave that
 // day: Microsoft refused its first request, or the run stopped before it. The next run that does come would else
-// take the day for a new one and undo this prune.
+// take the day for a new one and undo this prune. A day that is new here takes the mark of an older prune away, as
+// a run does, so that this prune sets its own mark and what it leaves can come.
 export const withReachNoted = <S extends PruneMark>(state: S, parts: Reaches, reach: KeptReach | undefined): S =>
-  reach === undefined ? state : noted(state, parts, reach.since).state;
+  reach === undefined ? state : reachingBack(state, parts, reach.since);
