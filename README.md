@@ -817,6 +817,10 @@ them with 0.3.0, you see one folder, for example `Planner/Move/`, with the notes
 one are in `_archive/<day of the run>/Planner/Move/`, or are not there at all. ask-marcel-office-sync does not know the missing
 one any more and does not name it: choose it again, and it gets its own folder. Its old notes stay in `_archive/`.
 
+Known limit: a source that got a new name in Microsoft 365 needs no new choice, each update goes on with it. When you
+choose it again, a site, a notebook, a group inbox, a To Do list or a Team is copied a second time under the new name. A
+plan is not: it moves to the folder of its new name by itself.
+
 ### Names on disk
 
 ask-marcel-office-sync makes each name safe on Windows, macOS and Linux:
