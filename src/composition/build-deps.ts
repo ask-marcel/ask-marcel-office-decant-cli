@@ -125,6 +125,7 @@ import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { createRenewStates, withRenewed } from '../use-cases/renew-states.ts';
 import type { RenewedState } from '../use-cases/renew-states.ts';
+import { createRereadStore } from '../use-cases/reread-sources.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -563,8 +564,18 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
   const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
-  const repaired = <I extends Pick<RunFiles, 'beforeStop'>, E>(sync: (input: I) => Promise<Result<SourceRun, E>>): ((input: I) => Promise<Result<SourceRun, E>>) =>
-    createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
+  const chosen = createChosenStore(files, config.kbRoot);
+  const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot) });
+  const repaired = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
+    sync: (input: I) => Promise<Result<SourceRun, E>>
+  ): ((input: I) => Promise<Result<SourceRun, E>>) => {
+    const kept = createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
+    return async (input) => {
+      const done = await kept(input);
+      if (done.ok && !input.dryRun) await renewStates.ended(done.value);
+      return done;
+    };
+  };
   // Both passes over the files on the disk, and then the sync of the source.
   const afterPasses = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     kind: keyof typeof mendSources,
@@ -590,8 +601,6 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // expression as never executed, so spreading this call out reads as a third of the file going
   // uncovered. See the journal entry for the same trap in `progress-bar.ts`.
   const writeReport = createWriteGlobalReport({ files, clock, logger, listSyncedSources, kbRoot: config.kbRoot, stuckFiles: ledger.stuck });
-  const chosen = createChosenStore(files, config.kbRoot);
-  const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs });
   let renewed: ReadonlyArray<RenewedState> = [];
   const writeGlobalReport: WriteGlobalReport = async (input) => {
     const path = await writeReport({ ...input, ran: withRenewed(input.ran, renewed) });
@@ -666,7 +675,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
     if (!zoned.ok) return zoned;
     if (!input.dryRun) await ledger.retry();
-    const states = input.dryRun ? ok([]) : await renewStates();
+    const states = input.dryRun ? ok([]) : await renewStates.renew();
     if (!states.ok) return states;
     renewed = states.value;
     for (const { line } of renewed) prompt.show(line);

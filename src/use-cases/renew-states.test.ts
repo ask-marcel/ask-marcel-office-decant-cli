@@ -9,15 +9,22 @@ import type { ChosenStore } from './chosen-store.ts';
 import { createRenewStates, withRenewed } from './renew-states.ts';
 import type { RenewStates } from './renew-states.ts';
 import { createRepairs } from './repairs.ts';
+import { createRereadStore } from './reread-sources.ts';
 
 const TEAM = 'kb/Teams/Leads/.sync-state.json';
 const CUT = '{\n  "version": 1,\n  "source": {\n    "kind": "team",\n    "id": "t",\n    "name": "Leads"\n  },\n  "lastRun": "2026-09-10T10:00:00Z",\n  "chan';
 
 const holding = (texts: Readonly<Record<string, string>>, seed: FilesFakeSeed = {}): FilesFake => withFolders(createFilesFake({ ...seed, texts }));
 
-const renewing = (files: FilesFake, chosen: ChosenStore = createChosenStore(files, 'kb')): { readonly renew: RenewStates; readonly repairs: ReturnType<typeof createRepairs> } => {
+const renewing = (
+  files: FilesFake,
+  chosen: ChosenStore = createChosenStore(files, 'kb')
+): { readonly renew: RenewStates['renew']; readonly repairs: ReturnType<typeof createRepairs> } => {
   const repairs = createRepairs();
-  return { renew: createRenewStates({ files, clock: createClockFake('2026-09-11T10:00:00Z'), kbRoot: 'kb', chosen, repairs }), repairs };
+  return {
+    renew: createRenewStates({ files, clock: createClockFake('2026-09-11T10:00:00Z'), kbRoot: 'kb', chosen, repairs, rereads: createRereadStore(files, 'kb') }).renew,
+    repairs,
+  };
 };
 
 const copiesIn = (files: FilesFake): ReadonlyArray<string> => [...files.binary].map(([path, bytes]) => `${path}: ${new TextDecoder().decode(bytes)}`);
@@ -86,10 +93,9 @@ describe('the words of a person', () => {
     return ['Leads/General/Launch.md', 'Leads/General/_index.md', 'Leads/General/Plan.pdf', 'Leads 2/General/Launch.md'].map((path) => repairs.isNamed(`kb/Teams/${path}`));
   };
 
-  it('are looked for in each note of a source that is read whole again, until a run of it came to its end', async () => {
+  it('are looked for in each note of a source that is read whole again, and of no other', async () => {
     const whole = CUT.replace('  "chan', '  "channels": {}\n}');
     expect(await named(CUT)).toEqual([true, false, false, false]);
-    expect(await named(whole.replace('2026-09-10T10:00:00Z', ''))).toEqual([true, false, false, false]);
     expect(await named(whole)).toEqual([false, false, false, false]);
   });
 });
