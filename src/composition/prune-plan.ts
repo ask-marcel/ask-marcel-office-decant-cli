@@ -1,4 +1,4 @@
-import { isSettingsFile, parseKeptPrune, unknownPruneValue, windowRefusal, withKeptPrune } from '../domain/prune-settings.ts';
+import { isSettingsFile, parseKeptPrune, parseKeptRules, unknownPruneValue, windowRefusal, withKeptPrune } from '../domain/prune-settings.ts';
 import { parseKeepList } from '../domain/prune-rule.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { PruneRequest } from '../use-cases/run-prune.ts';
@@ -18,11 +18,13 @@ const keptSinceDays = (text: string | undefined): number | undefined => {
   return reach?.ok === true && typeof reach.value !== 'string' ? reach.value.days : undefined;
 };
 
-// The number a prune command runs with: the one it gives, else the one an update kept.
-const forPrune = (options: Options, kept: KeptPrune | undefined): Result<KeptPrune, string> => {
+// The number a prune command runs with: the one it gives, else the one an update kept. What it does not say to leave
+// out or to keep comes from the settings, also when they keep no number.
+const forPrune = (options: Options, kept: KeptPrune | undefined, text: string | undefined): Result<KeptPrune, string> => {
   const days = options.olderThan ?? kept?.days;
   if (days === undefined) return err('prune needs --older-than <days>, or a number that update --prune-older-than kept');
-  return ok({ days, skip: options.pruneSkip ?? kept?.skip ?? [], keepFolders: options.pruneKeepFolders ?? kept?.keepFolders ?? [] });
+  const rules = parseKeptRules(text);
+  return ok({ days, skip: options.pruneSkip ?? rules.skip, keepFolders: options.pruneKeepFolders ?? rules.keepFolders });
 };
 
 // The number a sync prunes with after its run, and the settings it keeps: a number given is kept with
@@ -57,7 +59,7 @@ export const prunePlanOf = (options: Options, text: string | undefined, today: s
   });
   if (refusal !== undefined) return err(refusal);
   if (options.command !== 'prune') return ok(forSync(options, kept, text));
-  const prune = forPrune(options, kept);
+  const prune = forPrune(options, kept, text);
   return prune.ok ? ok({ prune: prune.value }) : prune;
 };
 

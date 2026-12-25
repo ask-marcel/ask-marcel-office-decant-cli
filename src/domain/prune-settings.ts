@@ -52,16 +52,20 @@ const objectOf = (text: string | undefined): Record<string, unknown> => {
 
 const texts = (raw: unknown): ReadonlyArray<string> => (Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string') : []);
 
-// None when the file keeps no number, or one that is not a number of days: no number, no prune.
-export const parseKeptPrune = (text: string | undefined): KeptPrune | undefined => {
+// What a prune leaves out and keeps, also in a file with no number: somebody who took the number out to stop the
+// prune after each sync did not say that a prune by hand deletes more.
+export const parseKeptRules = (text: string | undefined): Omit<KeptPrune, 'days'> => {
   const kept = objectOf(text);
-  const days = kept['pruneDays'];
-  if (!isPruneDays(days)) return undefined;
   return {
-    days,
     skip: texts(kept['pruneSkip']).filter((kind): kind is PruneKind => (PRUNE_KINDS as ReadonlyArray<string>).includes(kind)),
     keepFolders: texts(kept['pruneKeepFolders']),
   };
+};
+
+// None when the file keeps no number, or one that is not a number of days: no number, no prune.
+export const parseKeptPrune = (text: string | undefined): KeptPrune | undefined => {
+  const days = objectOf(text)['pruneDays'];
+  return isPruneDays(days) ? { days, ...parseKeptRules(text) } : undefined;
 };
 
 // A value of a prune key that this version does not know, as it stands in the file, and what it knows.
