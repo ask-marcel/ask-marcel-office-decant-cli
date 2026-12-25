@@ -9,6 +9,7 @@ import { createPromptFake } from '../test-helpers/prompt-fake.ts';
 import type { StepError } from './ports/step-error.ts';
 import type { RunFiles } from './record-rows.ts';
 import { createRunSync } from './run-sync.ts';
+import type { RunSyncInput } from './run-sync.ts';
 import type { SourceRun } from './sync-site.ts';
 
 type Refused = Result<never, StepError & { readonly kind: 'permanent' }>;
@@ -17,9 +18,10 @@ const unasked = async (): Promise<Refused> => err({ kind: 'permanent', step: 'as
 const LINE = '1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-12-25/.';
 const PLAN = { id: 'x', title: 'Offsite', groupId: 'g1' };
 const KINDS = ['site', 'mailbox', 'group', 'calendar', 'chats', 'plan'] as const;
+const UPDATE: RunSyncInput = { command: 'update', driveIds: [], maxBytes: 1, concurrency: 1, dryRun: false };
 
-// An update of one source that copies a note and stops before it recorded anything, as at the limit of the waits.
-const update = async (kind: SourceKind): Promise<{ readonly shown: ReadonlyArray<string>; readonly reported: ReadonlyArray<SourceRun> }> => {
+// A run of one source, an update when nothing else is asked, that copies a note and stops before it recorded anything, as at the limit of the waits.
+const update = async (kind: SourceKind, asked: Partial<RunSyncInput> = {}): Promise<{ readonly shown: ReadonlyArray<string>; readonly reported: ReadonlyArray<SourceRun> }> => {
   let reported: ReadonlyArray<SourceRun> = [];
   const prompt = createPromptFake();
   const stops = async ({ beforeStop }: RunFiles): Promise<Result<never, StepError>> => {
@@ -42,7 +44,7 @@ const update = async (kind: SourceKind): Promise<{ readonly shown: ReadonlyArray
       return undefined;
     },
   });
-  await runSync({ command: 'update', driveIds: [], maxBytes: 1, concurrency: 1, dryRun: false });
+  await runSync({ ...UPDATE, ...asked });
   return { shown: prompt.shown, reported };
 };
 
@@ -55,4 +57,17 @@ describe('a source that stops before it recorded anything', () => {
       expect(reported.map(({ notes }) => notes.putAside)).toEqual([LINE]);
     });
   }
+
+  it.each([
+    ['site', 'Offsite', { siteId: 'x', driveIds: ['d1'] }],
+    ['mailbox', 'Mailbox', { mailbox: true }],
+    ['group', 'Offsite (group inbox)', { groupId: 'x' }],
+    ['calendar', 'Calendar', { calendar: true }],
+    ['chats', 'Chats', { chats: true }],
+    ['plan', 'Offsite', { planId: 'x' }],
+  ] as const)('is in the report under its kind and its name: %s, %s', async (kind, name, asked) => {
+    for (const { reported } of [await update(kind), await update(kind, { ...asked, command: 'sync' })]) {
+      expect(reported.map((ran) => [ran.kind, ran.source, ran.notes.putAside])).toEqual([[kind, name, LINE]]);
+    }
+  });
 });
