@@ -48,11 +48,14 @@ const damagedState = async (deps: ListSyncedSourcesDeps, folder: string, text: s
   if (restart.value !== undefined)
     return { step: 'readState', cause: 'damaged', message: `${path} is damaged. A run that is no dry run keeps a copy of it and reads everything of this source again.` };
   const kept = await archivedState(deps, folder);
+  const name = nameOf(folder);
   const where = kept === undefined ? '' : ` The damaged one is kept in ${kept}.`;
   return {
     step: 'readState',
     cause: 'damaged',
-    message: `${path} is damaged and does not say any more what it is the record of.${where} The files of ${nameOf(folder)} stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose ${nameOf(folder)} again.`,
+    message:
+      `${path} is damaged and does not say any more what it is the record of.${where} The files of ${name} stay, and no run brings anything new to them. ` +
+      `Run ask-marcel-office-sync and choose ${name} again. If ${name} has another name in Microsoft 365 now, choose it under that name, and move the folder ${deps.kbRoot}/${folder} out of your copy.`,
   };
 };
 

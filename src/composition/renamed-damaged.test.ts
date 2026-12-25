@@ -6,6 +6,7 @@ import { copyOf, killedAfter } from '../test-helpers/killed-files.ts';
 import { TWINS, choose, update, updateSaying, withFolders } from '../test-helpers/whole-copy-world.ts';
 import type { Said, Twin } from '../test-helpers/whole-copy-world.ts';
 import type { Files } from '../use-cases/ports/files.ts';
+import { EXIT_DONE, EXIT_DONE_WITH_FAILURES, exitCodeOf } from './exit-code.ts';
 
 const WORDS = 'Ask Ben about this.';
 const RENAMED: Partial<Said> = { called: (name) => `New ${name}` };
@@ -123,6 +124,28 @@ describe('a source with a damaged record, a new name and one refusal of the disk
         expect(lost).toStrictEqual([]);
       }, 60_000);
     }
+  }
+});
+
+describe('a source of which nothing says any more what it was, and that has a new name', () => {
+  // The lists of a site have no new name in this invented Microsoft 365, so their folder is found and read again.
+  for (const { kind, folder, first } of TWINS.filter((twin) => twin.kind !== 'lists')) {
+    it(`is named in each update, with a way out that works: ${kind}`, async () => {
+      const disk = withFolders(createFilesFake());
+      await choose(disk, first);
+      for (const file of ['.sync-state.json', '.sync-cursor.json']) disk.written.set(`${folder}/${file}`, '');
+      const [chosen, next, after] = DAYS;
+      await choose(disk, first, chosen, RENAMED);
+      const named = await updateSaying(disk, RENAMED, next);
+      const name = folder.split('/').at(-1) ?? '';
+      expect(exitCodeOf(named.outcome)).toBe(EXIT_DONE_WITH_FAILURES);
+      expect(named.shown).toContain(`If ${name} has another name in Microsoft 365 now, choose it under that name, and move the folder ${folder} out of your copy.`);
+
+      for (const path of [...disk.written.keys()]) if (path.startsWith(`${folder}/`)) disk.written.delete(path);
+      for (const path of [...disk.binary.keys()]) if (path.startsWith(`${folder}/`)) disk.binary.delete(path);
+      expect(exitCodeOf((await updateSaying(disk, RENAMED, after)).outcome)).toBe(EXIT_DONE);
+      expect([...disk.written.keys()].filter((path) => path.startsWith(`${folder}/`))).toStrictEqual([]);
+    });
   }
 });
 

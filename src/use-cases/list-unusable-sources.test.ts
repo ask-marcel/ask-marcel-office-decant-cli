@@ -65,7 +65,7 @@ describe('the sources of a copy', () => {
     );
     const { told } = await list({ directories: { ...COPY.directories, [archive]: ['2026-01-02', '2026-01-03', '2026-01-04'] }, texts }, '');
     expect(told.map(({ error }) => error.message)).toEqual([
-      `kb/${state} is damaged and does not say any more what it is the record of. The damaged one is kept in ${archive}/2026-01-03/${state}. The files of Leads stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose Leads again.`,
+      `kb/${state} is damaged and does not say any more what it is the record of. The damaged one is kept in ${archive}/2026-01-03/${state}. The files of Leads stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose Leads again. If Leads has another name in Microsoft 365 now, choose it under that name, and move the folder kb/Teams/Leads out of your copy.`,
     ]);
   });
 

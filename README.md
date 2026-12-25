@@ -2423,8 +2423,10 @@ keep words of your own in them. Five things are different after that:
   was renamed at the source, choose it again.
 - What names a source is kept a second time, in its `.sync-cursor.json`. When both files say nothing any more, only the
   mailbox, the calendar and the people are known by their folder. The files of any other source stay, and each `update`
-  names it and ends with exit code 3 until you choose the source again. Then its notes say if the folder is of this source. If they
-  do not say it, or name another source, nothing is written into the folder, and the message says what to do.
+  names it and ends with exit code 3 until you choose the source again. If the source has another name in Microsoft 365
+  now, choose it under that name and move the old folder out of the copy. When you choose a source again, its notes say
+  if the folder is of this source. If they do not say it, or name another source, nothing is written into the folder, and
+  the message says what to do.
 - While the source is read again, a note that only changed at the source can be taken for one that you wrote into. Then
   `_archive/` has one copy more than it needs. A note that Microsoft 365 refuses for days can be written later
   without such a copy.
