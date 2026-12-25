@@ -311,9 +311,13 @@ line under `Unreleased` in the same pull request. A release gives that section t
   also for a prune, and a report or an agenda that cannot be read is not written over.
 - **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
   forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
-  read again, and the report says so. Known limits: a note that a prune deleted can come back, a note of something
-  deleted at the source since then stays, and an empty record of a source other than the mailbox, the calendar and the
-  people does not say what it is of: `update` names it until you choose the source again. See the README.
+  read again, and the report says so. Known limits: a note that a prune deleted can come back, and a note of something
+  deleted at the source since then stays. When nothing says any more which source a folder is of, `update` names it
+  until you choose the source again. See the README.
+- **Two sources with one name no longer write into the same folder.** When the record of the first site or notebook of a
+  name was empty, the second one was written into its folder. The second group inbox, To Do list, Team, plan or lists of a
+  name was always mixed with the first. Now a source writes only into a folder that is its own. The second one of these
+  five kinds is named as failed until one of the two gets another name. A prune finds the second notebook of a name.
 - **The board of a plan and the org chart are drawn again after a run that was stopped.** Before, a run that was killed
   after its last note and before the page left the page missing or old until something changed again.
 - **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
