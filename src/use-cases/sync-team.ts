@@ -27,7 +27,7 @@ import {
 import type { ChannelState, PlannedPost, PostRecord, TeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import { latestById, widens } from '../domain/sync-window.ts';
-import { withoutPruneMark } from '../domain/prune-mark.ts';
+import { reachingBack } from '../domain/prune-mark.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState } from './paced-states.ts';
 import type { Clock } from './ports/clock.ts';
@@ -667,7 +667,7 @@ const syncChannels = async (deps: SyncTeamDeps, input: SyncTeamInput, state: Tea
 // A day given by hand before the one a chosen channel was read under gets the old posts again: the mark
 // of the last prune goes, for the whole team.
 const withinReach = (state: TeamState, input: SyncTeamInput): TeamState =>
-  input.channels.some((channel) => widens(state.channels[channel.id]?.since, input.since)) ? withoutPruneMark(state) : state;
+  reachingBack(state, Object.fromEntries(input.channels.map(({ id }) => [id, state.channels[id]?.since])), input.since);
 
 export const createSyncTeam =
   (run: SyncTeamDeps): SyncTeam =>

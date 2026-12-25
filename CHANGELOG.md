@@ -270,6 +270,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **`who` in the change file no longer says `other` when it cannot know.** When Microsoft 365 did not say who you are, a
   group post or a mail of your own was marked as written by another person. Now the value is `unknown`, or `me` when the
   mailbox in the copy knows your addresses. In Teams, each channel asks again.
+- **A prune after an earlier `--since` day is no longer undone.** While one channel, library or chat could not be read
+  back to that day, or the calendar waited for a meeting, each update took the mark of the prune away. A channel or
+  library read whole again, a chat with a new message, and the calendar then brought old notes back. Now a day takes the
+  mark away one time. A copy that is in this state can get the old notes back one more time, in its first update.
 - **A prune no longer deletes what a sync still has to write.** When Microsoft 365 was busy, a new reply in an old mail
   thread could not be written, and a prune in the same run deleted the thread by its old last day. The reply was then
   missing for good, with no word. Now a mail thread, a post, an event or a task that a sync must try again stays until

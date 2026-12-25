@@ -49,7 +49,7 @@ import {
 import type { Attempts, TriedReads, Unread } from '../domain/retry-ledger.ts';
 import type { RetryEntry } from '../domain/retry-policy.ts';
 import { latestById, narrows, widens } from '../domain/sync-window.ts';
-import { withoutPruneMark } from '../domain/prune-mark.ts';
+import { reachingBack } from '../domain/prune-mark.ts';
 import { buildWorklist, goneFromListing, withinReach } from '../domain/worklist.ts';
 import type { ReportEntry, ReportNotes, ReportRun } from '../domain/report.ts';
 import { appendReportRun, hasSomethingToReport, partEntries, skipReason, unreadReason } from '../domain/report.ts';
@@ -242,7 +242,7 @@ const unread = (
 // A run that reaches further back than the cursor of one of its libraries reads it whole and gets the old
 // files again: the mark of the prune goes.
 const reachedBack = (state: SiteState, input: SyncSiteInput): SiteState =>
-  input.drives.some((drive) => widens(state.drives[drive.id]?.since, input.since)) ? withoutPruneMark(state) : state;
+  reachingBack(state, Object.fromEntries(input.drives.map(({ id }) => [id, state.drives[id]?.since])), input.since);
 
 export const createSyncSite =
   (run: SyncSiteDeps): SyncSite =>

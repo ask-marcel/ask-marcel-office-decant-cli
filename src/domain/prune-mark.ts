@@ -1,4 +1,4 @@
-import { isBefore } from './sync-window.ts';
+import { isBefore, widens } from './sync-window.ts';
 import { compareText } from './utilities/compare-text.ts';
 
 // What a source state keeps of its prunes. `prunedBefore` is the limit day of the last prune: a read
@@ -9,9 +9,16 @@ import { compareText } from './utilities/compare-text.ts';
 // `ages` keeps, for each item, what its age is read from: the end of an event, the end of a series
 // (`none` for a rule with no end, `numbered` for a count of occurrences), the day a task was completed,
 // and whether a task repeats. Kept beside the records, by the id of the item, so a record keeps its shape.
+// `reachedBack` keeps, for each part of the source that is not read back to an earlier day yet, the day that
+// took the mark away, empty for everything. A prune made after that is not undone for the same day.
 export type ItemAge = { readonly end?: string; readonly seriesEnd?: string; readonly completed?: string; readonly repeats?: true };
 
-export type PruneMark = { readonly prunedBefore?: string; readonly pruneOwed?: ReadonlyArray<string>; readonly ages?: Readonly<Record<string, ItemAge>> };
+export type PruneMark = {
+  readonly prunedBefore?: string;
+  readonly pruneOwed?: ReadonlyArray<string>;
+  readonly ages?: Readonly<Record<string, ItemAge>>;
+  readonly reachedBack?: Readonly<Record<string, string>>;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
@@ -20,10 +27,12 @@ export const pruneMarkOf = (raw: unknown): PruneMark => {
   const before = raw['prunedBefore'];
   const owed = raw['pruneOwed'];
   const ages = raw['ages'];
+  const reached = raw['reachedBack'];
   return {
     ...(typeof before === 'string' ? { prunedBefore: before } : {}),
     ...(Array.isArray(owed) ? { pruneOwed: owed.filter((path): path is string => typeof path === 'string') } : {}),
     ...(isRecord(ages) ? { ages: Object.fromEntries(Object.entries(ages).flatMap(([id, age]) => (isRecord(age) ? [[id, ageOf(age)] as const] : []))) } : {}),
+    ...(isRecord(reached) ? { reachedBack: Object.fromEntries(Object.entries(reached).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) } : {}),
   };
 };
 
@@ -61,4 +70,22 @@ export const prunedAway = (mark: string | undefined, age: string | undefined, li
 // units again: the mark goes.
 export const withoutPruneMark = <S extends PruneMark>(state: S): S => {
   return { ...state, prunedBefore: undefined };
+};
+
+// The day each part of a source was read back to, by the id of the part.
+type Reaches = Readonly<Record<string, string | undefined>>;
+
+// The mark goes one time for each part and each earlier day. A part that Microsoft refuses, or whose cursor
+// waits for an item, is not read back to that day for many runs, and the units of a prune made in between
+// would come back in each of them.
+export const reachingBack = <S extends PruneMark>(state: S, parts: Reaches, since: string | undefined): S => {
+  const day = since ?? '';
+  const before = state.reachedBack ?? {};
+  const wider = Object.keys(parts).filter((id) => widens(parts[id], since));
+  const further = wider.filter((id) => before[id] === undefined || day < before[id]);
+  const kept = Object.entries(before).filter(([id]) => !(id in parts) || wider.includes(id));
+  if (further.length === 0 && kept.length === Object.keys(before).length) return state;
+  const days = Object.fromEntries([...kept, ...further.map((id) => [id, day] as const)]);
+  const reached = { ...state, reachedBack: Object.keys(days).length === 0 ? undefined : days };
+  return further.length === 0 ? reached : withoutPruneMark(reached);
 };
