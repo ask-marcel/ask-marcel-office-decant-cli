@@ -16,10 +16,47 @@ set -uo pipefail
 near=.near-tests
 number=${__STRYKER_ACTIVE_MUTANT__:-}
 
+# A mutant can make a loop that never ends and fills a list. It filled the memory of the CI runner before the time limit of
+# Stryker came, and the runner ended the whole job (2026-12-25). So a test process that holds more than this is killed, and
+# that run fails. All tests of src hold some 400 MB; four at once at the limit still leave half of the 16 GB of a runner.
+limit_mb=${MUTANT_MEMORY_MB:-1500}
+
+held_kb() { ps -o rss= -p "$1" 2>/dev/null; }
+
+# Kills the process when it holds more than the limit. It prints nothing, since Stryker waits for the end of each output.
+watch() {
+  while held=$(held_kb "$1") && [ -n "$held" ]; do
+    if [ "$held" -gt $((limit_mb * 1024)) ]; then
+      kill -9 "$1"
+      return
+    fi
+    sleep 0.5
+  done
+}
+
+# Runs a command under that limit and gives its exit code. Without a `ps` that tells the memory it runs with no limit.
+capped() {
+  local pid watcher code
+  if [ -z "$(held_kb $$)" ]; then
+    echo "run-mutant: ps does not tell the memory of a process here, so the tests run with no memory limit"
+    "$@"
+    return
+  fi
+  "$@" &
+  pid=$!
+  watch "$pid" >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid"
+  code=$?
+  kill "$watcher" 2>/dev/null
+  if [ "$code" -eq 137 ]; then echo "run-mutant: the tests were killed, as this script does when they hold more than ${limit_mb} MB of memory"; fi
+  return "$code"
+}
+
 # Every run has the same options. --bail: one failed test is enough. --timeout: a slow computer kills no mutant.
 # Only the end of what they print goes on. Stryker takes 1 MiB of it at most: over that it stops the command and counts the
 # mutant as killed. On CI, bun prints a line for each test that passed, some 750 KB for src (2026-12-25).
-tests() { bun test "$@" --preload ./src/test-helpers/no-token-preload.ts --bail --timeout 600000 2>&1 | tail -c 100000; }
+tests() { capped bun test "$@" --preload ./src/test-helpers/no-token-preload.ts --bail --timeout 600000 2>&1 | tail -c 100000; }
 
 # The files of the sandbox with this text in them, one a line, in the same order on each computer.
 holding() { grep -rlF --include='*.ts' -- "$1" src | LC_ALL=C sort; }
