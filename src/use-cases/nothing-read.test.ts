@@ -71,6 +71,10 @@ describe('a file with no text elsewhere', () => {
     expect(renderEventAttachment({ event, name: 'Empty.txt', contentType: '', size: 9, text: '', syncedAt: '' })).toEndWith(`---\n\n${EMPTY_FILE_NOTE}\n`);
   });
 
+  it.each(['txt', 'md', 'csv', 'tsv', 'json', 'xml', 'yaml', 'yml', 'log'])('is empty when it is a %s, which is nothing but its text', (kind) => {
+    expect(readOrSaid(' \n', { name: `a.${kind}`, size: 2 })).toBe(EMPTY_FILE_NOTE);
+  });
+
   it('names no file beside the note where there is none', () => {
     expect(readOrSaid('', { name: 'a.docx' })).not.toContain('beside');
     expect(readOrSaid('', { name: 'a.docx', where: 'beside' })).toContain('beside this note');
