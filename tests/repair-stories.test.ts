@@ -3,25 +3,10 @@ import { createFilesFake } from '../src/test-helpers/files-fake.ts';
 import type { FilesFake } from '../src/test-helpers/files-fake.ts';
 import { BUSY, FOLDERS, SOURCES, WHOLE, failing, givenUp, holding, run, waiting, worldOf } from '../src/test-helpers/repair-world.ts';
 import type { Source, World } from '../src/test-helpers/repair-world.ts';
-import type { Files } from '../src/use-cases/ports/files.ts';
+import { FAULTS, copyOf, lostOf, writeIn } from '../src/test-helpers/story-faults.ts';
 
 // Stories of a person who wrote in the notes of a copy that a one-time repair works on. After each run each word is in
 // a note or in a copy, whatever Microsoft and the disk refuse, and wherever a run is stopped.
-
-const isNote = (path: string): boolean => path.endsWith('.md') && !path.includes('/_archive/') && !(path.split('/').at(-1) ?? '').startsWith('_');
-
-// Another word in each note, so that the loss of one shows.
-const writeIn = (files: FilesFake, word: string): ReadonlyArray<string> =>
-  [...files.written.keys()].filter(isNote).map((path, at) => {
-    const own = `${word} ${at}.`;
-    files.written.set(path, `${files.written.get(path) ?? ''}\n${own}\n`);
-    return own;
-  });
-
-const lostOf = (files: FilesFake, words: ReadonlyArray<string>): ReadonlyArray<string> => {
-  const all = [...files.written.values()].join('\n');
-  return words.filter((word) => !all.includes(word));
-};
 
 type Start = { readonly name: string; readonly make: (source: Source) => Promise<FilesFake> };
 
@@ -96,66 +81,6 @@ for (const start of STARTS) {
     );
   });
 }
-
-type Fault = { readonly name: string; readonly on: (files: FilesFake, at: number) => { readonly files: Files; readonly count: () => number } };
-
-const refusal = (
-  kind: 'read-failed' | 'write-failed',
-  path: string
-): { readonly ok: false; readonly error: { readonly kind: typeof kind; readonly path: string; readonly message: string } } => ({
-  ok: false,
-  error: { kind, path, message: 'the disk refuses' },
-});
-
-// One call of the run is refused, or it is the last one before the run is killed.
-const FAULTS: ReadonlyArray<Fault> = [
-  {
-    name: 'one read of a note is refused',
-    on: (files, at) => {
-      let reads = 0;
-      const readText: Files['readText'] = async (path) => {
-        if (path.endsWith('.md')) reads += 1;
-        return path.endsWith('.md') && reads === at ? refusal('read-failed', path) : files.readText(path);
-      };
-      return { files: { ...files, readText }, count: () => reads };
-    },
-  },
-  {
-    name: 'one write is refused',
-    on: (files, at) => {
-      let writes = 0;
-      const writeText: Files['writeText'] = async (path, text) => {
-        writes += 1;
-        return writes === at ? refusal('write-failed', path) : files.writeText(path, text);
-      };
-      return { files: { ...files, writeText }, count: () => writes };
-    },
-  },
-  {
-    name: 'the run is killed after one of its writes',
-    on: (files, at) => {
-      let writes = 0;
-      const dead = (): void => {
-        if (writes >= at) throw new Error('killed');
-      };
-      const writeText: Files['writeText'] = async (path, text) => {
-        dead();
-        writes += 1;
-        return files.writeText(path, text);
-      };
-      const readText: Files['readText'] = async (path) => {
-        dead();
-        return files.readText(path);
-      };
-      return { files: { ...files, readText, writeText }, count: () => writes };
-    },
-  },
-];
-
-const copyOf = (files: FilesFake, from: FilesFake): void => {
-  files.written.clear();
-  for (const [path, text] of from.written) files.written.set(path, text);
-};
 
 // The other cards of a mail go the same way as the one of `Seats.csv`.
 const SAME_WAY = /^(?:Talk\.msg|Old talk|Saved\.eml) of /;
