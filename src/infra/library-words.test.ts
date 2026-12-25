@@ -4,13 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commands } from '@ask-marcel/office-read';
 import { isDamagedPdf, isUnopenedZip } from '../domain/kb-document.ts';
+import { readMime } from '../domain/mime.ts';
 import type { LostPicture } from '../domain/notebook-pictures.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { LOCKED_DOC, LOCKED_OFFICE_FILE } from '../test-helpers/locked-office-files.ts';
+import { savedMailText } from '../use-cases/saved-mail-text.ts';
 import { createBunSpawn, createChildConversion } from './convert-in-child.ts';
 import { createDriveReaderFromApi, createMarcelCall, textFrom } from './drive-reader-marcel.ts';
 import type { GraphErrorShape, MarcelApi, MarcelCommand } from './drive-reader-marcel.ts';
+import { createHtmlToMarkdown } from './html-to-markdown.ts';
 import { createMailReaderFromCall } from './mail-reader-marcel.ts';
 import { createNotebookReaderFromCall } from './notebook-reader-marcel.ts';
 import { createTeamReaderFromCall } from './team-reader-marcel.ts';
@@ -208,6 +211,15 @@ describe('a web page that is too large to keep its form', () => {
     const text = textFrom(await child.bytes(new TextEncoder().encode(LARGE), 'mail.html', {}), 'mail');
 
     expect(text.ok && text.value).toMatch(/^_This mail is too large to keep its form in this note: /);
+  }, 60_000);
+
+  it('is called a mail in the note of a saved mail, below its head', async () => {
+    const mail = readMime(`Subject: Venues\r\nContent-Type: text/html\r\n\r\n${LARGE}`);
+    const text = await savedMailText(mail, createHtmlToMarkdown(child.bytes));
+
+    expect(text).toMatch(/^\*\*Subject:\*\* Venues\n\n_This mail is too large to keep its form in this note: /);
+    expect(text).toContain('Venue Venue');
+    expect(text).not.toContain('<p>');
   }, 60_000);
 
   it('says it in a zip as well', async () => {
