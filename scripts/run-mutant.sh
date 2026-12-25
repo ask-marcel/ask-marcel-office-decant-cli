@@ -21,8 +21,8 @@ number=${__STRYKER_ACTIVE_MUTANT__:-}
 # mutant as killed. On CI, bun prints a line for each test that passed, some 750 KB for src (2026-12-25).
 tests() { bun test "$@" --preload ./src/test-helpers/no-token-preload.ts --bail --timeout 600000 2>&1 | tail -c 100000; }
 
-# The files of the sandbox with this text in them, one a line.
-holding() { grep -rlF --include='*.ts' -- "$1" src; }
+# The files of the sandbox with this text in them, one a line, in the same order on each computer.
+holding() { grep -rlF --include='*.ts' -- "$1" src | LC_ALL=C sort; }
 
 # Two tries, since a test that fails by chance would only make the run slow.
 passes() { tests "$@" || tests "$@"; }

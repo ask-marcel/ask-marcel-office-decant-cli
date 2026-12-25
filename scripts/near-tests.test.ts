@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
+import { testsReaching } from './near-tests.ts';
 import type { Ran } from './scratch-repo.ts';
 import { SCRATCH_REPO_MS, inScratchRepo } from './scratch-repo.ts';
 
@@ -71,6 +72,22 @@ describe('the tests that reach a file through imports', () => {
     },
     SCRATCH_REPO_MS
   );
+
+  it('are in the order of their paths, in whatever order the disk gives the files', () => {
+    const importers = ['src/b.test.ts', 'src/a.ts', 'src/c.test.ts'];
+    const inOrder = ['./src/a.test.ts', './src/b.test.ts', './src/c.test.ts'];
+
+    for (const given of [importers, importers.toReversed()])
+      expect(
+        testsReaching(
+          'src/day.ts',
+          new Map([
+            ['src/day.ts', given],
+            ['src/a.ts', ['src/a.test.ts']],
+          ])
+        )
+      ).toStrictEqual(inOrder);
+  });
 
   it('hold, for the file that steers every run, its own test and those of the whole program', () => {
     const ran = Bun.spawnSync(['bun', 'run', SCRIPT, 'src/use-cases/run-sync.ts'], { cwd: join(import.meta.dir, '..') });

@@ -32,7 +32,11 @@ export const testsReaching = (file: string, importers: Importers): ReadonlyArray
   const reached = new Set([file]);
   // A set gives what is added to it while it is read, too.
   for (const path of reached) for (const from of importers.get(path) ?? []) reached.add(from);
-  return [...reached].filter(isTest).map((path) => `./${path}`);
+  // The disk gives the files in its own order: sorted, the list is the same on each computer.
+  return [...reached]
+    .filter(isTest)
+    .map((path) => `./${path}`)
+    .toSorted();
 };
 
 if (import.meta.main) {
