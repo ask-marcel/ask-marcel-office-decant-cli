@@ -11,7 +11,7 @@ import { emptyPeopleState, serializePeopleState } from './people-state.ts';
 import { emptyPlanState, serializePlanState } from './plan-state.ts';
 import type { Plan } from './planner.ts';
 import { emptySiteState, serializeSiteState } from './site-state.ts';
-import { NEVER_RUN, parseSyncedSource } from './sync-state.ts';
+import { parseSyncedSource, sourceKey } from './sync-state.ts';
 import type { SourceKind } from './sync-state.ts';
 import { emptyTeamState, serializeTeamState } from './team-state.ts';
 import { emptyTodoState, serializeTodoState } from './todo-state.ts';
@@ -37,13 +37,12 @@ export const kindOfFolder = (folder: string): SourceKind | undefined => {
 // The folders that hold one folder for each source.
 export const isCategoryFolder = (folder: string): boolean => CATEGORY_KIND.has(folder);
 
-// `damaged` when the text is not the whole record of a source. One of another version is whole: nothing is lost in it.
-// `unfinished` when no run of the source came to its end, or was killed before the file beside the state said so.
-export const conditionOf = (text: string): 'damaged' | 'unfinished' | 'finished' => {
+// The id of the source that this is the whole record of, as the runs name it. Nothing for a damaged one. One of another
+// version is whole: nothing is lost in it.
+export const recordedId = (text: string): string | undefined => {
   const raw = parseJson(text);
   const source = raw.ok ? parseSyncedSource(raw.value) : raw;
-  if (!source.ok) return 'damaged';
-  return source.value.lastRun === '' || source.value.lastRun === NEVER_RUN ? 'unfinished' : 'finished';
+  return source.ok ? sourceKey(source.value) : undefined;
 };
 
 const LINE = '\n';

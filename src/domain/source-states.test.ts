@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { ASKED_SOURCES } from '../test-helpers/ask-again-sources.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
-import { conditionOf, isCategoryFolder, kindOfFolder, restartOf } from './source-states.ts';
+import { isCategoryFolder, kindOfFolder, recordedId, restartOf } from './source-states.ts';
 
 const STATE = '/.sync-state.json';
 
@@ -25,7 +25,7 @@ describe('the state of', () => {
       const restart = restartOf(folder, cut);
       const state = restart?.state ?? '{}';
 
-      expect([text, cut, state].map(conditionOf)).toEqual(['finished', 'damaged', 'unfinished']);
+      expect([text, cut, state].map((one) => recordedId(one) !== undefined)).toEqual([true, false, true]);
       expect(headOf(state)).toEqual(headOf(text));
       expect(headOf(text)['source']).toEqual({ ...restart?.source });
       expect(JSON.parse(state).lastRun).toBe('');
@@ -86,9 +86,8 @@ describe('a folder of the copy', () => {
   });
 
   it('holds a damaged state when its text is empty or is no state, and not when it is of another version', () => {
-    const team = '{"version":1,"source":{"kind":"team","id":"t","name":"Leads"},"lastRun":"2026-09-10","channels":{}}';
-    expect([team, team.replace('1', '9')].map(conditionOf)).toEqual(['finished', 'finished']);
-    expect([team.replace('2026-09-10', ''), team.replace('"lastRun":"2026-09-10",', '')].map(conditionOf)).toEqual(['unfinished', 'unfinished']);
-    expect(['', '{}', '{"source":{"kind":"team"}}', '\u0000\u0000'].map(conditionOf)).toEqual(['damaged', 'damaged', 'damaged', 'damaged']);
+    const team = '{"version":1,"source":{"kind":"team","id":"t","name":"Leads"},"channels":{}}';
+    expect([team, team.replace('1', '9'), team.replace('team', 'lists')].map(recordedId)).toEqual(['t', 't', 'lists:t']);
+    expect(['', '{}', '{"source":{"kind":"team"}}', '\u0000\u0000'].map(recordedId)).toEqual([undefined, undefined, undefined, undefined]);
   });
 });
