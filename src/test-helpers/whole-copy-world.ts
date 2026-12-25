@@ -108,6 +108,8 @@ export type Said = {
   readonly edited: string;
   readonly called: (name: string, which: 'first' | 'second') => string;
   readonly listed: <T>(both: ReadonlyArray<T>) => ReadonlyArray<T>;
+  // One on which each save of a record is slow, so that the next one waits.
+  readonly saveClock?: () => number;
 };
 
 const AS_MADE: Said = { edited: DAY, called: (name) => name, listed: (both) => both };
@@ -144,7 +146,7 @@ const filesIn = (files: Files, folder: string): ReadonlyArray<DiskFile> => {
 
 const wired = (files: Files, now: string, said: Said): { readonly runSync: RunSync; readonly shown: ReadonlyArray<string> } => {
   const prompt = createPromptFake([]);
-  const { edited, called, listed } = said;
+  const { edited, called, listed, saveClock } = said;
   const { runSync } = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files,
     tree: async (folder) => ok(filesIn(files, folder)),
@@ -233,6 +235,7 @@ const wired = (files: Files, now: string, said: Said): { readonly runSync: RunSy
       messages: { chat: [{ id: 'm1', author: 'Jane Doe', sent: DAY, text: 'The budget is ready.', files: [], pictures: 0, webUrl: '' }] },
     }),
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
+    ...(saveClock === undefined ? {} : { saveClock }),
   });
   return { runSync, shown: prompt.shown };
 };
@@ -257,7 +260,7 @@ export const NEXT_DAY = '2026-09-11T10:00:00Z';
 export const update = async (files: Files, now = NEXT_DAY, more: Partial<RunSyncInput> = {}): Promise<Ran> => running(files, now, { ...RUN, people: true, ...more });
 
 // What a person does who chooses every source again.
-export const chooseAll = async (files: Files, now = NEXT_DAY): Promise<Ran> => running(files, now, EVERY);
+export const chooseAll = async (files: Files, now = NEXT_DAY, said: Partial<Said> = {}): Promise<Ran> => running(files, now, EVERY, said);
 
 // One source by its id, as a person names it.
 export const choose = async (files: Files, input: Partial<RunSyncInput>, now = NEXT_DAY, said: Partial<Said> = {}): Promise<Ran> =>
