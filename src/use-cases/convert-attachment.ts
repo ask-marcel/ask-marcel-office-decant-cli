@@ -292,14 +292,14 @@ const asMessage = async (context: Context): Promise<AttachmentOutcome> => {
   if (!raw.ok) return failure(raw.error);
   const folder = `${context.input.folder}/${safeSegment(context.name.slice(0, context.name.lastIndexOf('.')))}`;
   const read = readMime(byteString(raw.value));
+  const text = await savedMailText(read, context.deps.htmlToMarkdown);
   // The parts are written FIRST now, because the document standing for the message has to name them
   // and cannot until it knows which of them the converter managed to read.
   const reader = { localMarkdown: context.deps.convertLocal, localArchive: context.deps.unpackArchive };
-  const carried = await writeParts({ ...context.deps, reader }, { mail: read, folder, stamp: context.input.stamp });
+  const carried = await writeParts({ ...context.deps, reader }, { mail: read, text, folder, stamp: context.input.stamp });
   if (!carried.ok) return failure(carried.error);
   context.tooLarge.push(...carried.value.tooLarge);
   const message = `${folder}/${context.name}.md`;
-  const text = await savedMailText(read, context.deps.htmlToMarkdown);
   const body = text.trim().length === 0 && carried.value.carried.length === 0 ? NO_TEXT_NOTE : savedMailBody(text, carried.value.carried);
   const wrote = await context.deps.files.writeText(message, kbDocument(context.input.stamp, body));
   return wrote.ok ? { kind: 'converted', outputs: [message, ...carried.value.paths], primary: message, media: [] } : failure(wrote.error);

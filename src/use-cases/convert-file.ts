@@ -335,12 +335,13 @@ const convertMessage = async (context: Context): Promise<ConvertOutcome> => {
   if (!raw.ok) return failure(raw.error);
   const folder = unpackFolder(context);
   const read = readMime(byteString(raw.value));
+  const text = await savedMailText(read, context.deps.htmlToMarkdown);
   // The files first, as the mail side writes them: the note names each, and says which of them nothing was read out of.
-  const carried = await writeParts(context.deps, { mail: read, folder, stamp: context.stamp });
+  const carried = await writeParts(context.deps, { mail: read, text, folder, stamp: context.stamp });
   if (!carried.ok) return failure(carried.error);
   context.tooLarge.push(...carried.value.tooLarge);
   const message = `${folder}/${context.name}.md`;
-  const body = savedMailBody(await savedMailText(read, context.deps.htmlToMarkdown), carried.value.carried);
+  const body = savedMailBody(text, carried.value.carried);
   const wrote = await context.deps.files.writeText(message, kbDocument(context.stamp, body.length === 0 ? NO_TEXT_NOTE : body));
   return wrote.ok ? { kind: 'converted', outputs: [message, ...carried.value.paths] } : failure(wrote.error);
 };

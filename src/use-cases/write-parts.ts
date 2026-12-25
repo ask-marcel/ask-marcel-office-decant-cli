@@ -12,7 +12,8 @@ import type { Files, FilesError } from './ports/files.ts';
 
 export type WritePartsDeps = { readonly files: Pick<Files, 'writeBytes' | 'writeText'>; readonly reader: CarriedReader; readonly pathBudget?: number };
 
-export type WritePartsInput = { readonly mail: MimeMessage; readonly folder: string; readonly stamp: DocumentStamp };
+// `text` is the text of the mail itself, for its note.
+export type WritePartsInput = { readonly mail: MimeMessage; readonly text: string; readonly folder: string; readonly stamp: DocumentStamp };
 
 export type WrittenParts = { readonly paths: ReadonlyArray<string>; readonly carried: ReadonlyArray<CarriedPart>; readonly tooLarge: ReadonlyArray<string> };
 
@@ -24,7 +25,7 @@ const whyUnread = (kind: string): string => (kind === 'protected' ? 'a password 
 // it refuses keeps the file and loses only the text, the same bargain a picture in a document gets.
 // `convert-local-file-to-markdown` refuses an image outright: "png is an image, read the file
 // directly with a vision-capable model". So a picture is kept and shown, for such a reader to open.
-export const writeParts = async (deps: WritePartsDeps, { mail, folder, stamp }: WritePartsInput): Promise<Result<WrittenParts, FilesError>> => {
+export const writeParts = async (deps: WritePartsDeps, { mail, text: said, folder, stamp }: WritePartsInput): Promise<Result<WrittenParts, FilesError>> => {
   const paths: string[] = [];
   const carried: CarriedPart[] = [];
   const tooLarge: string[] = [];
@@ -35,7 +36,7 @@ export const writeParts = async (deps: WritePartsDeps, { mail, folder, stamp }: 
     if (!wrote.ok) return wrote;
     paths.push(path);
     const picture = part.contentType.startsWith('image/');
-    const text = await carriedText(deps.reader, path);
+    const text = await carriedText(deps.reader, path, said);
     if (text.ok) {
       const wroteText = await deps.files.writeText(`${path}.md`, kbDocument({ ...stamp, original: `./${name}` }, besideTheNote(text.value)));
       if (!wroteText.ok) return wroteText;
