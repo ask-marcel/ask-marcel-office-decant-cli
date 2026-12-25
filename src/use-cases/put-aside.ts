@@ -26,18 +26,23 @@ const MOST_FOLDERS = 100;
 
 const relativeOf = (kbRoot: string, path: string): string => (path.startsWith(`${kbRoot}/`) ? path.slice(kbRoot.length + 1) : path);
 
-const isFree = async (deps: PutAsideDeps, folder: string, outputs: ReadonlyArray<string>): Promise<boolean> => {
+type FolderDeps = Pick<PutAsideDeps, 'clock' | 'kbRoot'> & { readonly files: Pick<Files, 'exists'> };
+
+const isFree = async (deps: FolderDeps, folder: string, outputs: ReadonlyArray<string>): Promise<boolean> => {
   const held = await Promise.all(outputs.map((output) => deps.files.exists(`${folder}/${relativeOf(deps.kbRoot, output)}`)));
   return held.every((answer) => answer.ok && !answer.value);
 };
 
 // `<day>`, then `<day>-2`, `<day>-3`: the first day folder that holds none of the set.
-const folderFor = async (deps: PutAsideDeps, outputs: ReadonlyArray<string>): Promise<string> => {
+const folderFor = async (deps: FolderDeps, outputs: ReadonlyArray<string>): Promise<string> => {
   const day = deps.clock.nowIso().slice(0, DAY_LENGTH);
   let folder = `${deps.kbRoot}/_archive/${day}`;
   for (let count = 2; count <= MOST_FOLDERS && !(await isFree(deps, folder, outputs)); count += 1) folder = `${deps.kbRoot}/_archive/${day}-${count}`;
   return folder;
 };
+
+// Where a copy of a file that stays at its place goes under the archive.
+export const placeAside = async (deps: FolderDeps, path: string): Promise<string> => `${await folderFor(deps, [path])}/${relativeOf(deps.kbRoot, path)}`;
 
 // The folders of the archive, the newest first: by the day, then by the number after it.
 const DAY_FOLDER = /^(\d{4}-\d{2}-\d{2})(?:-(\d+))?$/;

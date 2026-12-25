@@ -1,0 +1,51 @@
+// `isKept` says that a copy of it is under the archive.
+export type Before = { readonly note: string; readonly isKept: boolean };
+
+// The notes that a one-time repair writes again, although nothing changed at the source. Each place that starts such a
+// repair names them, also on a later try, and only these are looked through for the words of a person before they are
+// written over. `copied` tells of each old note that was copied under the archive for that.
+export type Repairs = {
+  readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>) => void;
+  readonly isNamed: (path: string) => boolean;
+  // Why version 0.3.0 left files out, in the words of its notes.
+  readonly reasons: () => ReadonlyArray<string>;
+  // The old note, when a write of this source did not settle it: another write of the same note can follow.
+  readonly before: (path: string) => Before | undefined;
+  readonly remember: (path: string, before: Before) => void;
+  readonly copied: (copy: string) => void;
+  // The copies since the last start. A source that is stopped never ends, so they are read while it still works.
+  readonly copies: () => ReadonlyArray<string>;
+  // Starts a source with nothing left of the one before.
+  readonly restart: () => void;
+};
+
+const NOTE = '.md';
+
+export const createRepairs = (): Repairs => {
+  const named = new Set<string>();
+  const held = new Map<string, Before>();
+  const reasons = new Set<string>();
+  const copies: string[] = [];
+  return {
+    name: (paths, said = []) => {
+      for (const reason of said) reasons.add(reason);
+      for (const path of paths) if (path.endsWith(NOTE)) named.add(path);
+    },
+    isNamed: (path) => named.has(path),
+    reasons: () => [...reasons],
+    before: (path) => held.get(path),
+    remember: (path, before) => {
+      held.set(path, before);
+    },
+    copied: (copy) => {
+      copies.push(copy);
+    },
+    copies: () => copies,
+    restart: () => {
+      named.clear();
+      held.clear();
+      reasons.clear();
+      copies.length = 0;
+    },
+  };
+};
