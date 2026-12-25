@@ -1039,7 +1039,8 @@ is written.
 When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
 its later tries keep your words in the same way. In such a case a note that you did not write into can get a copy too:
 ask-marcel-office-sync makes one when it is not sure. One thing is not covered: a note that such a stopped or refused
-try made for the first time. When you write into it before the next try, that try can write it over with no copy.
+try made for the first time. When you write into it before the next try, that try can write it over with no copy. The same holds for the notes that
+the first run of a source made before it was stopped: its next run can write them over.
 
 This holds for these repairs only. When a mail, a meeting, a plan, a page of a notebook, a SharePoint list or a person
 changes at its source, an ordinary `update` writes its note over, with no copy of what you wrote into it, as version

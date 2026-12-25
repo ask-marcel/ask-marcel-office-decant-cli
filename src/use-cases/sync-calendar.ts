@@ -33,6 +33,8 @@ import { ok } from '../domain/result.ts';
 import { widens } from '../domain/sync-window.ts';
 import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
 import { prunedAway, reachingBack, withAge, withoutAge } from '../domain/prune-mark.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SaveState } from './paced-states.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Repairs } from './repairs.ts';
@@ -100,6 +102,8 @@ export type SyncCalendarDeps = {
   // Where the notes are named that a one-time repair writes again.
   readonly repairs?: Pick<Repairs, 'name' | 'isNamed' | 'safeText'>;
   readonly lastRun?: string;
+  // Saves the record at once. Notes are written on the word of the save of what a run owes, so that one must not wait.
+  readonly saveNow?: SaveState;
 };
 
 // `since` as the mailbox takes it: events starting before that day are listed by the delta and not
@@ -814,7 +818,7 @@ const repairedOf = async (repaired: () => Promise<number>): Promise<Pick<SourceR
 // mark of a prune stay as they were: this run did not read further back yet.
 const saveOwed = async (deps: SyncCalendarDeps, before: CalendarState, state: CalendarState): Promise<Result<void, StepError>> => {
   if (state.events === before.events) return ok(undefined);
-  const written = await deps.files.writeText(`${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, serializeCalendarState(state));
+  const written = await saveStateWith({ files: deps.files, saveState: deps.saveNow }, `${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, () => serializeCalendarState(state));
   return written.ok ? ok(undefined) : failed('saveState', written.error.kind, written.error.message);
 };
 
