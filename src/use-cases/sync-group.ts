@@ -49,6 +49,7 @@ import { markAfter } from '../domain/repair-mark.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { readState } from './state-file.ts';
+import type { Filed } from '../domain/folder-owner.ts';
 import { busyThread } from './render-thread.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
@@ -89,7 +90,7 @@ export type SyncGroupDeps = {
 };
 
 export type SyncGroupInput = RunFiles & {
-  readonly group: GroupSummary;
+  readonly group: GroupSummary & Filed;
   readonly maxBytes: number;
   readonly dryRun: boolean;
   readonly concurrency: number;
@@ -105,7 +106,8 @@ const NO_NOTES: RunNotes = { skipped: [], failed: [], givenUp: [], archived: [] 
 
 const failed = (step: string, cause: string, message: string): Result<never, StepError> => ({ ok: false, error: { step, cause, message } });
 
-export const groupRoot = (kbRoot: string, name: string): string => `${kbRoot}/${groupRootName(name)}`;
+// `folder` is the one of the copy that the group has, when its name does not say it.
+export const groupRoot = (kbRoot: string, { name, folder = groupRootName(name) }: Pick<GroupSummary, 'name'> & Filed): string => `${kbRoot}/${folder}`;
 
 // A state this code cannot use is left where it is and started over in memory, never written back over: the documents
 // on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
@@ -351,7 +353,7 @@ const placeOf = async (deps: SyncGroupDeps, input: SyncGroupInput, root: string)
   root,
   onDisk: await threadFoldersOn(deps.files, root),
   render: deps.renderThreadFor(root, input.group.name),
-  source: { sourceKind: 'group', source: labelOf(input), root: groupRootName(input.group.name), folders: false, fields: { groupId: input.group.id } },
+  source: { sourceKind: 'group', source: labelOf(input), root: input.group.folder ?? groupRootName(input.group.name), folders: false, fields: { groupId: input.group.id } },
   own: await ownAddresses(deps),
 });
 
@@ -466,7 +468,7 @@ const withinReach = (state: GroupState, since: string | undefined): GroupState =
 export const createSyncGroup =
   (deps: SyncGroupDeps): SyncGroup =>
   async (input) => {
-    const root = groupRoot(deps.kbRoot, input.group.name);
+    const root = groupRoot(deps.kbRoot, input.group);
     const held = await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group);
     if (!held.ok) return held;
     const state = withinReach(held.value, input.since);

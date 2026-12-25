@@ -95,6 +95,9 @@ export type SyncPlanInput = RunFiles & {
   readonly dryRun: boolean;
   readonly concurrency: number;
   readonly formerTitle?: string;
+  // The folder of this title, and the one that the plan has now. Absent, the titles say them.
+  readonly folder?: string;
+  readonly formerFolder?: string;
 };
 
 export type SyncPlan = (input: SyncPlanInput) => Promise<Result<SourceRun, StepError>>;
@@ -131,11 +134,12 @@ const unreadState = (roots: Roots, error: { readonly kind: string; readonly mess
 type Placed = { readonly roots: Roots; readonly recorded: Plan; readonly former?: Roots };
 
 const placedOf = async (deps: SyncPlanDeps, input: SyncPlanInput): Promise<Result<Placed, StepError>> => {
-  const roots = rootsOf(deps, input.plan);
+  const rootAt = (folder: string | undefined, plan: Plan): Roots => (folder === undefined ? rootsOf(deps, plan) : { root: `${deps.kbRoot}/${folder}` });
+  const roots = rootAt(input.folder, input.plan);
   if (input.formerTitle === undefined) return ok({ roots, recorded: input.plan });
   const recorded = { ...input.plan, title: input.formerTitle };
-  const former = rootsOf(deps, recorded);
-  if (sameIgnoringCase(former.root, roots.root)) return ok({ roots: former, recorded });
+  const former = rootAt(input.formerFolder, recorded);
+  if (sameIgnoringCase(rootsOf(deps, recorded).root, rootsOf(deps, input.plan).root)) return ok({ roots: former, recorded });
   const free = await freeFor(deps, roots, input.plan.id);
   if (!free.ok) return free;
   if (!free.value) return failed('placePlan', 'folder-taken', `the folder of the title ${input.plan.title} holds another plan; rename one of them`);

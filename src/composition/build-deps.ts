@@ -242,7 +242,7 @@ const createSavedDrives =
 const createSavedChannels =
   (files: Files, kbRoot: string) =>
   async (team: TeamSummary, refused?: Refused): Promise<ReadonlyArray<ChannelSummary>> => {
-    const text = await textOrRefusal(files, `${teamRoot(kbRoot, team.name)}/.sync-state.json`, refused);
+    const text = await textOrRefusal(files, `${teamRoot(kbRoot, team)}/.sync-state.json`, refused);
     if (!text.ok) return [];
     const parsed = parseJson(text.value);
     const state = parsed.ok ? parseTeamState(parsed.value) : parsed;
@@ -680,7 +680,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         'group',
         placed(
           ({ group: { id, name } }) => ({ kind: 'group', id, name }),
-          afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group.name)}/${GROUP_STATE_FILE}`, syncGroup)
+          afterPasses('group', (input) => `${groupRoot(config.kbRoot, input.group)}/${GROUP_STATE_FILE}`, syncGroup)
         )
       )
     ),

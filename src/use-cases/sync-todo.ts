@@ -19,6 +19,7 @@ import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
 import { readState } from './state-file.ts';
+import type { Filed } from '../domain/folder-owner.ts';
 import type { TodoList, TodoReader } from './ports/todo-reader.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -59,7 +60,7 @@ export type SyncTodoDeps = {
 // save that holds the task.
 // `gone` says that the listing of the lists no longer holds this one.
 export type SyncTodoInput = RunFiles & {
-  readonly list: TodoList;
+  readonly list: TodoList & Filed;
   readonly gone?: boolean;
   readonly dryRun: boolean;
   readonly concurrency: number;
@@ -73,7 +74,8 @@ const NO_NOTES: RunNotes = { skipped: [], failed: [], givenUp: [], archived: [] 
 
 const failed = (step: string, cause: string, message: string): Result<never, StepError> => ({ ok: false, error: { step, cause, message } });
 
-export const todoRoot = (kbRoot: string, name: string): string => `${kbRoot}/${todoRootName(name)}`;
+// `folder` is the one of the copy that the list has, when its name does not say it.
+export const todoRoot = (kbRoot: string, { name, folder = todoRootName(name) }: Pick<TodoList, 'name'> & Filed): string => `${kbRoot}/${folder}`;
 
 // A state this code cannot use is left where it is and started over in memory, never written back over: the documents
 // on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
@@ -300,7 +302,7 @@ const tasksOf = async (deps: SyncTodoDeps, input: SyncTodoInput): ReturnType<Tod
 export const createSyncTodo =
   (run: SyncTodoDeps): SyncTodo =>
   async (input) => {
-    const roots: Roots = { root: todoRoot(run.kbRoot, input.list.name) };
+    const roots: Roots = { root: todoRoot(run.kbRoot, input.list) };
     const held = await loadState(run, `${roots.root}/${TODO_STATE_FILE}`, input.list);
     if (!held.ok) return held;
     const loaded = held.value;
