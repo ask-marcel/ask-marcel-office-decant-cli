@@ -991,6 +991,25 @@ is on your disk in full, so its note only says it in plain words: open the file 
 saved mail gets the text of the files in the zip, from your disk. A large CSV file of a meeting now comes beside its note,
 as one of a mail does, and the report names it one time.
 
+Version 0.3.0 read each CSV and HTML file as UTF-8. A file in Windows-1252 or UTF-16 has wrong letters in its note then:
+`�` in place of an accent, or gaps between the letters. The same first `update` asks for these files again, one time,
+wherever they came from, and also for a text or an XML file of a library that version 0.3.0 could not read. A text or an
+XML file of a meeting that 0.3.0 could not read is not asked for again: open it in the meeting. A note that has such
+signs after that too is not asked for again.
+
+These repairs write a note again although nothing changed at the source. When you wrote anything into it, a copy of the
+old note first goes to `_archive/`, under the day of the run, also when ask-marcel-office-sync cannot tell your words
+from those of the file. This is for all of them: large tables, quoted mails, saved mails, wrong letters, refused texts,
+and a wrong day of a Planner task. Lines that you added below the end of the text also go to the end of the new note,
+when they cannot be taken for a line of the file. They stay there until the note is written again for another reason.
+All other words are only in the copy: take them from there. The report and the screen say how many notes were copied,
+and where. A note that you did not write into is not copied, but for two cases. One is when a file comes at last that
+0.3.0 gave up and you deleted the `_sync-report.md` of its source. The other is when Microsoft refuses the list of the
+files of a mail in that first `update`: the new note has no lines on the files until the list comes, so the old note is
+copied, one time. The old note of a chat day always goes to `_archive/` when the day changes, as before. Two things are
+not seen: a word inside a tag, and another title, of a web page that 0.3.0 left as it is written. Every other run writes
+a note over when its source changed, as before, so keep your own words in a file of your own.
+
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are
 on the disk in a file that you can open.
