@@ -146,6 +146,27 @@ for (const { kind, folder, first, second } of TWINS) {
       }
     });
 
+    it('never share a folder when the disk refuses two looks of an update in a row', async () => {
+      const made = await both();
+      const parent = folder.slice(0, folder.lastIndexOf('/'));
+      const own = besideOf(made, folder);
+      let reads = Infinity;
+      for (let refused = 1; refused < reads; refused += 1) {
+        const disk = withFolders(copyOf(made));
+        let read = 0;
+        const readText: FilesFake['readText'] = async (path) => {
+          if (!path.startsWith(`${parent}/`) || !path.endsWith('.sync-state.json')) return disk.readText(path);
+          read += 1;
+          return [refused, refused + 1].includes(read) ? err({ kind: 'read-failed', path, message: 'EBUSY' }) : disk.readText(path);
+        };
+        await update({ ...disk, readText });
+        reads = read;
+        expect(foldersBeside(disk, folder)).toHaveLength(2);
+        expect([notesUnder(disk, folder), notesUnder(disk, own)]).toEqual([notesUnder(made, folder), notesUnder(made, own)]);
+      }
+      expect(reads).toBeGreaterThan(2);
+    });
+
     it('are two folders also when their names differ in capitals only', async () => {
       const disk = withFolders(copyOf(MADE));
       const said: Partial<Said> = { called: (name, which) => (which === 'second' ? name.toUpperCase() : name) };
@@ -219,6 +240,18 @@ for (const { kind, folder, first, second } of TWINS) {
     });
   });
 }
+
+describe('an update of every To Do list', () => {
+  it('names a second list one time when the disk refuses its record', async () => {
+    const [{ folder, second } = { folder: '', second: {} }] = TWINS.filter(({ kind }) => kind === 'todo');
+    const disk = withFolders(copyOf(MADE));
+    await choose(disk, second);
+    const state = `${besideOf(disk, folder)}/.sync-state.json`;
+    const readText: FilesFake['readText'] = async (path) => (path === state ? err({ kind: 'read-failed', path, message: 'EBUSY' }) : disk.readText(path));
+    const ran = await update({ ...disk, readText }, NEXT_DAY, { every: ['todo'] });
+    expect([exitOf(ran), ran.shown.split('EBUSY').length - 1]).toEqual([EXIT_DONE_WITH_FAILURES, 1]);
+  });
+});
 
 describe('a prune of two sources of one name', () => {
   const FINDERS = { group: groupPrunes, todo: todoPrunes, team: teamPrunes, plan: planPrunes, notebook: notebookPrunes };

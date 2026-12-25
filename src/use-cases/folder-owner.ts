@@ -1,5 +1,5 @@
-import { isNoteOf, namedIn } from '../domain/folder-owner.ts';
-import type { Folders, NamedSource } from '../domain/folder-owner.ts';
+import { foldersOf, isNoteOf, namedIn } from '../domain/folder-owner.ts';
+import type { FiledKind, Folders, NamedSource } from '../domain/folder-owner.ts';
 import { sameIgnoringCase } from '../domain/kb-path.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -98,6 +98,15 @@ const newFolder = async (kbRoot: string, name: string, { inPlain, inSecond }: Se
   if (other === undefined) return unknown === undefined ? ok(own ?? plain) : unknownOwner(`${kbRoot}/${unknown}`, name);
   if (await isGone(other)) return ok(other);
   return inSecond.some(({ owner }) => owner === 'other') ? taken(`${kbRoot}/${suffixed}`, name) : ok(suffixed);
+};
+
+// The folder whose record names the source, for one that is written. Nothing when none does, and none while the disk refuses one.
+export const recordedFolder = async (deps: PlaceDeps, source: NamedSource & { readonly kind: FiledKind }): Promise<Result<string | undefined, StepError>> => {
+  const folders = foldersOf(source);
+  if (deps.ownerOf === undefined) return ok(folders.plain);
+  const { inPlain, inSecond, held } = await look(deps, deps.ownerOf, source, folders);
+  const refusal = held === undefined ? refusalIn([...inPlain, ...inSecond]) : undefined;
+  return refusal === undefined ? ok(held) : err(refusal.refused);
 };
 
 // Tells that the source which has a folder does not exist any more.

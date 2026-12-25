@@ -133,6 +133,7 @@ import type { SyncGroupInput } from '../use-cases/sync-group.ts';
 import type { SyncPlanInput } from '../use-cases/sync-plan.ts';
 import { createSplitTeams } from '../use-cases/split-teams.ts';
 import { createPlaceSource } from '../use-cases/place-source.ts';
+import type { Placing } from '../use-cases/place-source.ts';
 import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
@@ -641,14 +642,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   };
   const place = createPlaceSource(places);
   // A plan with a new title comes from the folder of its former one.
-  const planInto = async (input: SyncPlanInput, folder: string): Promise<SyncPlanInput> => {
-    const {
-      formerTitle,
-      plan: { id },
-    } = input;
-    if (formerTitle === undefined) return { ...input, folder };
-    const former = { kind: 'plan', id, name: formerTitle } as const;
-    return { ...input, folder, formerFolder: await heldFolder(places, former, foldersOf(former)) };
+  const planPlace: Placing<SyncPlanInput> = {
+    sourceOf: ({ plan: { id, title } }) => ({ kind: 'plan', id, name: title }),
+    formerOf: ({ plan: { id, title }, formerTitle = title }) => ({ kind: 'plan', id, name: formerTitle }),
+    into: (input, folder, formerFolder) => ({ ...input, folder, formerFolder }),
   };
   // A To Do list made again under the name of one that is gone takes over its folder.
   const isListGone = async (folder: string): Promise<boolean> => {
@@ -721,7 +718,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
         )
       )
     ),
-    syncPlan: seconds.timed('plan', watched('plan', place({ sourceOf: ({ plan: { id, title } }) => ({ kind: 'plan', id, name: title }), into: planInto }, repaired(syncPlan)))),
+    syncPlan: seconds.timed('plan', watched('plan', place(planPlace, repaired(syncPlan)))),
     plans: plan,
     savedPlan: createSavedPlan(files, places),
     notebooks: notebook,
