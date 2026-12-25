@@ -887,7 +887,7 @@ damaged, is not kept. A Word document inside an Outlook file (`.msg`), or inside
 another mail, gives only its text.
 
 Close a file of the copy before an update. While a file is open in another program, a new version of it
-and of its note does not come, and the report names it. A run tries again: the first three runs each time,
+and of its note does not come, and the report names it and says what to do. A run tries again: the first three runs each time,
 then one time a day until the file is closed.
 
 A note does not hold a sheet of more than 50,000 cells. The note says so in its place, and
