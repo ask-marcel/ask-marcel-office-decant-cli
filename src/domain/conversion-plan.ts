@@ -110,6 +110,8 @@ const WORD: ReadonlySet<string> = new Set(['doc', 'docm', 'docx']);
 
 export const keepsOriginal = (name: string): boolean => WORD.has(extensionOf(name) ?? '');
 
+export const isWorkbook = (name: string): boolean => ROUTE_BY_EXTENSION.get(extensionOf(name) ?? '') === 'spreadsheet';
+
 // How many times a route writes the name of the file along one path. A saved email and an archive
 // unpack into a folder named for the file, with the note or the archive inside it under the name
 // again, so the room for the name is counted for both.

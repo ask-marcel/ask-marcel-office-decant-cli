@@ -194,6 +194,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   is already copied keeps its note alone until it changes: the first update does not download all your Word files. Not kept are
   a file that a password closes, a damaged file, and a file inside an Outlook file (`.msg`) or inside a mail that is attached
   to another mail. When Microsoft refuses the file itself, the note comes and the next run asks for the file again.
+- **A meeting keeps the Word files, the workbooks and the large CSV files that it carries.** Before, only their notes were in
+  the copy, and the note of a large sheet named a file that was not there. This is for new events and for events that change.
+  A PDF on a meeting still gives only its text, and a picture or a zip on a meeting is still left out and named in the report.
 - **The note of a calendar file (`.ics`) has more of what a person wrote in it.** Now it also gives the description, the link,
   the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they
   were missing without a word, and the file is not kept. When the mail or the event that brought it surely has the

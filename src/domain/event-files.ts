@@ -14,9 +14,10 @@ export const attachmentFolder = (file: string): string => `${file.slice(0, -MARK
 
 type Listed = { readonly id: string; readonly name: string; readonly contentType: string };
 
-// The name of the file that stands for an attachment, and that name put among those `taken`.
-export const attachmentName = (attachment: Listed, taken: Set<string>, folder: string, budget: number | undefined): string => {
-  const fitted = fitSegment(folder, `${safeSegment(attachment.name)}${MARKDOWN}`, budget);
+// The name of the note that stands for an attachment, or with no `ending` of the file itself, and that name put
+// among those `taken`.
+export const attachmentName = (attachment: Listed, taken: Set<string>, folder: string, budget: number | undefined, ending = MARKDOWN): string => {
+  const fitted = fitSegment(folder, `${safeSegment(attachment.name)}${ending}`, budget);
   const name = freeSegment(fitted, attachment.id, (candidate) => holdsIgnoringCase(taken, candidate));
   taken.add(name);
   return name;
