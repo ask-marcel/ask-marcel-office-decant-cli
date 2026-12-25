@@ -89,6 +89,8 @@ export type World = {
   readonly now?: string;
   readonly chat?: ChatReaderSeed;
   readonly isFull?: boolean;
+  // When the last post of the group came.
+  readonly delivered?: string;
 };
 
 const FULL: Result<never, FilesError> = { ok: false, error: { kind: 'write-failed', path: '', message: 'the disk is full' } };
@@ -98,7 +100,7 @@ export const copiesOf = (files: FilesFake): ReadonlyArray<string> => [...files.w
 export const run = async (
   files: FilesFake,
   over: Partial<RunSyncInput>,
-  { text, mail = {}, drive = {}, calendar, chat: chats = {}, now = '2026-09-10T10:00:00Z', isFull = false }: World
+  { text, mail = {}, drive = {}, calendar, chat: chats = {}, now = '2026-09-10T10:00:00Z', isFull = false, delivered = message.received }: World
 ): Promise<string> => {
   const prompt = createPromptFake([]);
   // The disk refuses the state and the list of problems once a copy is there, so the source stops with nothing recorded.
@@ -119,7 +121,7 @@ export const run = async (
   const mailbox = createMailReaderFake({ folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }], pages, ...seed });
   const group = createGroupReaderFake({
     groups: [{ id: 'g1', name: 'Leads', mail: 'leads@example.com' }],
-    threads: { g1: [{ id: 'c1', topic: 'Offsite', lastDelivered: message.received, hasAttachments: true }] },
+    threads: { g1: [{ id: 'c1', topic: 'Offsite', lastDelivered: delivered, hasAttachments: true }] },
     ...seed,
   });
   const library = createDriveReaderFake({

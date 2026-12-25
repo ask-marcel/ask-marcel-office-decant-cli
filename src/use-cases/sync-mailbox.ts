@@ -1,6 +1,7 @@
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { folderRoles } from '../domain/folder-role.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
+import { NOTHING_TO_MEND } from '../domain/mended-notes.ts';
 import type { MailFolder } from '../domain/mail-folder.ts';
 import { askFirstOf, inTurn, stillWaiting } from '../domain/ask-first.ts';
 import { inReceivedOrder } from '../domain/mail-message.ts';
@@ -183,7 +184,7 @@ export const mailStatePath = (kbRoot: string): string => `${mailboxRoot(kbRoot)}
 
 export const loadMailboxState = async (files: Files, path: string, logger: Logger): Promise<MailboxState> => {
   const text = await files.readText(path);
-  if (!text.ok) return { ...emptyMailboxState(), ...PICTURES_BROUGHT };
+  if (!text.ok) return { ...emptyMailboxState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
   const parsed = parseJson(text.value);
   if (!parsed.ok) return unusable(logger, parsed.error.kind);
   const state = parseMailboxState(parsed.value);
@@ -192,7 +193,7 @@ export const loadMailboxState = async (files: Files, path: string, logger: Logge
 
 const unusable = (logger: Logger, cause: string): MailboxState => {
   logger.warn('mail-state.unusable', { cause });
-  return { ...emptyMailboxState(), ...PICTURES_BROUGHT };
+  return { ...emptyMailboxState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
 };
 
 const save = async (deps: SavesState, path: string, state: MailboxState, dryRun: boolean): Promise<Result<void, StepError>> => {

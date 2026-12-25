@@ -13,6 +13,7 @@ import {
   withoutGroupThread,
 } from '../domain/group-state.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
+import { NOTHING_TO_MEND } from '../domain/mended-notes.ts';
 import type { GroupState } from '../domain/group-state.ts';
 import { threadRef } from '../domain/group-thread.ts';
 import type { GroupThread } from '../domain/group-thread.ts';
@@ -104,16 +105,16 @@ export const groupRoot = (kbRoot: string, name: string): string => `${kbRoot}/${
 
 const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary): Promise<GroupState> => {
   const text = await deps.files.readText(path);
-  if (!text.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT };
+  if (!text.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
   const parsed = parseJson(text.value);
-  if (!parsed.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT };
+  if (!parsed.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
   const state = parseGroupState(parsed.value);
   if (state.ok) return state.value;
   // A state this code cannot read is left where it is and started over in memory, never written
   // back over: the documents on disk are the valuable half, and a run that cannot read its own
   // notes should re-file them rather than delete what it cannot account for.
   deps.logger.warn('group-state.unreadable', { group: group.id, cause: state.error.message });
-  return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT };
+  return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
 };
 
 // Newest first is how Graph answers, so everything above the watermark is what this run has not

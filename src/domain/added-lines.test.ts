@@ -36,6 +36,28 @@ describe('a note that a repair writes again', () => {
   });
 });
 
+describe('the note of a mail or of a day of a chat, to which more messages came', () => {
+  const mail = (count: number, last: string, own = ''): string => `---\nthread_id: t\nlast_message: "${last}"\nmessage_count: ${count}\n---\n\n${TEXT}${own}\n`;
+
+  it('has nothing of a person in the old number and the old last day', () => {
+    const next = mail(10, '2026-05-13', '\n\nMore.');
+    expect(rewritten(mail(9, '2026-05-12'), next)).toEqual({ text: next, keepsOld: false });
+    expect(rewritten(mail(9, '2026-05-12', '\n\nAsk Ben'), next)).toEqual({ text: `${next}\nAsk Ben\n`, keepsOld: true });
+    const day = (count: number): string => `---\nsource: Teams chat\nmessages: ${count}\n---\n\n${TEXT}\n`;
+    expect(rewritten(day(1), day(2)).keepsOld).toBe(false);
+  });
+
+  it('leaves a copy when the number did not grow, or when another line changed too', () => {
+    for (const [held, next] of [
+      [mail(3, '2026-05-12'), mail(3, '2026-05-13')],
+      [mail(4, '2026-05-12'), mail(3, '2026-05-12')],
+      [mail(3, '2026-05-12').replace('thread_id: t', 'thread_id: mine'), mail(4, '2026-05-13')],
+      [mail(3, '2026-05-12').replace('message_count: 3', 'message_count: 3 of Ben'), mail(4, '2026-05-12').replace('message_count: 4', 'message_count: many')],
+    ] as const)
+      expect(rewritten(held, next).keepsOld).toBe(true);
+  });
+});
+
 describe('a card', () => {
   const card = { threadId: 't', messageId: 'm', filename: 'Prices  "A" 1.csv', sender: 'Ana  "B" ', received: '2026-05-12T09:31:00Z', zone: 'UTC', bytes: 5, original: 'a.csv' };
   const link = {
