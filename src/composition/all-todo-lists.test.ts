@@ -278,12 +278,12 @@ describe('an update that takes every To Do list, when To Do changed', () => {
     expect(files.written.get('kb/To Do/Trip/.sync-state.json')).toContain('"id": "list-3"');
   });
 
-  it('a second list with the name of another is refused by name, and the first keeps its notes', async () => {
+  it('a second list with the name of another gets a folder of its own, and the first keeps its notes', async () => {
     const files = await followed([TASKS]);
 
     const ran = await runs(files, readerOf([TASKS, { id: 'list-3', name: 'tasks' }]), UPDATE);
 
-    expect(failedIn(ran)).toEqual(['failed at placeTodoList: another list has the folder To Do/tasks; give this list another name']);
+    expect([failedIn(ran), ran.runs.map((run) => run.id)]).toEqual([[], ['list-1', 'list-3']]);
     expect(files.moves).toHaveLength(0);
   });
 

@@ -18,9 +18,8 @@ import type { Reach } from '../domain/sync-window.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import { followTodoLists } from '../domain/todo-follow.ts';
 import type { HeldSource } from '../domain/todo-follow.ts';
-import { todoRootName } from '../domain/todo-state.ts';
 import type { ListSyncedSources, UnusableSource } from './list-synced-sources.ts';
-import { safeSegment } from '../domain/kb-path.ts';
+import { disambiguateSegment, idHash, safeSegment } from '../domain/kb-path.ts';
 import type { DriveReader, DriveReaderError, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
@@ -483,10 +482,9 @@ const withTodoLists = async (deps: RunSyncDeps, input: RunSyncInput, held: Reado
   const listed = await deps.todo.taskLists();
   if (!listed.ok) return { held, refused: [refusedList('todo-lists', CATEGORY_FOLDER.todo, refusedStep('listTaskLists', listed.error))] };
   const followed = followTodoLists(held, listed.value);
-  const refused = followed.clashing.map(({ id, name }) =>
-    refusedList(id, name, failed('placeTodoList', 'folder-taken', `another list has the folder ${todoRootName(name)}; give this list another name`))
-  );
-  return { held: followed.held, refused };
+  // One whose name another list has is taken too: it gets a folder of its own.
+  const second = followed.clashing.map(({ id, name }): HeldSource => ({ kind: 'todo', id, name, lastRun: '', fileCount: 0 }));
+  return { held: [...followed.held, ...second], refused: [] };
 };
 
 // Said one time in each knowledge base that holds the directory, and not to a caller who left it out
@@ -545,7 +543,7 @@ const unusableItem = ({ kind, folder, name, error }: UnusableSource): Item => ({
 
 // A list of To Do, or a source chosen before, that the disk refuses says so by itself.
 const isRefusedTwice = ({ kind, name, error }: UnusableSource, source: ChosenSource): boolean =>
-  error.cause !== 'damaged' && source.kind === kind && safeSegment(source.name) === name;
+  error.cause !== 'damaged' && source.kind === kind && [safeSegment(source.name), disambiguateSegment(source.name, idHash(source.id))].some((own) => own === name);
 
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome> => {
   const unusable: UnusableSource[] = [];

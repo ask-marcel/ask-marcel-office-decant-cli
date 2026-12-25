@@ -97,9 +97,9 @@ describe('an update with a refused state', () => {
     expect([exitOf(ran), ran.shown.includes('EBUSY')]).toEqual([EXIT_DONE, false]);
   });
 
-  it('names a To Do list one time when Microsoft lists it too', async () => {
+  it('names each To Do list of a name one time when Microsoft lists them too', async () => {
     const ran = await refusing('kb/To Do/Tasks', { every: ['todo'] });
-    expect([exitOf(ran), ran.shown.split('EBUSY').length - 1]).toEqual([EXIT_DONE_WITH_FAILURES, 1]);
+    expect([exitOf(ran), ran.shown.split('EBUSY').length - 1]).toEqual([EXIT_DONE_WITH_FAILURES, 2]);
   });
 });
 
