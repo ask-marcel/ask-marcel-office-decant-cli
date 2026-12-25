@@ -15,17 +15,22 @@ const stateOf = ({ folder }: KindOfCopy): string => `${folder}/.sync-state.json`
 const under = (disk: FilesFake, folder: string): ReadonlyArray<readonly [string, string]> =>
   [...disk.written].filter(([path]) => path.startsWith(`${folder}/`)).toSorted(([one], [other]) => one.localeCompare(other));
 
+const pathsUnder = (disk: FilesFake, folder: string): ReadonlyArray<string> => under(disk, folder).map(([path]) => path);
+
 const noteOf = (disk: FilesFake, { folder, note }: KindOfCopy): string =>
   under(disk, folder).find(([path]) => path.toLowerCase().endsWith(`/${note.toLowerCase()}.md`))?.[0] ?? `no note ${note}`;
 
-// The words of a person, at the end of the last line of the note.
+// All that hold what came from the source, and no page that the tool draws from them.
+const notesOf = (disk: FilesFake, { folder }: KindOfCopy): ReadonlyArray<string> => pathsUnder(disk, folder).filter((path) => /\/[^_][^/]*\.md$/.test(path));
+
+// The words of a person, at the end of the last line of each note.
 const WORDS = 'Ask Ben first.';
 
 const damaged = (source: KindOfCopy, change: (state: string) => string): FilesFake => {
   const disk = withFolders(copyOf(MADE));
-  const [state, note] = [stateOf(source), noteOf(disk, source)];
+  const state = stateOf(source);
   disk.written.set(state, change(disk.written.get(state) ?? ''));
-  disk.written.set(note, `${(disk.written.get(note) ?? '').trimEnd()} ${WORDS}\n`);
+  for (const note of notesOf(disk, source)) disk.written.set(note, `${(disk.written.get(note) ?? '').trimEnd()} ${WORDS}\n`);
   return disk;
 };
 
@@ -40,14 +45,13 @@ const archived = (disk: FilesFake, path: string): ReadonlyArray<string> => {
 
 const exitOf = ({ outcome }: Ran): number => exitCodeOf(outcome);
 
-const pathsUnder = (disk: FilesFake, folder: string): ReadonlyArray<string> => under(disk, folder).map(([path]) => path);
-
 const withoutDays = (state: string | undefined): unknown => JSON.parse(state ?? '{}', (key, value: unknown) => (/^(?:asked|syncedAt)$/.test(key) ? undefined : value));
 
 const readWhole = (disk: FilesFake, source: KindOfCopy): void => {
   expect(withoutDays(disk.written.get(stateOf(source)))).toEqual(withoutDays(MADE.written.get(stateOf(source))));
   expect(pathsUnder(disk, source.folder)).toEqual(pathsUnder(MADE, source.folder));
-  expect(under(disk, source.folder).some(([, text]) => text.includes(WORDS)) || archived(disk, noteOf(disk, source)).some((text) => text.includes(WORDS))).toBe(true);
+  const lost = notesOf(disk, source).filter((note) => ![disk.written.get(note) ?? '', ...archived(disk, note)].some((text) => text.includes(WORDS)));
+  expect(lost).toStrictEqual([]);
 };
 
 const LOST_WITHOUT_TEXT = new Set(['the chats', 'a site', 'a group inbox', 'a To Do list', 'a team', 'a notebook', 'the lists of a site', 'a plan']);
@@ -102,7 +106,8 @@ describe('an update with a damaged state', () => {
     expect(ran.shown).toContain(`The record of what was copied from ${source.label} was damaged. It is kept in _archive/2026-09-11/${stateOf(source).slice('kb/'.length)}`);
     expect(disk.written.get('kb/_sync-report.md')).toContain(`from ${source.label} was damaged`);
     expect(archived(disk, stateOf(source))).toEqual([broken]);
-    expect(ran.shown).toContain('1 note in which somebody had written was written again. A copy of it, as it was, is in _archive/2026-09-11/.');
+    expect(ran.shown).toMatch(/(?:1 note|\d notes) in which somebody had written (?:was|were) written again\. A copy of (?:it|each), as it was, is in _archive\/2026-09-11\/\./);
+    expect(JSON.parse(disk.written.get('kb/.reread-sources.json') ?? '')).toStrictEqual([]);
     readWhole(disk, source);
 
     const next = await update(disk, '2026-09-12T10:00:00Z');

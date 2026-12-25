@@ -121,7 +121,7 @@ const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly
       conversations: { 'g1|c1': [MAIL] },
       bodies: { m1: 'The budget is ready.' },
     }),
-    todo: createTodoReaderFake({ lists: [{ id: 'l1', name: 'Tasks' }], tasks: { l1: [TODO] } }),
+    todo: createTodoReaderFake({ lists: [{ id: 'l1', name: 'Tasks' }], tasks: { l1: [TODO, { ...TODO, id: 't2', title: 'Write' }, { ...TODO, id: 't3', title: 'Read' }] } }),
     team: createTeamReaderFake({
       teams: [{ id: 'team', name: 'Leads' }],
       channels: { team: [{ id: 'c1', name: 'General' }] },
@@ -129,7 +129,10 @@ const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly
       deltaLinks: { c1: 'cursor' },
       markdown: { a: 'We launch.' },
     }),
-    people: createPeopleReaderFake({ members: { team: [{ userId: 'jane', name: 'Jane Doe' }] }, profiles: { jane: JANE } }),
+    people: createPeopleReaderFake({
+      members: { team: ['jane', 'ben'].map((userId) => ({ userId, name: userId })) },
+      profiles: { jane: JANE, ben: { ...JANE, id: 'ben', name: 'Ben Roe' } },
+    }),
     calendar: createCalendarReaderFake({ changes: [{ id: 'e1', removed: false }], deltaLink: 'cursor', events: { e1: EVENT } }),
     notebook: createNotebookReaderFake({
       notebooks: [{ id: 'nb', name: 'Notes', webUrl: '', site: { id: 's1', name: 'Papers' } }],
