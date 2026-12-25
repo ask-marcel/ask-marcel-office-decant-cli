@@ -7,6 +7,8 @@ import { extensionOf } from './conversion-plan.ts';
 // The kinds that are text and nothing else.
 const TEXT_KINDS: ReadonlySet<string> = new Set(['csv', 'htm', 'html', 'ics', 'json', 'log', 'md', 'sarif', 'txt', 'xml', 'yaml', 'yml']);
 
+export const isTextKind = (name: string): boolean => TEXT_KINDS.has(extensionOf(name) ?? '');
+
 // The kinds that can name their character set inside the file.
 const NAMING_KINDS: ReadonlySet<string> = new Set(['htm', 'html', 'xml']);
 
@@ -127,8 +129,7 @@ const foreignText = (bytes: Uint8Array, kind: string): string | undefined => {
 // The bytes of a text file in UTF-8. Valid UTF-8, a file of any other kind, and bytes that are no text
 // come back as they are.
 export const utf8Bytes = (bytes: Uint8Array, name: string): Uint8Array => {
-  const kind = extensionOf(name);
-  if (kind === undefined || !TEXT_KINDS.has(kind)) return bytes;
-  const text = foreignText(bytes, kind);
+  if (!isTextKind(name)) return bytes;
+  const text = foreignText(bytes, extensionOf(name) ?? '');
   return text === undefined || !isText(text) ? bytes : new TextEncoder().encode(text);
 };
