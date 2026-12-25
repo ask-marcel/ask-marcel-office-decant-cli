@@ -72,3 +72,21 @@ describe('whether a mail says what an invitation says', () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
+
+describe('a number or a link in the text of an invitation', () => {
+  const saysWith = (mail: string, text: string): boolean => sayingOf(`Bring boots and a coat for all of us ${mail}`)(`Bring boots and a coat for all of us ${text}`);
+
+  it('is the same number only when each of its digits is, and the marks after it do not count', () => {
+    expect(saysWith('1.2 5', '1.25')).toBe(false);
+    expect(saysWith('at 10.30 **at** the lake', 'at 10.30 at the lake')).toBe(true);
+  });
+
+  it('keeps the sign before it, with a space and without', () => {
+    expect(saysWith('5', '<5')).toBe(false);
+    expect(saysWith('5', '< 5')).toBe(false);
+  });
+
+  it('is the same link when the invitation writes its address two times, in either kind of address', () => {
+    for (const address of ['http://example.com/lake', 'https://example.com/lake']) expect(saysWith(address, `${address}<${address}>`)).toBe(true);
+  });
+});
