@@ -3,6 +3,7 @@ import { buildDeps } from '../composition/build-deps.ts';
 import { readConfig } from '../composition/config.ts';
 import { err, ok } from '../domain/result.ts';
 import type { DriveReader } from '../use-cases/ports/drive-reader.ts';
+import type { DiskFile } from '../use-cases/ports/prune-disk.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { RunSync, RunSyncInput } from '../use-cases/run-sync.ts';
 import { createCalendarReaderFake } from './calendar-reader-fake.ts';
@@ -24,8 +25,16 @@ import { createTeamReaderFake } from './team-reader-fake.ts';
 import { createTodoReaderFake } from './todo-reader-fake.ts';
 
 const DAY = '2026-09-08T09:00:00Z';
-const SITE = { id: 's1', name: 'Papers', webUrl: 'https://contoso.sharepoint.com/sites/papers' };
+// The id of a site, and of a library in it, in the form of Microsoft: the second holds the same two ids as the first.
+const guid = (digit: string): string => [8, 4, 4, 4, 12].map((length) => digit.repeat(length)).join('-');
+const siteId = (digit: string): string => `contoso.sharepoint.com,${guid(digit)},${guid('c')}`;
+export const libraryId = (name: string, digit = 'a'): string =>
+  `b!${Buffer.concat([Buffer.from(digit.repeat(32) + 'c'.repeat(32), 'hex'), Buffer.from(name.padEnd(16))]).toString('base64url')}`;
+
+const SITE = { id: siteId('a'), name: 'Papers', webUrl: 'https://contoso.sharepoint.com/sites/papers' };
 const GROUP = { id: 'g1', name: 'Finance', mail: 'finance@example.com' };
+// Another source of each kind that can have the name of the first one.
+const TWIN_SITE = { id: siteId('b'), name: 'Papers', webUrl: 'https://contoso.sharepoint.com/sites/papers-2' };
 const MAIL = {
   id: 'm1',
   conversationId: 'c1',
@@ -93,22 +102,38 @@ export const withFolders = (disk: FilesFake): FilesFake => ({
   },
 });
 
-// Three libraries, of which two are chosen. Only the first one holds a file.
-const libraries = (): DriveReader => {
+// Three libraries, of which two are chosen. The twin has one.
+const libraries = (edited: string): DriveReader => {
   const file = { id: 'i1', name: 'Plan.pdf', kind: 'file' as const, size: 10, path: 'Plan.pdf', lastModified: DAY, cTag: 'c1', webUrl: '' };
-  const fake = createDriveReaderFake({ sites: [SITE], drives: ['Documents', 'Specs', 'Not chosen'].map((name) => ({ id: `b!${name}`, name })) });
-  return { ...fake, delta: async ({ driveId }) => ok({ items: driveId === 'b!Documents' ? [file] : [], skipped: 0, deltaLink: 'cursor' }) };
+  const files = new Map([
+    [libraryId('Documents'), [file]],
+    [libraryId('Specs'), [{ ...file, id: 'i3', name: '_Draft.pdf', path: '_Draft.pdf' }]],
+    [libraryId('Documents', 'b'), [{ ...file, id: 'i2', name: 'Other.pdf', path: 'Other.pdf', lastModified: edited, cTag: edited }]],
+  ]);
+  const fake = createDriveReaderFake({ sites: [SITE, TWIN_SITE], drives: ['Documents', 'Specs', 'Not chosen'].map((name) => ({ id: libraryId(name), name })) });
+  return {
+    ...fake,
+    listDrives: async (site) => (site === TWIN_SITE.id ? ok([{ id: libraryId('Documents', 'b'), name: 'Documents' }]) : fake.listDrives(site)),
+    delta: async ({ driveId }) => ok({ items: files.get(driveId) ?? [], skipped: 0, deltaLink: 'cursor' }),
+  };
 };
 
-const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly shown: ReadonlyArray<string> } => {
+// Every file of the disk, as a prune lists them.
+const filesIn = (files: Files, folder: string): ReadonlyArray<DiskFile> => {
+  const texts = 'written' in files && files.written instanceof Map ? [...files.written.keys()] : [];
+  return texts.filter((path) => path.startsWith(`${folder}/`)).map((path) => ({ path, size: 1, modified: DAY }));
+};
+
+const wired = (files: Files, now: string, edited: string): { readonly runSync: RunSync; readonly shown: ReadonlyArray<string> } => {
   const prompt = createPromptFake([]);
   const { runSync } = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files,
+    tree: async (folder) => ok(filesIn(files, folder)),
     prompt,
     logger: createLoggerFake(),
     progress: createProgressFake(),
     clock: createClockFake(now),
-    reader: libraries(),
+    reader: libraries(edited),
     mail: createMailReaderFake({
       folders: [{ id: 'inbox', name: 'Inbox', childCount: 0, itemCount: 1 }],
       pages: [{ messages: [MAIL], skipped: 0, deltaLink: 'cursor' }],
@@ -116,17 +141,29 @@ const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly
       bodies: { m1: 'The budget is ready.' },
     }),
     group: createGroupReaderFake({
-      groups: [GROUP],
-      threads: { g1: [{ id: 'c1', topic: 'Budget', lastDelivered: DAY, hasAttachments: false }] },
-      conversations: { 'g1|c1': [MAIL] },
-      bodies: { m1: 'The budget is ready.' },
+      groups: [GROUP, { ...GROUP, id: 'g2' }],
+      threads: {
+        g1: [{ id: 'c1', topic: 'Budget', lastDelivered: DAY, hasAttachments: false }],
+        g2: [{ id: 'c2', topic: 'Other', lastDelivered: DAY, hasAttachments: false }],
+      },
+      conversations: { 'g1|c1': [MAIL], 'g2|c2': [{ ...MAIL, id: 'm2', conversationId: 'c2', subject: 'Other' }] },
+      bodies: { m1: 'The budget is ready.', m2: 'Another one.' },
     }),
-    todo: createTodoReaderFake({ lists: [{ id: 'l1', name: 'Tasks' }], tasks: { l1: [TODO, { ...TODO, id: 't2', title: 'Write' }, { ...TODO, id: 't3', title: 'Read' }] } }),
+    todo: createTodoReaderFake({
+      lists: [
+        { id: 'l1', name: 'Tasks' },
+        { id: 'l2', name: 'Tasks' },
+      ],
+      tasks: { l2: [{ ...TODO, id: 't9', title: 'Other' }], l1: [TODO, { ...TODO, id: 't2', title: 'Write' }, { ...TODO, id: 't3', title: 'Read' }] },
+    }),
     team: createTeamReaderFake({
-      teams: [{ id: 'team', name: 'Leads' }],
-      channels: { team: [{ id: 'c1', name: 'General' }] },
+      teams: [
+        { id: 'team', name: 'Leads' },
+        { id: 'team-2', name: 'Leads' },
+      ],
+      channels: { team: [{ id: 'c1', name: 'General' }], 'team-2': [{ id: 'c2', name: 'General' }] },
       posts: { c1: [{ id: 'a', subject: 'Launch', author: 'Jane Doe', created: DAY, lastModified: DAY, deleted: false, webUrl: '', preview: '' }] },
-      deltaLinks: { c1: 'cursor' },
+      deltaLinks: { c1: 'cursor', c2: 'cursor' },
       markdown: { a: 'We launch.' },
     }),
     people: createPeopleReaderFake({
@@ -135,21 +172,27 @@ const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly
     }),
     calendar: createCalendarReaderFake({ changes: [{ id: 'e1', removed: false }], deltaLink: 'cursor', events: { e1: EVENT } }),
     notebook: createNotebookReaderFake({
-      notebooks: [{ id: 'nb', name: 'Notes', webUrl: '', site: { id: 's1', name: 'Papers' } }],
-      sections: { nb: [{ id: 's', name: 'Meetings', group: '' }] },
-      pages: { s: [{ id: 'a', title: 'Kick-off', created: DAY, lastModified: DAY, webUrl: '' }] },
-      markdown: { a: 'We start.' },
+      notebooks: ['nb', 'nb-2'].map((id) => ({ id, name: 'Notes', webUrl: '', site: { id: SITE.id, name: 'Papers' } })),
+      sections: { nb: [{ id: 's', name: 'Meetings', group: '' }], 'nb-2': [{ id: 's2', name: 'Meetings', group: '' }] },
+      pages: {
+        s: [{ id: 'a', title: 'Kick-off', created: DAY, lastModified: DAY, webUrl: '' }],
+        s2: [{ id: 'b', title: 'Other', created: DAY, lastModified: edited, webUrl: '' }],
+      },
+      markdown: { a: 'We start.', b: 'Another one.' },
     }),
     list: createListReaderFake({
-      lists: { s1: [{ id: 'l1', name: 'Issues', description: '', webUrl: '', template: 'genericList', hidden: false }] },
-      columns: { l1: [{ name: 'Title', label: 'Title', hidden: false, readOnly: false }] },
-      rows: { l1: [] },
+      lists: {
+        [SITE.id]: [{ id: 'l1', name: 'Issues', description: '', webUrl: '', template: 'genericList', hidden: false }],
+        [TWIN_SITE.id]: [{ id: 'l2', name: 'Other', description: '', webUrl: '', template: 'genericList', hidden: false }],
+      },
+      columns: Object.fromEntries(['l1', 'l2'].map((id) => [id, [{ name: 'Title', label: 'Title', hidden: false, readOnly: false }]])),
+      rows: { l1: [], l2: [] },
     }),
     plan: createPlanReaderFake({
-      plans: [{ id: 'p1', title: 'Move', groupId: 'g1' }],
-      buckets: { p1: [{ id: 'b1', name: 'To do', orderHint: '1' }] },
-      tasks: { p1: [CARD] },
-      details: { t1: { description: 'Two rooms.', checklist: [], references: [], etag: 'd1' } },
+      plans: ['p1', 'p2'].map((id) => ({ id, title: 'Move', groupId: 'g1' })),
+      buckets: Object.fromEntries(['p1', 'p2'].map((id) => [id, [{ id: 'b1', name: 'To do', orderHint: '1' }]])),
+      tasks: { p1: [CARD], p2: [{ ...CARD, id: 't2', title: 'Other' }] },
+      details: { t2: { description: 'Another one.', checklist: [], references: [], etag: 'd1' }, t1: { description: 'Two rooms.', checklist: [], references: [], etag: 'd1' } },
     }),
     chat: createChatReaderFake({
       chats: [{ id: 'chat', kind: 'group', topic: 'Budget', members: [], lastMessageAt: DAY }],
@@ -163,14 +206,14 @@ const wired = (files: Files, now: string): { readonly runSync: RunSync; readonly
 const RUN: RunSyncInput = { command: 'update', driveIds: [], maxBytes: 1000, concurrency: 1, dryRun: false };
 
 const EVERY: RunSyncInput = {
-  ...{ ...RUN, command: 'sync', mailbox: true, calendar: true, people: true, chats: true, siteId: 's1', driveIds: ['b!Documents', 'b!Specs'], groupId: 'g1' },
-  ...{ todoListId: 'l1', teamId: 'team', notebookId: 'nb', listsSite: 's1', planId: 'p1' },
+  ...{ ...RUN, command: 'sync', mailbox: true, calendar: true, people: true, chats: true, siteId: SITE.id, driveIds: [libraryId('Documents'), libraryId('Specs')], groupId: 'g1' },
+  ...{ todoListId: 'l1', teamId: 'team', notebookId: 'nb', listsSite: SITE.id, planId: 'p1' },
 };
 
 export type Ran = { readonly outcome: Awaited<ReturnType<RunSync>>; readonly shown: string };
 
-const running = async (files: Files, now: string, input: RunSyncInput): Promise<Ran> => {
-  const { runSync, shown } = wired(files, now);
+const running = async (files: Files, now: string, input: RunSyncInput, edited = DAY): Promise<Ran> => {
+  const { runSync, shown } = wired(files, now, edited);
   const outcome = await runSync(input);
   return { outcome, shown: shown.join('\n') };
 };
@@ -181,6 +224,33 @@ export const update = async (files: Files, now = NEXT_DAY, more: Partial<RunSync
 
 // What a person does who chooses every source again.
 export const chooseAll = async (files: Files, now = NEXT_DAY): Promise<Ran> => running(files, now, EVERY);
+
+// One source by its id, as a person names it. `edited` is the day of the last change in the second source of each name.
+export const choose = async (files: Files, input: Partial<RunSyncInput>, now = NEXT_DAY): Promise<Ran> => running(files, now, { ...RUN, command: 'sync', ...input });
+
+export const updateAfterEdit = async (files: Files, edited: string, now = NEXT_DAY): Promise<Ran> => running(files, now, { ...RUN, people: true }, edited);
+
+export type Twin = { readonly kind: string; readonly folder: string; readonly first: Partial<RunSyncInput>; readonly second: Partial<RunSyncInput> };
+
+// The kinds whose second source of a name gets a folder of its own.
+export const SUFFIXED: ReadonlyArray<Twin> = [
+  {
+    kind: 'site',
+    folder: 'kb/SharePoint sites/Papers',
+    first: { siteId: SITE.id, driveIds: [libraryId('Documents')] },
+    second: { siteId: TWIN_SITE.id, driveIds: [libraryId('Documents', 'b')] },
+  },
+  { kind: 'notebook', folder: 'kb/OneNote/Notes', first: { notebookId: 'nb' }, second: { notebookId: 'nb-2' } },
+];
+
+// The kinds with one folder for each name.
+export const ONE_FOLDER: ReadonlyArray<Twin> = [
+  { kind: 'group', folder: 'kb/Group inboxes/Finance', first: { groupId: 'g1' }, second: { groupId: 'g2' } },
+  { kind: 'todo', folder: 'kb/To Do/Tasks', first: { todoListId: 'l1' }, second: { todoListId: 'l2' } },
+  { kind: 'team', folder: 'kb/Teams/Leads', first: { teamId: 'team' }, second: { teamId: 'team-2' } },
+  { kind: 'lists', folder: 'kb/SharePoint lists/Papers', first: { listsSite: SITE.id }, second: { listsSite: TWIN_SITE.id } },
+  { kind: 'plan', folder: 'kb/Planner/Move', first: { planId: 'p1' }, second: { planId: 'p2' } },
+];
 
 // A copy of all of them, made one day before.
 export const wholeCopy = async (): Promise<FilesFake> => {
