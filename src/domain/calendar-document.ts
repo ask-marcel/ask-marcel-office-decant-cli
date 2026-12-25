@@ -112,6 +112,8 @@ export type RenderEventAttachmentInput = {
   // stamp is dropped here so the document carries one, this one.
   readonly text: string;
   readonly syncedAt: string;
+  // The file itself, when it is kept beside this note.
+  readonly original?: string;
 };
 
 const attachmentFields = (input: RenderEventAttachmentInput): ReadonlyArray<FrontMatterField> => [
@@ -120,6 +122,7 @@ const attachmentFields = (input: RenderEventAttachmentInput): ReadonlyArray<Fron
   ['name', input.name],
   ['content_type', stated(input.contentType)],
   ['size', input.size],
+  ['original', input.original],
   ['synced_at', input.syncedAt],
 ];
 

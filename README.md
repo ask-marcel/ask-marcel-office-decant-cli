@@ -704,7 +704,8 @@ kb/
     _agenda.jsonl                   each occurrence from 7 days back to 14 days forward
     2026-09-12/                     the day each event starts
       Offsite planning.md           the event: when, where, who, how to join, what it is about
-      Offsite planning.attachments/ what the invitation carried, as markdown
+      Offsite planning.attachments/ what the invitation carried, as markdown, and each Word file,
+                                    workbook and large CSV itself
   People/
     .sync-state.json                who is filed, and a fingerprint of what each page was made of
     _org-chart.md                   everyone under their manager, linked to their pages
@@ -1478,9 +1479,10 @@ it, and it is written again, refiled under its new day if the start moved, the o
 `_archive/`. A deleted event goes to `_archive/` too and is named in the report; a cancelled one
 stays, marked `cancelled: true`, since a cancelled meeting is still a fact.
 
-What an invitation carries lands as markdown only, beside the event: ask-marcel-office-sync reads the bytes of the
-file to convert it under the time limit and does not keep them, so there is no PDF and no original
-the way a mail attachment has. A picture and a `.zip` on an invitation give no text of their own:
+What an invitation carries lands beside the event as markdown. A Word document, a workbook and a CSV file
+that is too large for its note also stay as they came, beside their note, which names them under
+`original:`. This is for new events and for events that change. Every other kind is markdown alone, so there
+is no PDF the way a mail attachment has. A picture and a `.zip` on an invitation give no text of their own:
 each is left out and named in the report as such.
 ask-marcel-office-sync also reads an invitation (`.ics`) that an event carried, as it does for a mail. The file
 shows the subject, the time, the location, the organizer, the attendees and the other fields of a mailed invitation.
