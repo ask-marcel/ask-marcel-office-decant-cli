@@ -18,22 +18,27 @@ const keptSinceDays = (text: string | undefined): number | undefined => {
   return reach?.ok === true && typeof reach.value !== 'string' ? reach.value.days : undefined;
 };
 
-// The number a prune command runs with: the one it gives, else the one an update kept. What it does not say to leave
-// out or to keep comes from the settings, also when they keep no number.
+// What a prune leaves out and keeps: what the command line names, and for the rest what the settings say, also when they
+// keep no number.
+const rulesOf = (options: Options, text: string | undefined): Omit<KeptPrune, 'days'> => {
+  const kept = parseKeptRules(text);
+  return { skip: options.pruneSkip ?? kept.skip, keepFolders: options.pruneKeepFolders ?? kept.keepFolders };
+};
+
+// The number a prune command runs with: the one it gives, else the one an update kept.
 const forPrune = (options: Options, kept: KeptPrune | undefined, text: string | undefined): Result<KeptPrune, string> => {
   const days = options.olderThan ?? kept?.days;
   if (days === undefined) return err('prune needs --older-than <days>, or a number that update --prune-older-than kept');
-  const rules = parseKeptRules(text);
-  return ok({ days, skip: options.pruneSkip ?? rules.skip, keepFolders: options.pruneKeepFolders ?? rules.keepFolders });
+  return ok({ days, ...rulesOf(options, text) });
 };
 
 // The number a sync prunes with after its run, and the settings it keeps: a number given is kept with
-// what it leaves out and keeps, off removes it, and none given uses the kept one. A dry run keeps nothing.
+// what it leaves out and keeps, by the command line or by the settings before it, off removes it, and none given uses the kept one. A dry run keeps nothing.
 const forSync = (options: Options, kept: KeptPrune | undefined, text: string | undefined): PrunePlan => {
   const given = options.pruneOlderThan;
   if (given === 'off') return options.dryRun ? {} : { settings: withKeptPrune(text, 'off') };
   if (given === undefined) return kept === undefined ? {} : { prune: kept };
-  const prune = { days: given, skip: options.pruneSkip ?? [], keepFolders: options.pruneKeepFolders ?? [] };
+  const prune = { days: given, ...rulesOf(options, text) };
   return options.dryRun ? { prune } : { prune, settings: withKeptPrune(text, prune) };
 };
 

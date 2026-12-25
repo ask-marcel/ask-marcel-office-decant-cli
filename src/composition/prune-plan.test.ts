@@ -50,6 +50,25 @@ describe('what a run does about prune', () => {
     expect(plan('update --prune-older-than 30 --dry-run')).toEqual(ok({ prune: { days: 30, skip: [], keepFolders: [] } }));
   });
 
+  it('a sync that gives a new number keeps what the settings leave out and keep, and changes only what it names', () => {
+    const kept = '{"sinceDays": 7, "pruneDays": 90, "pruneSkip": ["mailbox"], "pruneKeepFolders": ["Projects"]}';
+    const settingsOf = (line: string, text: string): unknown => {
+      const planned = plan(line, text);
+      return planned.ok ? [planned.value.prune, JSON.parse(planned.value.settings ?? '{}')] : planned.error;
+    };
+    const both = (days: number, skip: ReadonlyArray<string>, keepFolders: ReadonlyArray<string>): unknown => [
+      { days, skip, keepFolders },
+      { sinceDays: 7, pruneDays: days, pruneSkip: skip, pruneKeepFolders: keepFolders },
+    ];
+
+    expect(settingsOf('update --prune-older-than 30', kept)).toEqual(both(30, ['mailbox'], ['Projects']));
+    expect(settingsOf('update --prune-older-than 30 --prune-skip site', kept)).toEqual(both(30, ['site'], ['Projects']));
+    expect(settingsOf('--mailbox --prune-older-than 30 --prune-keep-folder Legal', kept)).toEqual(both(30, ['mailbox'], ['Legal']));
+    expect(settingsOf('update --prune-older-than 30', '{"sinceDays": 7, "pruneSkip": ["mailbox"], "pruneKeepFolders": ["Projects"]}')).toEqual(both(30, ['mailbox'], ['Projects']));
+    expect(plan('update --prune-older-than 30 --dry-run', kept)).toEqual(ok({ prune: { days: 30, skip: ['mailbox'], keepFolders: ['Projects'] } }));
+    expect(settingsOf('update --prune-older-than off', kept)).toEqual([undefined, { sinceDays: 7 }]);
+  });
+
   it('a sync with no number uses the kept one, off removes it, and with none kept a sync prunes nothing', () => {
     expect(plan('update', '{"pruneDays": 30}')).toEqual(ok({ prune: { days: 30, skip: [], keepFolders: [] } }));
     expect(plan('--mailbox --prune-older-than off', '{"sinceDays": 7, "pruneDays": 30}')).toEqual(ok({ settings: '{\n  "sinceDays": 7\n}\n' }));
