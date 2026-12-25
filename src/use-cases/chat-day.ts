@@ -14,12 +14,13 @@ import type { LinkAddress } from '../domain/refused-link.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { withPerhapsLastRead } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
+import type { Result } from '../domain/result.ts';
 import { sameWrite, withLineFeeds } from '../domain/steady-write.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Clock } from './ports/clock.ts';
 import type { DriveReader, EmbeddedImage } from './ports/drive-reader.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { LinkedFile } from './ports/mail-reader.ts';
 import type { Progress } from './ports/progress.ts';
@@ -131,7 +132,8 @@ const pullFiles = async (
   };
   const parts = day.messages.map((message) => ({ message: { id: message.id, received: message.sent }, body: POINTS_SOMEWHERE }));
   const tally = await linkedFiles(following, { here, maxBytes: place.maxBytes, carried: [] }, parts, { links: before?.links, held: before?.held, versions: before?.versions });
-  return { tally, cards: await writeLinkCards(following, noteName, here, tally.referenced) };
+  const { cards, links } = await writeLinkCards(following, noteName, here, tally, before?.held);
+  return { tally: links, cards };
 };
 
 // How the note names each file of a message: by its card when the file was found at the source, with
@@ -228,10 +230,14 @@ const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | 
 const writtenByStopped = (before: DayRecord | undefined, messages: ReadonlyArray<ChatMessage>): boolean =>
   before?.ids !== undefined && JSON.stringify(before.ids) !== JSON.stringify(dayIds(messages));
 
-// The note to write, with the lines that somebody wrote below the one that a repair writes again.
-const nextOf = async ({ files, repairs }: ChatDayDeps, before: DayRecord | undefined, document: string): Promise<Rewritten> => {
-  const held = before !== undefined && repairs?.isNamed(before.file) === true ? await files.readText(before.file) : undefined;
-  return held?.ok === true ? rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs?.reasons()) : { text: document, keepsOld: false };
+// The note to write, with the lines that somebody wrote below the one that a repair writes again. Nobody knows what
+// somebody wrote in one that the disk does not give now, so the day waits.
+const nextOf = async ({ files, repairs }: ChatDayDeps, before: DayRecord | undefined, document: string): Promise<Result<Rewritten, FilesError>> => {
+  const asItComes: Rewritten = { text: document, keepsOld: false };
+  if (before === undefined || repairs?.isNamed(before.file) !== true) return ok(asItComes);
+  const held = await files.readText(before.file);
+  if (held.ok) return ok(rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs.reasons()));
+  return held.error.kind === 'not-found' ? ok(asItComes) : held;
 };
 
 // Where the note before went, told as a copy when somebody had written in it.
@@ -244,7 +250,9 @@ const archivedAt = ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived:
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
 // the day waits.
 const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string, messages: ReadonlyArray<ChatMessage>): Promise<NoteWritten> => {
-  const next = await nextOf(deps, before, document);
+  const found = await nextOf(deps, before, document);
+  if (!found.ok) return { refused: found.error.message };
+  const next = found.value;
   if (await saysTheSame(deps, file, before, next.text)) return { unchanged: true, archived: writtenByStopped(before, messages) ? await lastAside(deps, file) : undefined };
   const aside = await setAside(deps, before === undefined ? [] : [before.file]);
   for (const missed of aside.failed) deps.logger.warn('supersede.failed', { path: missed.path, cause: missed.error.kind });

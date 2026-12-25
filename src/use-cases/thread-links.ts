@@ -533,18 +533,50 @@ const pullLinked = async (deps: LinkDeps, place: LinksPlace, link: LinkedFile, a
   return leftOutNow(name, skipReason(outcome.reason, maxBytes, found.value.name), room);
 };
 
+// The card of a document.
+const linkCard = async (deps: LinkDeps, threadId: string, folder: string, entry: MessageLink): Promise<string> => {
+  // Read, then written back over the same path, the way an attachment card is: the converter puts
+  // the document's text at `<name>.md` in this folder and the card wants that exact name, so a
+  // reader opening the folder finds ONE document per thing the thread pointed at. Reading first
+  // is what makes the overwrite safe, the text coming forward under the thread's own facts.
+  const text = entry.paths.find((path) => path.endsWith('.md'));
+  const stored = text === undefined ? undefined : await deps.files.readText(text);
+  const original = entry.paths.find((path) => path.endsWith(`/${entry.asName}`));
+  return renderLinkCard({
+    threadId,
+    title: entry.link.name,
+    url: entry.link.url,
+    inMessage: entry.received,
+    zone: deps.timezone,
+    lastModified: entry.lastModified,
+    modifiedBy: entry.modifiedBy,
+    body: stored?.ok === true ? unwrapSafelinks(withoutFrontMatter(stored.value)) : undefined,
+    original: original === undefined ? undefined : pathBetween(folder, original),
+    note: entry.note,
+  });
+};
+
 // One card per document the thread pointed at, beside the thread rather than in the store the
 // document itself sits in. Written here for the same reason the attachment cards are: a document
 // another thread already pulled is referenced without being fetched again, so a card written where
-// the fetching happens would exist only for the thread that got there first. Hands back the cards it
-// wrote, which the thread records with the rest of what its folder holds.
-export const writeLinkCards = async (deps: LinkDeps, threadId: string, here: string, referenced: ReadonlyArray<MessageLink>): Promise<ReadonlyArray<string>> => {
+// the fetching happens would exist only for the thread that got there first. Hands back the cards the
+// thread has now, which it records with the rest of what its folder holds. A card of before (`held`) that the
+// disk did not let go is one of them: its document failed, and has no version, so the next write pulls it again.
+export const writeLinkCards = async (
+  deps: LinkDeps,
+  threadId: string,
+  here: string,
+  links: LinkedTally,
+  held: ReadonlyArray<string> | undefined
+): Promise<{ readonly cards: ReadonlyArray<string>; readonly links: LinkedTally }> => {
   const folder = `${here}/${LINKED_FOLDER}`;
   const written: string[] = [];
+  const failed: ReportEntry[] = [];
+  const refused = new Set<string>();
   // One card per document, not per mention. A deck cited in four replies is one thing the thread
   // depended on, and the card says when it was first pointed at.
   const seen = new Set<string>();
-  for (const entry of referenced) {
+  for (const entry of links.referenced) {
     const key = `${entry.link.driveId}:${entry.link.itemId}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -555,28 +587,15 @@ export const writeLinkCards = async (deps: LinkDeps, threadId: string, here: str
       written.push(`${folder}/${name}`);
       continue;
     }
-    // Read, then written back over the same path, the way an attachment card is: the converter puts
-    // the document's text at `<name>.md` in this folder and the card wants that exact name, so a
-    // reader opening the folder finds ONE document per thing the thread pointed at. Reading first
-    // is what makes the overwrite safe, the text coming forward under the thread's own facts.
-    const held = entry.paths.find((path) => path.endsWith('.md'));
-    const stored = held === undefined ? undefined : await deps.files.readText(held);
-    const original = entry.paths.find((path) => path.endsWith(`/${entry.asName}`));
-    const card = renderLinkCard({
-      threadId,
-      title: entry.link.name,
-      url: entry.link.url,
-      inMessage: entry.received,
-      zone: deps.timezone,
-      lastModified: entry.lastModified,
-      modifiedBy: entry.modifiedBy,
-      body: stored?.ok === true ? unwrapSafelinks(withoutFrontMatter(stored.value)) : undefined,
-      original: original === undefined ? undefined : pathBetween(folder, original),
-      note: entry.note,
-    });
-    const saved = await deps.files.writeText(`${folder}/${name}`, card);
-    if (saved.ok) written.push(`${folder}/${name}`);
-    else deps.logger.warn('card.failed', { filename: entry.link.name, cause: saved.error.kind });
+    const saved = await deps.files.writeText(`${folder}/${name}`, await linkCard(deps, threadId, folder, entry));
+    const isHeld = held?.includes(`${folder}/${name}`) === true;
+    if (saved.ok || isHeld) written.push(`${folder}/${name}`);
+    if (saved.ok) continue;
+    deps.logger.warn('card.failed', { filename: entry.link.name, cause: saved.error.kind });
+    if (!isHeld) continue;
+    refused.add(key);
+    failed.push({ path: entry.link.name, reason: `${saved.error.kind}: ${saved.error.message}`, messageId: entry.messageId, url: entry.link.url });
   }
-  return written;
+  const versions = Object.fromEntries(Object.entries(links.versions).filter(([key]) => !refused.has(key)));
+  return { cards: written, links: { ...links, versions, failed: [...links.failed, ...failed] } };
 };

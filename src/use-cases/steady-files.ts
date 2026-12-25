@@ -1,5 +1,5 @@
 import { isCardOver, rewritten } from '../domain/added-lines.ts';
-import { ok } from '../domain/result.ts';
+import { err, ok } from '../domain/result.ts';
 import { dayOfRun } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
 import { sameBytes, sameWrite, withLineFeeds } from '../domain/steady-write.ts';
@@ -60,7 +60,10 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
       const text = path.endsWith('.md') ? withLineFeeds(content) : content;
       const held = await files.readText(path);
       if (held.ok && isSame(path, held.value, text)) return ok(undefined);
-      return held.ok && repair !== undefined && keepOld?.repairs.isNamed(path) === true ? repair(path, held.value, text) : files.writeText(path, text);
+      if (repair === undefined || keepOld?.repairs.isNamed(path) !== true) return files.writeText(path, text);
+      if (held.ok) return repair(path, held.value, text);
+      // Nobody knows what somebody wrote in a note that the disk does not give now, so it stays for a later run.
+      return held.error.kind === 'not-found' ? files.writeText(path, text) : err({ kind: 'write-failed', path, message: held.error.message });
     },
     writeBytes: async (path, bytes) => {
       const held = await files.readBytes(path);

@@ -56,6 +56,19 @@ describe('a note that was read in the wrong character set, with a word that some
     expect(await steady(disk).writeText(NOTE, NEW)).toMatchObject({ ok: false, error: { kind: 'write-failed' } });
     expect(disk.written.get(NOTE)).toBe(OLD);
   });
+
+  it('stays as it is when the disk does not give it, and only a missing one is written', async () => {
+    const [disk, repairs] = [holding(OLD), named(NOTE)];
+    const closed: FilesFake = { ...disk, readText: async (path) => ({ ok: false, error: { kind: 'read-failed', path, message: 'held open' } }) };
+
+    expect(await steady(closed, repairs).writeText(NOTE, NEW)).toEqual({ ok: false, error: { kind: 'write-failed', path: NOTE, message: 'held open' } });
+    expect([...disk.written.entries()]).toEqual([[NOTE, OLD]]);
+    expect(await steady(closed, createRepairs()).writeText(NOTE, NEW)).toEqual({ ok: true, value: undefined });
+
+    const empty = createFilesFake();
+    expect(await steady(empty, repairs).writeText(NOTE, NEW)).toEqual({ ok: true, value: undefined });
+    expect([...empty.written.entries()]).toEqual([[NOTE, NEW]]);
+  });
 });
 
 describe('a note with no word of a person', () => {

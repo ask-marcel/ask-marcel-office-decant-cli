@@ -318,7 +318,7 @@ const writeThread = async (
     archive: deps.kbRoot === undefined ? undefined : { ...deps, kbRoot: deps.kbRoot },
     convertFile: (converting: ConvertFileInput): Promise<ConvertOutcome> => announcedLink(deps, input.label, converting),
   };
-  const links = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, parts, {
+  const followed = await linkedFiles(following, { here: place.here, maxBytes: input.maxBytes, carried: carriedFiles(attachments.byMessage) }, parts, {
     links: input.links,
     held: input.held,
     versions: input.linkedVersions,
@@ -331,9 +331,9 @@ const writeThread = async (
   const shown = new Set([...bodies.pictures, ...attachments.media]);
   // The head cites the thread's OWN cards, not the store three levels up, so a reader follows a
   // path that stays inside the folder they already opened.
-  const cardPaths = await writeCards(deps, { threadId: input.threadId, here, folder: cards }, parts, attachments.byMessage);
-  const linkCards = await writeLinkCards(deps, input.threadId, place.here, links.referenced);
-  const attachmentRefs = cardPaths.map((path) => pathBetween(here, path));
+  const carded = await writeCards(deps, { threadId: input.threadId, here, folder: cards, held: input.held }, parts, attachments.byMessage);
+  const { cards: linkCards, links } = await writeLinkCards(deps, input.threadId, place.here, followed, input.held);
+  const attachmentRefs = carded.paths.map((path) => pathBetween(here, path));
   const inlineRefs = bodies.pictures.map((path) => pathBetween(here, path));
   // Linked files are written from the thread's own folder, exactly as attachments are: both climb out
   // of it to a store the whole mailbox shares, and a reader follows either one the same way.
@@ -359,7 +359,7 @@ const writeThread = async (
         lastMessage: last.received,
         attachments: attachments.paths.filter((path) => !shown.has(path)),
         inlineImages: bodies.pictures,
-        files: heldIn(here, [...attachments.paths, ...cardPaths, ...links.paths, ...linkCards]),
+        files: heldIn(here, [...attachments.paths, ...carded.paths, ...links.paths, ...linkCards]),
         names: inKeyOrder(attachments.names),
         links: inKeyOrder(links.names),
         linkedVersions: inKeyOrder(links.versions),
@@ -371,7 +371,7 @@ const writeThread = async (
       linked: links.linked,
       attachments: attachments.store,
       filesSkipped: inThread([...attachments.skipped, ...links.skipped]),
-      filesFailed: inThread([...attachments.failed, ...links.failed]),
+      filesFailed: inThread([...attachments.failed, ...carded.failed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
       ...(attachments.unlisted.length + links.unlisted.length > 0 ? { unlisted: true as const } : {}),
       ...([...attachments.unlisted, ...links.unlisted].some(isBusyKind) ? { listBusy: true as const } : {}),
