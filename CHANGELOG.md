@@ -241,6 +241,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when something
   changes at its source, an ordinary update writes its note over with no copy, as version 0.3.0 did. So keep your own
   remarks in a file of your own.
+- **A note that the disk does not give is not written over.** Before, when the disk refused to give a note for a moment,
+  for example because another program held it open, an update could take it for an empty one and write over it. The
+  words that somebody had written in it were lost, and a card with all its pictures could be replaced by one that lacks
+  some. Now such a file stays as it is for the whole run, whatever the reason of the write is. The failure is reported,
+  and a later run writes the note.
+- **A Planner card that shows a person by an id keeps your words when it gets the name.** Before, the card and the board
+  of its plan were written over with no copy, although nothing had changed in Planner. Now a copy of each one in which
+  somebody wrote goes to `_archive/` first.
 - **A mail with a saved email (`.eml`) keeps its card when the disk refuses one write.** Before, a full disk could lose
   the note of that saved email for good, with no word in the report. Now the report names it, and the next run writes
   it.
