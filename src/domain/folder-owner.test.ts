@@ -24,6 +24,12 @@ describe('the source that a note is of', () => {
     expect(isNoteOf({ kind: 'site', id: SITE.replace('fedc', 'fedd') }, note(`drive_id: ${LIBRARY}`))).toBe(false);
   });
 
+  it('of a library is unknown when the id of the site has another form', () => {
+    const [host, web, page] = SITE.split(',');
+    for (const id of ['root', host ?? '', `${host}:/sites/papers`, `${host},${web}`, `${host},${page}`])
+      expect(isNoteOf({ kind: 'site', id }, note(`drive_id: ${LIBRARY}`))).toBeUndefined();
+  });
+
   it('is unknown when the note does not say it', () => {
     for (const text of ['', 'plan_id: p', note('plan: Move'), '---\nplan_id: p', note('plan_id: "p')]) expect(isNoteOf({ kind: 'plan', id: 'p' }, text)).toBeUndefined();
     for (const drive of ['b!c2hvcnQ', LIBRARY.slice(2)]) expect(isNoteOf({ kind: 'site', id: SITE }, note(`drive_id: ${drive}`))).toBeUndefined();

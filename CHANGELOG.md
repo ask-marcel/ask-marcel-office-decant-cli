@@ -317,7 +317,7 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **Two sources with one name no longer write into the same folder.** When the record of the first site or notebook of a
   name was empty, the second one was written into its folder. The second group inbox, To Do list, Team, plan or lists of a
   name was always mixed with the first. Now a source writes only into a folder that is its own. The second one of these
-  five kinds is named as failed until one of the two gets another name. A prune finds the second notebook of a name.
+  five kinds is named as failed until you give it another name and choose it again. A prune finds the second notebook of a name.
 - **The board of a plan and the org chart are drawn again after a run that was stopped.** Before, a run that was killed
   after its last note and before the page left the page missing or old until something changed again.
 - **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
