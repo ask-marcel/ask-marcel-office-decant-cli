@@ -9,4 +9,4 @@ const HTML_NAME = 'mail.html';
 export const createHtmlToMarkdown =
   (convertBytes: ConvertBytes): HtmlToMarkdown =>
   async (html) =>
-    textFrom(await convertBytes(new TextEncoder().encode(html), HTML_NAME, {}));
+    textFrom(await convertBytes(new TextEncoder().encode(html), HTML_NAME, {}), 'mail');
