@@ -44,6 +44,33 @@ const run = async (files: FilesFake, over: Partial<RunSyncInput>, completed: str
   return prompt.shown.join('\n');
 };
 
+const HELD_OPEN: Result<never, FilesError> = { ok: false, error: { kind: 'read-failed', path: '', message: 'held open' } };
+
+describe('a card of Planner with a wrong day of version 0.3.0, when the disk refuses', () => {
+  it.each([
+    ['to give it', (files: FilesFake): Partial<Files> => ({ readText: async (path) => (path === CARD ? HELD_OPEN : files.readText(path)) }), 'held open'],
+    [
+      'to take its copy',
+      (files: FilesFake): Partial<Files> => ({ writeText: async (path, text) => (path.includes('_archive') ? FULL : files.writeText(path, text)) }),
+      'the disk is full',
+    ],
+  ] as const)('%s, stays as it is and is named, and the next good run copies it', async (_, over, said) => {
+    const files = createFilesFake({ directories: { kb: ['Planner'], 'kb/Planner': ['Offsite'] } });
+    await run(files, { command: 'sync', planId: 'p1' }, '2026-12-18', '20');
+    const own = `${files.written.get(CARD) ?? ''}\nAsk Ben\n`;
+    files.written.set(CARD, own);
+    for (const day of ['21', '22', '23']) {
+      await run({ ...files, ...over(files) }, {}, '2026-12-19', day);
+      expect([day, files.written.get(CARD)]).toEqual([day, own]);
+      expect(files.written.get('kb/_sync-report.md')).toContain(said);
+    }
+    await run(files, {}, '2026-12-19', '24');
+
+    expect(files.written.get(COPY)).toBe(own);
+    expect(files.written.get(CARD)).toMatch(/completed: "2026-12-19"[^]*\n\nAsk Ben\n$/);
+  });
+});
+
 describe('a card of Planner with a wrong day of version 0.3.0, in which somebody had written', () => {
   for (const isFull of [false, true]) {
     it(`is copied, and the screen and the report say it, ${isFull ? 'also when the plan stops after it' : 'one time'}`, async () => {
