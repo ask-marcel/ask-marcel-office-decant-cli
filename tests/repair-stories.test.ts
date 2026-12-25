@@ -10,13 +10,13 @@ import { FAULTS, copyOf, lostOf, writeIn } from '../src/test-helpers/story-fault
 
 type Start = { readonly name: string; readonly make: (source: Source) => Promise<FilesFake> };
 
-const [CUT, WAITING] = ['cut by 0.3.0', 'waiting for the repair'];
+const [CUT, WAITING, GIVEN_UP] = ['cut by 0.3.0', 'waiting for the repair', 'given up by 0.3.0'];
 
 const STARTS: ReadonlyArray<Start> = [
   { name: CUT, make: async (source) => (await holding(source, (note) => `${note} `)).files },
   { name: WAITING, make: async (source) => (await waiting(source)).files },
   {
-    name: 'given up by 0.3.0',
+    name: GIVEN_UP,
     make: async (source) => {
       const { files } = await holding(source, (note) => `${note} `);
       files.written.clear();
@@ -106,6 +106,44 @@ describe.each([...FAULTS])('when $name', ({ on }) => {
           }
         }
         expect(lost).toStrictEqual([]);
+      },
+      60_000
+    );
+  }
+});
+
+// The notes that have the whole text of the file.
+const repaired = (files: FilesFake): ReadonlyArray<string> =>
+  [...files.written].flatMap(([path, text]) => (path.endsWith('.md') && !path.includes('/_archive/') && text.includes(WHOLE) ? [path] : [])).sort();
+
+// The meeting has a file that cannot be converted there, which no version asks for again.
+const madeUp = (start: Start): ReadonlyArray<readonly [string, Source]> => sourcesOf(start).filter(([, { ask }]) => start.name !== GIVEN_UP || ask.calendar !== true);
+
+describe.each([...FAULTS])('a repair that did not get through, since $name', ({ on }) => {
+  for (const start of STARTS) {
+    it.each(madeUp(start))(
+      `is made up by the next runs, in the notes of a copy ${start.name}: %s`,
+      async (_, source) => {
+        const open: string[] = [];
+        for (const word of ['Ask Ann', '']) {
+          const first = await start.make(source);
+          if (word !== '') writeIn(first, word);
+          const saved = { ...first, written: new Map(first.written) };
+          const probe = on(first, Infinity);
+          await run({ ...first, ...probe.files }, {}, worldOn(source, '11', []));
+          for (const day of ['12', '13']) await run(first, {}, worldOn(source, day, []));
+          const right = repaired(first);
+          expect(right).not.toStrictEqual([]);
+          for (let at = 1; at <= probe.count(); at += 1) {
+            const files = createFilesFake(FOLDERS);
+            copyOf(files, saved);
+            await run({ ...files, ...on(files, at).files }, {}, worldOn(source, '11', [])).catch(() => undefined);
+            for (const day of ['12', '13']) await run(files, {}, worldOn(source, day, []));
+            const now = repaired(files);
+            open.push(...right.filter((path) => !now.includes(path)).map((path) => `call ${at}, ${word === '' ? 'untouched' : 'with words'}: ${path}`));
+          }
+        }
+        expect(open).toStrictEqual([]);
       },
       60_000
     );
