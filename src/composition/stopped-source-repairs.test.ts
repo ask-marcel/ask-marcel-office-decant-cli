@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { DriveItem } from '../domain/drive-item.ts';
 import { err, ok } from '../domain/result.ts';
+import { UNREAD } from '../domain/retry-ledger.ts';
 import { createCalendarReaderFake } from '../test-helpers/calendar-reader-fake.ts';
 import type { CalendarReaderSeed } from '../test-helpers/calendar-reader-fake.ts';
 import { createChatReaderFake } from '../test-helpers/chat-reader-fake.ts';
@@ -131,6 +132,73 @@ describe('a source that Microsoft stops after its older files were made whole fr
     });
 
     expect(await run(files, {}, { drive: { failCursors: { c2: LAPSED } } })).toContain('1 file of Papers, copied before');
+  });
+});
+
+describe('a site that stops at its second library', () => {
+  const ROOT = 'kb/SharePoint sites/Papers';
+  const STATE = `${ROOT}/.sync-state.json`;
+  const DENIED = { kind: 'permanent', status: 403, message: 'accessDenied' } as const;
+  const copy = (first: unknown): FilesFake =>
+    createFilesFake({
+      directories: { kb: ['SharePoint sites'], 'kb/SharePoint sites': ['Papers'] },
+      texts: {
+        [STATE]: JSON.stringify({
+          ...{ version: 1, source: { kind: 'site', ...SITE }, lastRun: '' },
+          drives: { d1: first, d2: { name: 'Plans', deltaLink: 'c2', pending: [], items: {}, retry: {}, folders: {} } },
+        }),
+        [mailIn(ROOT)]: 'raw',
+        [`${mailIn(ROOT)}.md`]: CARD,
+      },
+    });
+  const library = { name: 'Documents', deltaLink: 'c1', pending: [], items: { i1: { path: 'Fwd.eml', cTag: 'v1', outputs: filesIn(ROOT) } }, retry: {}, folders: {} };
+  // Two reads by id were refused before: the one of this run is the last.
+  const unplaced = { i1: { attempts: 2, version: UNREAD, name: 'Moved.eml', reason: 'permanent: accessDenied', asked: '2026-09-09' } };
+  const refusing = (files: FilesFake, refused: (path: string) => boolean): FilesFake => ({
+    ...files,
+    writeText: async (path, text) => (refused(path) ? err({ kind: 'write-failed', path, message: 'EIO' }) : files.writeText(path, text)),
+  });
+
+  it('names a document of the first one that is refused for the last time, in the file and in the report', async () => {
+    const files = copy({ ...library, unplaced });
+    await run(files, {}, { drive: { failItemReads: { i1: DENIED }, failCursors: { c2: LAPSED } } });
+
+    expect(problemsOf(files)).toContain('"list":"given-up","place":null,"day":null,"item":"Moved.eml"');
+    expect(reportOf(files)).toContain('Moved.eml');
+  });
+
+  it('has the row of that document before its state is saved, and names it when the first one stops in its own queue', async () => {
+    const files = copy({ ...library, unplaced });
+    const changed: DriveItem = { id: 'i9', name: 'New.txt', kind: 'file', size: 10, path: 'New.txt', lastModified: WHEN, cTag: 'v1', webUrl: '' };
+    const rows: string[] = [];
+    const disk = refusing(files, (path) => {
+      if (path === STATE) rows.push(problemsOf(files));
+      return path === STATE && rows.length > 1;
+    });
+    await run(disk, {}, { drive: { pages: [{ items: [changed], skipped: 0, deltaLink: 'c1' }], failItemReads: { i1: DENIED } } });
+
+    expect(rows[0]).toContain('Moved.eml');
+    expect(reportOf(files)).toContain('EIO');
+    expect(reportOf(files)).toContain('Moved.eml');
+  });
+
+  it('names a note of the first one that the disk refused to repair', async () => {
+    const files = copy(library);
+    await run(
+      refusing(files, (path) => path === `${mailIn(ROOT)}.md`),
+      {},
+      { drive: { failCursors: { c2: LAPSED } } }
+    );
+
+    expect(reportOf(files)).toContain('its note could not be repaired: ');
+    expect(problemsOf(files).split('its note could not be repaired: ')).toHaveLength(2);
+  });
+
+  it('names the first one in the report when Microsoft did not list it', async () => {
+    const files = copy(library);
+    await run(files, {}, { drive: { failCursors: { c1: DENIED, c2: LAPSED } } });
+
+    expect(reportOf(files)).toContain('Documents: its documents could not be listed: accessDenied');
   });
 });
 

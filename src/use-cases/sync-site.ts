@@ -202,6 +202,13 @@ export type ResolvedInput = SyncSiteInput & {
   readonly later?: ReadonlyArray<ReportEntry>;
 };
 
+// What a site could not get so far, on disk before a save that stops the next run from naming it.
+const recordNotes = async (input: ResolvedInput, notes: RunNotes, rows: ReadonlyArray<Change> = []): Promise<Result<void, StepError>> =>
+  recordAll(input, rows, { kind: 'site', source: input.site.name, notes, later: input.later });
+
+// What the libraries before this one and its own reads by id could not get.
+const soFar = ({ reported = NO_NOTES }: ResolvedInput, { failed, gaveUp }: Queued['unplaced']): RunNotes => mergeNotes(reported, { failed, gaveUp });
+
 const loadOwnAddresses = async (files: Files, kbRoot: string): Promise<ReadonlySet<string>> => {
   const held = await heldOwnAddresses(files, kbRoot);
   return new Set(held.map((address) => address.toLowerCase()));
@@ -265,6 +272,9 @@ export const createSyncSite =
       summary = add(summary, outcome.value.summary);
       notes = mergeNotes(notes, outcome.value.notes);
       mended += outcome.value.mended;
+      // The next library can stop the run, and what this one said after its last document is in no row yet.
+      const recorded = await recordNotes({ ...input, later }, notes);
+      if (!recorded.ok) return recorded;
       await writeLibraryIndex(deps, input, drive, state);
     }
     const finished = { ...state, lastRun: deps.clock.nowIso() };
@@ -272,16 +282,10 @@ export const createSyncSite =
     if (!saved.ok) return saved;
     await writeReport(deps, input, siteRoot(deps.kbRoot, resolved.segment), input.site.name, summary, notes);
     await writeMembers(deps, input);
-    return ok({
-      id: input.site.id,
-      kind: 'site',
-      source: input.site.name,
-      summary,
-      notes,
-      ...remarkOf(mended, input.site.name),
-      ...(refusedParts.length === 0 ? {} : { refusedParts }),
-    });
+    return ok({ id: input.site.id, kind: 'site', source: input.site.name, summary, notes, ...remarkOf(mended, input.site.name), ...refusedOf(refusedParts) });
   };
+
+const refusedOf = (refusedParts: ReadonlyArray<RefusedPart>): Pick<SourceRun, 'refusedParts'> => (refusedParts.length === 0 ? {} : { refusedParts });
 
 const remarkOf = (mended: number, site: string): Pick<SourceRun, 'remark'> => {
   const remark = mendedRemark(mended, site);
@@ -386,13 +390,13 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   if (!queued.ok) return queued;
   if (input.dryRun) return ok({ state: queued.value.state, summary: add(EMPTY, { queued: queued.value.state.drives[drive.id]?.pending.length ?? 0 }), notes: NO_NOTES, mended: 0 });
   const { repaired, kept } = await repairsOf(deps, input, queued.value.state.drives[drive.id]);
-  const done = await processQueue(deps, input, { drive, statePath, kept }, queued.value.state);
+  const { unplaced } = queued.value;
+  const done = await processQueue(deps, { ...input, reported: soFar(input, unplaced) }, { drive, statePath, kept }, queued.value.state);
   if (!done.ok) return done;
   const carried = await mendDrive(deps, drive.id, done.value);
   input.beforeStop?.({ mended: async () => carried.mended });
   const stamped = await stampDrive(deps, drive.id, carried.outcome);
   const [before, after] = [state.drives[drive.id], stamped.state.drives[drive.id]];
-  const { unplaced } = queued.value;
   return ok({
     state: stamped.state,
     mended: carried.mended + (await repaired(after)),
@@ -400,7 +404,7 @@ const syncDrive = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
     notes: mergeNotes(stamped.notes, {
       failed: unplaced.failed,
       givenUp: [...givenUpNotes(after), ...givenUpAttempts(after?.unplaced)],
-      gaveUp: [...gaveUpNotes(before, after), ...gaveUpAttempts(before?.unplaced, after?.unplaced)],
+      gaveUp: [...gaveUpNotes(before, after), ...unplaced.gaveUp],
     }),
   });
 };
@@ -458,12 +462,12 @@ const gaveUpNotes = (before: DriveState | undefined, after: DriveState | undefin
 const queueUnder = (held: DriveState, since: string | undefined): DriveState =>
   held.pending.length === 0 || !narrows(held.since, since) ? held : { ...held, since, pending: withinReach(held.pending, held.items, since) };
 
-type Queued = { readonly state: SiteState; readonly unplaced: Pick<TriedReads, 'tried' | 'failed'> };
+type Queued = { readonly state: SiteState; readonly unplaced: Pick<TriedReads, 'tried' | 'failed'> & { readonly gaveUp: ReadonlyArray<ReportEntry> } };
 
 // A run that only finishes a queue reads nothing by id, and still names what is waiting to be placed.
 const stillUnplaced = (ledger: Attempts | undefined): Queued['unplaced'] => {
   const waiting = Object.values(ledger ?? {}).filter((attempt) => !isGivenUp(attempt, UNREAD));
-  return { tried: waiting.length, failed: waiting.map(({ name, reason }) => ({ path: name, reason })) };
+  return { tried: waiting.length, failed: waiting.map(({ name, reason }) => ({ path: name, reason })), gaveUp: [] };
 };
 
 // The queue goes on as it stands, with no question to Graph. One the day cut down is saved first, so
@@ -532,6 +536,13 @@ const onceMore = async (
   return asked.ok ? ok({ ...asked.value, again: [...locked, ...asked.value.again] }) : asked;
 };
 
+// The row first: a read by id that was refused for the last time is not named again.
+const saveQueue = async (deps: SyncSiteDeps, input: ResolvedInput, statePath: string, queued: Queued): Promise<Result<Queued, StepError>> => {
+  const recorded = await recordNotes(input, soFar(input, queued.unplaced));
+  const saved = recorded.ok ? await save(deps, statePath, queued.state, input.dryRun) : recorded;
+  return saved.ok ? ok(queued) : saved;
+};
+
 const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveSummary, state: SiteState, statePath: string): Promise<Result<Queued, StepError>> => {
   const held: DriveState = state.drives[drive.id] ?? { name: drive.name, pending: [], items: {}, retry: {} };
   const known = queueUnder(held, input.since);
@@ -549,7 +560,8 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
   if (!asked.ok) return refusedStep('enumerate', asked.error);
   const { again, refused, lacking } = asked.value;
   const listed = new Set(items.map((item) => item.id));
-  const unplaced = triedReads(stillHeld(known, items), [], [...followed.value.refused, ...refused], today);
+  const reads = triedReads(stillHeld(known, items), [], [...followed.value.refused, ...refused], today);
+  const unplaced = { ...reads, gaveUp: gaveUpAttempts(known.unplaced, reads.retry) };
   const queued = {
     ...known,
     name: drive.name,
@@ -557,13 +569,11 @@ const queueWork = async (deps: SyncSiteDeps, input: ResolvedInput, drive: DriveS
     since: input.since,
     pending: buildWorklist([...items, ...again.filter((item) => !listed.has(item.id))], unsettled(known.items, again), known.retry, input.since, state.prunedBefore, today),
     retry: forgetSwept(known.retry, items),
-    unplaced: unplaced.retry,
+    unplaced: reads.retry,
     lacking,
     folders: swept.value.complete || known.folders !== undefined ? folders.folders : undefined,
   };
-  const next = withDrive(state, drive.id, queued);
-  const saved = await save(deps, statePath, next, input.dryRun);
-  return saved.ok ? ok({ state: next, unplaced }) : saved;
+  return saveQueue(deps, input, statePath, { state: withDrive(state, drive.id, queued), unplaced });
 };
 
 // A day earlier than the one the cursor was taken under: what the cursor passed over never comes back
@@ -723,7 +733,7 @@ const processQueue = async (deps: SyncSiteDeps, input: ResolvedInput, { drive, s
       const reported = mergeNotes([input.reported ?? NO_NOTES, notes, done.notes ?? {}].reduce<RunNotes>(mergeNotes, NO_NOTES), {
         gaveUp: gaveUpNotes(state.drives[drive.id], next),
       });
-      const recorded = await recordAll(input, done.rows ?? [], { kind: 'site', source: input.site.name, notes: reported, later: input.later });
+      const recorded = await recordNotes(input, reported, done.rows);
       if (!recorded.ok) {
         unsaved = recorded;
         return false;
