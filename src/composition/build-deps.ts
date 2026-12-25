@@ -503,7 +503,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // The calendar counts its days where the mailbox counts them.
   const calendar = given(overrides.calendar, () => createCalendarReaderFromCall(createMarcelCall(api), convertBytes));
   const syncCalendar = lastTries.fromZero(
-    createSyncCalendar({ lastTries, reader: calendar, files, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown })
+    createSyncCalendar({ repairs, lastTries, reader: calendar, files, clock, logger, progress, kbRoot: config.kbRoot, timezone: config.timezone, pathBudget, writeDown })
   );
   // A chat pulls the files its messages shared the way a mail thread pulls a linked file, so it takes
   // the drive reader and the converter the libraries use.

@@ -1,7 +1,7 @@
 import { LEFT_OUT, fileOf } from '../domain/cut-files.ts';
 import type { CalendarState, EventRecord } from '../domain/calendar-state.ts';
 import { filesOfEvent } from '../domain/calendar-state.ts';
-import { missingFile, owingEventFiles } from '../domain/event-files.ts';
+import { eventsGivenUp, missingFile, owingEventFiles } from '../domain/event-files.ts';
 import type { LostFile } from '../domain/lost-files.ts';
 import type { ReportEntry } from '../domain/report.ts';
 import { isBusyKind } from '../domain/retry-policy.ts';
@@ -78,5 +78,5 @@ export const withWholeLists = async (deps: FindCutEventsDeps, state: CalendarSta
       else if (lack !== undefined) lost.set(id, lack);
     }
   }
-  return { state: { ...owingEventFiles(state, lost), unlisted }, cut: new Map(cut), notRead: notReadLine(unlisted.length) };
+  return { state: { ...owingEventFiles(eventsGivenUp(state), lost), unlisted }, cut: new Map(cut), notRead: notReadLine(unlisted.length) };
 };

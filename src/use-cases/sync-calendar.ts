@@ -27,6 +27,7 @@ import {
 } from '../domain/calendar-state.ts';
 import type { CalendarState, EventRecord, SeriesLinks } from '../domain/calendar-state.ts';
 import { attachmentFolder, attachmentName } from '../domain/event-files.ts';
+import { leftOf, markLeft } from '../domain/repair-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
@@ -35,6 +36,7 @@ import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
 import { prunedAway, reachingBack, withAge, withoutAge } from '../domain/prune-mark.ts';
 import type { CalendarReader, CalendarReaderError, EventAttachment, EventsDelta } from './ports/calendar-reader.ts';
 import type { Clock } from './ports/clock.ts';
+import type { Repairs } from './repairs.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
@@ -69,7 +71,7 @@ import { letGo, setAside } from './put-aside.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordAll, recordRows } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
-import { countRepairedCards } from './find-cut-cards.ts';
+import { countRepairedCards, notesToRepair } from './find-cut-cards.ts';
 import { withWholeLists } from './find-cut-events.ts';
 import { mendedRemark } from '../domain/mended-notes.ts';
 
@@ -95,6 +97,8 @@ export type SyncCalendarDeps = {
   // Where the files this sync lets go that would not move under the archive are written down, so a
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
+  // Where the notes are named that a one-time repair writes again.
+  readonly repairs?: Pick<Repairs, 'name'>;
   readonly lastRun?: string;
 };
 
@@ -192,6 +196,8 @@ type Attached = {
   readonly failed: RunNotes['failed'];
   readonly skipped: RunNotes['skipped'];
   readonly busy?: boolean;
+  // The list was refused, so the files of before were not looked at.
+  readonly unlisted?: true;
 };
 
 const NONE: Attached = { links: [], outputs: [], failed: [], skipped: [] };
@@ -274,7 +280,7 @@ const attachmentsOf = async (deps: SyncCalendarDeps, event: CalendarEvent, file:
   const folder = attachmentFolder(file);
   if (!listed.ok) {
     const failed = [{ path: `${event.subject}/attachments`, reason: listed.error.message }];
-    return { links: keptLinks(earlier, folder), outputs: earlier, failed, skipped: [], busy: isBusyKind(listed.error.kind) };
+    return { links: keptLinks(earlier, folder), outputs: earlier, failed, skipped: [], busy: isBusyKind(listed.error.kind), unlisted: true };
   }
   const taken = { notes: new Set<string>(), originals: new Set<string>() };
   const links: EventAttachmentLink[] = [];
@@ -375,7 +381,7 @@ const writeOne = async (deps: SyncCalendarDeps, state: CalendarState, planned: P
     lastModified: event.lastModified,
     subject: event.subject,
     outputs,
-    ...(attached.failed.length > 0 ? { owed: true } : {}),
+    ...(attached.failed.length > 0 ? { owed: true, ...markLeft(before, attached.unlisted) } : {}),
     ...seriesNoteFor(event, links),
     marks: eventMarks(event),
   };
@@ -791,6 +797,15 @@ const askedFor = (state: CalendarState, due: ReadonlyArray<string>, unnamed: Rea
   relink: new Set(due.filter((id) => state.retry?.[id]?.version !== UNREAD)),
 });
 
+// Names the notes that a repair writes again: all of an event that waits for it, and the cards that lack a part of one that
+// was written since and is still owed.
+const nameOwed = async (deps: SyncCalendarDeps, state: CalendarState, ids: ReadonlyArray<string>): Promise<void> => {
+  const owed = ids.flatMap((id) => (state.events[id]?.owed === true ? [state.events[id]] : []));
+  const whole = owed.flatMap((record) => (record.again === undefined ? [] : leftOf(record.again, record.file, record.outputs)));
+  const tried = owed.filter((record) => record.again === undefined).flatMap(filesOfEvent);
+  deps.repairs?.name([...whole, ...(await notesToRepair(deps.files, tried))]);
+};
+
 // The line that says how many files that lacked a part are whole now.
 const repairedOf = async (repaired: () => Promise<number>): Promise<Pick<SourceRun, 'remark'>> => {
   const remark = mendedRemark(await repaired(), CALENDAR_NAME);
@@ -830,6 +845,7 @@ export const createSyncCalendar =
     const gone = await Promise.all(delta.value.changes.filter((change) => change.removed).map((change) => archiveGone(deps, state, change.id)));
     const unnamed = unnamedEvents(deps, state, input, delta.value.named).filter((id) => !removed.has(id));
     const all = [...new Set([...unnamed, ...ids])];
+    await nameOwed(deps, state, all);
     deps.progress.start(all.length, CALENDAR_NAME);
     const written = await writeChanged(
       deps,
