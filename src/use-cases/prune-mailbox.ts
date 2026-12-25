@@ -7,6 +7,7 @@ import { withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import type { OwnerOf } from './folder-owner.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -20,6 +21,7 @@ export type SourcePruneDeps = {
   readonly timezone: string;
   // The first day that is kept now, noted in each state that the prune marks. Absent when none is kept.
   readonly reach?: KeptReach;
+  readonly ownerOf?: OwnerOf;
 };
 
 // The state of a source as a prune reads it: none when there is no file, and nothing to prune when the

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { idHash } from '../domain/kb-path.ts';
 import type { Change } from '../domain/change-row.ts';
 import { emptyNotebookState, serializeNotebookState } from '../domain/notebook-state.ts';
 import type { NotebookState } from '../domain/notebook-state.ts';
@@ -92,6 +93,16 @@ describe('pruning a notebook', () => {
     expect(files.written.get(FRESH)).toBe('# Plan');
     expect(rows).toHaveLength(0);
     expect(JSON.parse(files.written.get(STATE) ?? '{}').pruneOwed).toBeUndefined();
+  });
+
+  it('the second notebook of a name is pruned in its own folder, and the first one is left', async () => {
+    const own = `${ROOT}-${idHash('n2').slice(0, 8)}`;
+    const second = JSON.parse(serializeNotebookState(held).replaceAll(ROOT, own).replaceAll('"n1"', '"n2"'));
+    const files = createFilesFake({
+      texts: { ...Object.fromEntries(storeOf().written), [`${own}/.sync-state.json`]: JSON.stringify(second), [OLD.replace(ROOT, own)]: '# Site visit' },
+    });
+    await prune(files, false, [{ kind: 'notebook', id: 'n2', name: 'Field notes', lastRun: '', fileCount: 0 }]);
+    expect([files.written.has(OLD), files.written.has(OLD.replace(ROOT, own))]).toEqual([true, false]);
   });
 
   it('a notebook with no state file is passed over, and a source of another kind with the same name is not pruned as a notebook', async () => {

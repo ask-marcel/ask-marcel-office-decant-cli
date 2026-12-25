@@ -27,6 +27,8 @@ import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { folderFor } from './folder-owner.ts';
+import type { OwnerOf } from './folder-owner.ts';
 import { readState } from './state-file.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -63,6 +65,8 @@ export type SyncNotebookDeps = {
   // later run moves them. Absent, such a file is only logged.
   readonly writeDown?: WriteDown;
   readonly lastRun?: string;
+  // Whose folder it is when its record does not say it. Absent, such a folder is free.
+  readonly ownerOf?: OwnerOf;
 };
 
 // Only pages last changed on or after `since` are written; absent, every page is.
@@ -101,8 +105,12 @@ const resolve = async (deps: SyncNotebookDeps, notebook: Notebook): Promise<Resu
   const plain = rootsFor(deps.kbRoot, notebookRootName(notebook.name));
   const held = await loadState(deps, plain.root, notebook);
   if (!held.ok) return held;
-  if (held.value === undefined || held.value.source.id === notebook.id) return ok({ roots: plain, state: held.value ?? emptyNotebookState(notebook) });
-  const own = rootsFor(deps.kbRoot, notebookRootName(disambiguateSegment(notebook.name, idHash(notebook.id))));
+  const suffixed = notebookRootName(disambiguateSegment(notebook.name, idHash(notebook.id)));
+  const own = rootsFor(deps.kbRoot, suffixed);
+  const placed = await folderFor(deps, { kind: KIND, id: notebook.id, name: notebook.name }, { plain: notebookRootName(notebook.name), suffixed });
+  if (!placed.ok) return placed;
+  const isPlain = placed.value !== suffixed && (held.value === undefined || held.value.source.id === notebook.id);
+  if (isPlain) return ok({ roots: plain, state: held.value ?? emptyNotebookState(notebook) });
   const state = await loadState(deps, own.root, notebook);
   return state.ok ? ok({ roots: own, state: state.value ?? emptyNotebookState(notebook) }) : state;
 };
