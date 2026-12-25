@@ -234,8 +234,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   mails, saved mails, wrong letters, refused texts, and a wrong day of a Planner task. When you wrote into a note, a
   copy of it goes to `_archive/` first, and the report says how many, and where. Lines that you added below the end of
   the text also go into the new note, but only until the next time that the note is written, for example because its
-  source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. So keep your own remarks
-  in a file of your own.
+  source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. Lines in a note that a
+  repair leaves as it is are lost at its next write, with no copy. So keep your own remarks in a file of your own. When
+  the disk refuses to give the old note, or to save its copy, the note stays as it is, the report names it, and the next
+  run tries again.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
