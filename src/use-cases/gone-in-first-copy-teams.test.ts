@@ -87,6 +87,24 @@ describe('a post deleted before its channel has its first cursor', () => {
     expect(noteAt(files, 'Post a.md')).toContain('_archive/2026-09-11/');
   });
 
+  // Replies that Teams refuses fail the post, and say nothing of whether it is there.
+  it('goes, while a post of the same read whose replies are refused stays and is named', async () => {
+    const files = await postsWithoutCursor();
+    const text = files.written.get(noteAt(files, 'Post b.md') ?? '') ?? 'none';
+
+    const ran = await teamRun(files, {
+      now: '2026-09-11T10:00:00Z',
+      seed: { ...WHOLE, posts: { c1: [post('b', '2026-09-10T11:00:00Z')] }, failPosts: ['b'], deleted: { a: DELETED } },
+    });
+
+    expect(ran.calls.filter((call) => call.startsWith('postDeleted'))).toEqual(['postDeleted:a']);
+    expect(ran.done.summary).toMatchObject({ archived: 1, failed: 1 });
+    expect(noteAt(files, 'Post a.md')).toContain('_archive/2026-09-11/');
+    expect(noteAt(files, 'Post b.md')).not.toContain('_archive');
+    expect([...files.written.values()]).toContain(text);
+    expect(Object.keys(ledger(files, TEAM))).toEqual(['b']);
+  });
+
   it('goes to the archive when Teams does not have it at all', async () => {
     const files = await postsWithoutCursor();
 
