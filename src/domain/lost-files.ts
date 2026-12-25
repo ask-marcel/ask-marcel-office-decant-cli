@@ -70,7 +70,8 @@ export const owingFiles = <S extends Threads>(state: S, lost: ReadonlyMap<string
     const file = state.threads[threadId]?.file ?? '';
     return [threadId, { attempts: MAX_CONVERSION_ATTEMPTS, reason: `${file}: ${name}: ${reason}`, asked: LONG_AGO }] as const;
   });
-  return { ...state, retry: { ...Object.fromEntries(owed), ...state.retry } };
+  const threads = Object.entries(state.threads).map(([threadId, thread]) => [threadId, lost.has(threadId) ? { ...thread, again: true as const } : thread] as const);
+  return { ...state, threads: Object.fromEntries(threads), retry: { ...Object.fromEntries(owed), ...state.retry } };
 };
 
 // The mailbox names a thread by the subject it keeps for it.

@@ -8,6 +8,8 @@ import { carriedMarkOf } from './mended-notes.ts';
 import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
+import { againOf, leftOf, markLeft } from './repair-mark.ts';
+import type { Again, Mark } from './repair-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { MAX_CONVERSION_ATTEMPTS, askedOn, canPass, dueAgain, lastTriesLast } from './retry-policy.ts';
@@ -71,6 +73,10 @@ export type ThreadRecord = {
   // The form the note was written in, `THREAD_FORM` for a note this ask-marcel-office-sync wrote. Absent from a note an
   // older ask-marcel-office-sync wrote, which a run writes again one time.
   readonly form?: number;
+  // A repair of what an older version left writes this again, and did not yet. It counts only while an entry or the queue asks for it, and
+  // the record of a written note has none.
+  // `files` says that the note is written, and that only the files of it are left.
+  readonly again?: Mark;
 };
 
 // The form of the notes this ask-marcel-office-sync writes. A step up writes each thread again one time, whatever its
@@ -303,6 +309,17 @@ export const mapOf = <T>(raw: unknown, parse: (entry: Record<string, unknown>) =
   return Object.fromEntries(Object.entries(raw).flatMap(([key, entry]) => (isRecord(entry) ? [[key, parse(entry)] as const] : [])));
 };
 
+// The same for a thread. One of an older form is written again by a repair too.
+export const threadMarkLeft = (before: ThreadRecord | undefined, unlisted: boolean | undefined): Again =>
+  markLeft(before !== undefined && olderForm(before) ? { again: true } : before, unlisted);
+
+// The threads of a mailbox or of a group. One that nothing asks for any more loses its mark.
+export const threadsOf = (raw: Record<string, unknown>): Readonly<Record<string, ThreadRecord>> => {
+  const asked = new Set([...stringList(raw['pending']), ...Object.keys(mapOf(raw['retry'], retryOf))]);
+  const marks = mapOf(raw['threads'], againOf);
+  return Object.fromEntries(Object.entries(mapOf(raw['threads'], threadOf)).map(([id, thread]) => [id, asked.has(id) ? { ...thread, ...marks[id] } : thread]));
+};
+
 export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateError> => {
   if (!isRecord(raw)) return err({ kind: 'malformed', message: 'state is not an object' });
   if (!isRecord(raw['source']) || readString(raw['source'], 'kind') !== 'mailbox') return err({ kind: 'malformed', message: 'state is not a mailbox' });
@@ -312,7 +329,7 @@ export const parseMailboxState = (raw: unknown): Result<MailboxState, MailStateE
     source: { kind: 'mailbox', id: readString(raw['source'], 'id') ?? MAILBOX_ID, name: readString(raw['source'], 'name') ?? MAILBOX_NAME },
     lastRun: readString(raw, 'lastRun') ?? '',
     folders: mapOf(raw['folders'], folderOf),
-    threads: mapOf(raw['threads'], threadOf),
+    threads: threadsOf(raw),
     conversations: mapOf(raw['conversations'], (entry) => ({ threadId: readString(entry, 'threadId') ?? '', root: readString(entry, 'root') ?? '' })),
     linked: mapOf(raw['linked'], linkedOf),
     attachments: mapOf(raw['attachments'], attachmentOf),
@@ -451,6 +468,10 @@ export const storesWithout = (stores: FileStores, paths: ReadonlyArray<string>):
     linked: Object.fromEntries(Object.entries(stores.linked).filter(([, record]) => !record.paths.some((path) => gone.has(path)))),
   };
 };
+
+// The note of a thread, and every file beside it. `root` is the folder of the source.
+export const filesOfThread = (root: string, { file, files, attachments, again }: ThreadRecord): ReadonlyArray<string> =>
+  leftOf(again, `${root}/${file}`, [...(files ?? []), ...attachments]);
 
 // The threads whose notes an older ask-marcel-office-sync wrote, each written again by the next run.
 export const threadsOfOlderForm = (state: MailboxState): ReadonlyArray<string> =>
