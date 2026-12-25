@@ -57,6 +57,18 @@ describe('the sources of a copy', () => {
     ]);
   });
 
+  it('whose record says nothing are told with the newest copy of it', async () => {
+    const archive = 'kb/_archive';
+    const state = 'Teams/Leads/.sync-state.json';
+    const texts = Object.fromEntries(
+      [['kb', ''], ...['2026-01-02', '2026-01-03'].map((day) => [`${archive}/${day}`, '{'])].map(([root, text]) => [`${root}/${state}`, text ?? ''])
+    );
+    const { told } = await list({ directories: { ...COPY.directories, [archive]: ['2026-01-02', '2026-01-03', '2026-01-04'] }, texts }, '');
+    expect(told.map(({ error }) => error.message)).toEqual([
+      `kb/${state} is damaged and does not say any more what it is the record of. The damaged one is kept in ${archive}/2026-01-03/${state}. The files of Leads stay, and no run brings anything new to them. Run ask-marcel-office-sync and choose Leads again.`,
+    ]);
+  });
+
   it('are not told of a folder that a person made', async () => {
     expect((await list(COPY, 'kb/Mine')).told).toStrictEqual([]);
     expect((await list(COPY, 'kb/Mine/.sync-state.json')).told).toStrictEqual([]);

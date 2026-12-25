@@ -1,7 +1,9 @@
 import { ok } from '../domain/result.ts';
-import { cursorFor, mergeCursor, serializeCursor, splitCursor } from '../domain/state-cursor.ts';
+import { restartOf } from '../domain/source-states.ts';
+import type { Restart } from '../domain/source-states.ts';
+import { cursorFor, mergeCursor, namesIn, namesKept, serializeCursor, splitCursor } from '../domain/state-cursor.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
-import { STATE_FILE_NAME } from './list-synced-sources.ts';
+import { STATE_FILE_NAME } from './state-file.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 
@@ -38,8 +40,16 @@ export const withCursorFiles = (files: Files, logger?: Logger): Files => ({
     const stateText = asText(split.state);
     const written = await files.writeText(path, stateText);
     if (!written.ok) return written;
-    const cursor = await files.writeText(cursorPathOf(path), serializeCursor(stateText, split.cursor));
+    const cursor = await files.writeText(cursorPathOf(path), serializeCursor(stateText, split.cursor, namesIn(split.state)));
     if (!cursor.ok) logger?.warn('cursor.unsaved', { path: cursor.error.path, cause: cursor.error.kind });
     return written;
   },
 });
+
+// Where a source starts again whose state is damaged, by what the state still says, or by what is kept beside it.
+export const restartAt = async (files: Pick<Files, 'readText'>, kbRoot: string, folder: string, state: string): Promise<Restart | undefined> => {
+  const said = restartOf(folder, state);
+  if (said !== undefined) return said;
+  const beside = await files.readText(`${kbRoot}/${folder}/${CURSOR_FILE_NAME}`);
+  return beside.ok ? restartOf(folder, namesKept(beside.value)) : undefined;
+};
