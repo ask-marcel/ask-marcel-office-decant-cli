@@ -15,6 +15,9 @@ export const CARRIED_MENDED: CarriedMark = { carriedMended: true };
 
 export const CUT_ASKED: CarriedMark = { cutAsked: true };
 
+// A source that this version copies from its start has nothing that an older version left.
+export const NOTHING_TO_MEND: CarriedMark = { ...CARRIED_MENDED, ...CUT_ASKED };
+
 export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMark => ({
   ...(raw['carriedMended'] === true ? CARRIED_MENDED : {}),
   ...(raw['cutAsked'] === true ? CUT_ASKED : {}),

@@ -43,14 +43,21 @@ const CONVERTER_LINE = /^(?:source|site|library|path|item_id|drive_id|last_modif
 // not to compare.
 export const isCardOver = (held: string, next: string): boolean => isOfCard(held) && !isOfCard(next);
 
+// What a mail or a day of a chat says of its messages, which another one of them changes.
+const COUNT_LINE = /^(?:message_count|messages): (\d+)$/;
+const OF_MESSAGES = /^(?:message_count|messages|last_message): /;
+
+const messagesIn = (stamp: ReadonlyArray<string>): number => Number(stamp.flatMap((line) => COUNT_LINE.exec(line)?.[1] ?? [])[0] ?? 0);
+
 // Whether a line of the stamp is not one that this tool writes there now: a property that somebody gave the note, a
 // value that is another one, a comment.
 const hasOtherStamp = (held: string, next: string): boolean => {
   if (isCardOver(held, next)) return stampOf(held).some((line) => !CARD_LINE.test(line));
   // A run that was killed between the two leaves the note of the converter.
   if (isOfCard(next) && !isOfCard(held)) return stampOf(held).some((line) => !CONVERTER_LINE.test(line));
-  const now = new Set(stampOf(next));
-  return stampOf(held).some((line) => !now.has(line) && !line.startsWith('synced_at: '));
+  const [old, now] = [stampOf(held), stampOf(next)];
+  const hasMore = messagesIn(now) > messagesIn(old);
+  return old.some((line) => !now.includes(line) && !line.startsWith('synced_at: ') && !(hasMore && OF_MESSAGES.test(line)));
 };
 
 // Lines that somebody wrote below the text go below the new one too. They do so only when the stamps agree, so that both

@@ -1,6 +1,7 @@
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { chatMembers, chatName } from '../domain/chat.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
+import { NOTHING_TO_MEND } from '../domain/mended-notes.ts';
 import type { Chat } from '../domain/chat.ts';
 import { byDay } from '../domain/chat-document.ts';
 import type { DayMessages } from '../domain/chat-document.ts';
@@ -103,13 +104,13 @@ export const chatsRoot = (kbRoot: string): string => `${kbRoot}/${CHATS_FOLDER}`
 const loadState = async (deps: SyncChatsDeps): Promise<ChatsState> => {
   const text = await deps.files.readText(`${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`);
   const parsed = text.ok ? parseJson(text.value) : undefined;
-  if (parsed?.ok !== true) return { ...emptyChatsState(), ...PICTURES_BROUGHT };
+  if (parsed?.ok !== true) return { ...emptyChatsState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
   const state = parseChatsState(parsed.value);
   if (state.ok) return state.value;
   // Left where it is and started over in memory, never written back over until a chat lands: the
   // notes on disk are the valuable half.
   deps.logger.warn('chats-state.unreadable', { cause: state.error.message });
-  return { ...emptyChatsState(), ...PICTURES_BROUGHT };
+  return { ...emptyChatsState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
 };
 
 const holds = (text: string, asked: string): boolean => text.toLowerCase().includes(asked.toLowerCase());
