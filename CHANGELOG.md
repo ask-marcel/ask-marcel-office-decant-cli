@@ -135,6 +135,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A saved mail (`.eml`) keeps each text file that it carried**, for example a `.csv`, a `.txt`, an `.ics` or an `.html` file,
   a second text, and a second file of the same name. Before, they were missing without a word. The first update asks one time for each
   saved mail of a library, a mail, a post or a chat again.
+- **A saved mail (`.eml`) keeps the first paragraph of a text that came with no header lines of its own.** Before, it was
+  missing without a word. Most mail programs write those lines.
 - **A zip that a saved mail carried has a note with the text of each file in it.** Before, that note was empty. A zip that does not
   open has a note that says so. The first update fills the empty notes from your disk.
 - **An invitation (`.ics`) in a saved mail has a note as one on any mail**: what it is called, when, where, who was asked and what

@@ -53,11 +53,20 @@ export type MimeMessage = {
 
 type Section = { readonly headers: Headers; readonly body: string };
 
+const HEADER_LINE = /^[!-9;-~]+:/m;
+
+// Words before the first empty line that hold no header are words of the message, so all of it is its body.
 const sectionOf = (raw: string): Section => {
   const found = HEADER_BREAK.exec(raw);
-  if (found === null) return { headers: [], body: raw };
-  return { headers: unfold(raw.slice(0, found.index)), body: raw.slice(found.index + found[0].length) };
+  const head = raw.slice(0, found?.index ?? 0);
+  if (found === null || !HEADER_LINE.test(head)) return { headers: [], body: raw };
+  return { headers: unfold(head), body: raw.slice(found.index + found[0].length) };
 };
+
+const EMPTY_LINE = /^\r?\n/;
+
+// A part has no headers when an empty line comes first, whatever its text looks like.
+const partOf = (raw: string): Section => (EMPTY_LINE.test(raw) ? { headers: [], body: raw.replace(EMPTY_LINE, '') } : sectionOf(raw));
 
 // The parts between one boundary and the next. Split on the delimiter as the text it is: a boundary
 // is chosen by the sending client and routinely carries `=`, `_`, `+` and `.`, which a pattern built
@@ -67,7 +76,7 @@ const splitParts = (body: string, boundary: string): ReadonlyArray<string> =>
   body
     .split(`--${boundary}`)
     .slice(1, -1)
-    .map((part) => part.replace(/^\r?\n/, ''))
+    .map((part) => part.replace(EMPTY_LINE, ''))
     .filter((part) => part.trim().length > 0);
 
 // The line end before a boundary belongs to the boundary, so the body of a part ends before it: a file
@@ -201,7 +210,7 @@ const hasWords = ({ text }: Body): boolean => text.trim().length > 0;
 // it is empty. In a `multipart/related` the first part is the message, and the others are what it shows. Anywhere else,
 // each text is a part of the message. After a first text that is empty, the others are kept as files.
 const gatherParts = (raws: ReadonlyArray<string>, kind: string): Gathered => {
-  const gathered = raws.map((raw, at) => gather(bodyOfPart(sectionOf(raw)), at + 1));
+  const gathered = raws.map((raw, at) => gather(bodyOfPart(partOf(raw)), at + 1));
   const bodies = gathered.flatMap(({ body }) => (body === undefined ? [] : [body]));
   const [first, ...others] = bodies;
   const parts = gathered.flatMap((one) => one.parts);
