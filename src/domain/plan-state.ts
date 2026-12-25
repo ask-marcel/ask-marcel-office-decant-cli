@@ -68,11 +68,13 @@ export type PlanState = {
   // of version 0.3.0.
   readonly names?: PlanNames;
   // What the board on disk still lacks, for the next run to draw it again: the names of the labels, or all of
-  // it, when the disk refused it.
+  // it, when the disk refused it. `unmended` is one that a one-time repair had to draw.
   readonly board?: BoardLack;
 } & PruneMark;
 
-export type BoardLack = 'unlabelled' | 'unwritten';
+const BOARD_LACKS = ['unlabelled', 'unwritten', 'unmended'] as const;
+
+export type BoardLack = (typeof BOARD_LACKS)[number];
 
 export type PlanStateError = { readonly kind: 'malformed'; readonly message: string };
 
@@ -132,7 +134,7 @@ export const parsePlanState = (raw: unknown): Result<PlanState, PlanStateError> 
     tasks: tasksOf(raw['tasks']),
     retry: parseAttempts(raw['retry']),
     names: parsePlanNames(raw['names']),
-    board: raw['board'] === 'unlabelled' || raw['board'] === 'unwritten' ? raw['board'] : undefined,
+    board: BOARD_LACKS.find((lack) => lack === raw['board']),
     ...pruneMarkOf(raw),
   });
 };

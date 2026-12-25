@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { FilesFake } from '../test-helpers/files-fake.ts';
-import { MEETING, SOURCES, copiesOf, holding, message, run, waiting, withoutMarks, worldOf } from '../test-helpers/repair-world.ts';
-import type { Source, World } from '../test-helpers/repair-world.ts';
+import { BUSY, MEETING, SOURCES, copiesOf, failing, givenUp, holding, message, run, waiting, worldOf } from '../test-helpers/repair-world.ts';
+import type { Refused, World } from '../test-helpers/repair-world.ts';
 
 // Each kind of fault that a repair can have, tried in each source.
 const SAYS = 'in which somebody had written';
@@ -30,7 +30,6 @@ describe('a saved mail that quotes a mail with the same subject', () => {
   }
 });
 
-const BUSY = { kind: 'throttled', message: 'busy' } as const;
 // The note of the mail, the meeting or the day itself.
 const NOTE = /\/(?:offsite|Offsite|Offsite\/2026-09-08)\.md$/;
 const DAYS = ['10', '11', '12', '13', '14', '15'];
@@ -67,23 +66,7 @@ describe('a list of files that is refused for days', () => {
   }
 });
 
-// The state of an item that version 0.3.0 gave up after three tries.
-const givenUp = (state: string): string =>
-  JSON.stringify(
-    JSON.parse(withoutMarks(state), (key, value: unknown) =>
-      typeof value === 'object' && value !== null && 'attempts' in value ? { ...value, attempts: 3, asked: undefined } : value
-    )
-  );
-
-type Refused = { readonly kind: 'throttled' | 'transient' | 'permanent'; readonly message: string };
 const REFUSED: ReadonlyArray<Refused> = [BUSY, { kind: 'transient', message: 'no answer' }, { kind: 'permanent', message: 'BadRequest: it is broken' }];
-
-const failing = (source: Source, refused: Refused): World => ({
-  ...worldOf('Yes.'),
-  mail: source.note === 'Notes.msg' ? {} : { failCalls: { attachmentMarkdown: refused, attachmentBytes: refused } },
-  drive: { failItems: { i1: refused } },
-  calendar: { ...worldOf('Yes.', [{ id: 'e1', removed: false }]).calendar, failAttachments: ['a1'] },
-});
 
 describe('a file that version 0.3.0 gave up and that comes at last', () => {
   for (const source of SOURCES.filter(({ state }) => !state.includes('SharePoint'))) {
