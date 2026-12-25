@@ -1,4 +1,5 @@
 import type { ChatsState } from './chat-state.ts';
+import { MAX_CONVERSION_ATTEMPTS } from './retry-policy.ts';
 import { unpackedArchivesIn } from './carried-mails.ts';
 import { extensionOf } from './conversion-plan.ts';
 import { withoutFrontMatter } from './front-matter.ts';
@@ -7,6 +8,7 @@ import { textOfLinked } from './link-card.ts';
 import type { AttachmentRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
 import { holdsRawHtml } from './saved-mail.ts';
 import { textOfStored } from './thread-card.ts';
+import { hasWrongLetters } from './wrong-letters.ts';
 
 // The card of a file that a message or an event carried, or that a message or a chat linked to. What a zip or a saved mail
 // unpacked into sits in a folder below, and is made whole from the disk, with the card of the zip.
@@ -23,10 +25,16 @@ export const fileOf = (card: string): string => card.slice(0, -'.md'.length);
 
 // Version 0.3.0 left a part of a file out of its card and kept nothing else that holds it: the mails that a mail
 // quoted, or the table of a CSV. A workbook is beside its card, so nothing of it is lost. Of a saved mail it lost the
-// text files, and no card shows that, so each one counts. Of one in a meeting it lost none.
+// text files, and no card shows that, so each one counts. Of one in a meeting it lost none. A table or a page that it
+// read in the wrong character set lacks its letters.
 export const lacksPart = (card: string, text: string, files: ReadonlySet<string>): boolean => {
   const losses = oldLosses(text);
-  return (extensionOf(fileOf(card)) === 'eml' && !IN_A_MEETING.test(card)) || losses.includes('quoted') || (losses.includes('table') && !files.has(fileOf(card)));
+  return (
+    (extensionOf(fileOf(card)) === 'eml' && !IN_A_MEETING.test(card)) ||
+    losses.includes('quoted') ||
+    (losses.includes('table') && !files.has(fileOf(card))) ||
+    hasWrongLetters(fileOf(card), text)
+  );
 };
 
 // How many files a saved mail brought, in the folder that has the name of its card. The note of each does not count.
@@ -36,7 +44,8 @@ const broughtBy = (card: string, held: ReadonlyArray<string>): number => {
   return new Set(held.filter((path) => path.startsWith(folder) && !path.endsWith('.md') && !path.slice(folder.length).includes('/'))).size;
 };
 
-const showsLoss = (card: string): boolean => oldLosses(card).length > 0 || [textOfStored(card), textOfLinked(card)].some(holdsRawHtml);
+const showsLoss = (card: string, text: string): boolean =>
+  oldLosses(text).length > 0 || [textOfStored(text), textOfLinked(text)].some(holdsRawHtml) || hasWrongLetters(fileOf(card), text);
 
 export type CardRead = { readonly card: string; readonly before: string; readonly now: string };
 export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: ReadonlyArray<string> };
@@ -45,8 +54,10 @@ export type HeldFiles = { readonly before: ReadonlyArray<string>; readonly now: 
 // it brought more files than before. It has no part left to open elsewhere. Other words alone are no repair, since this
 // version also names the files of each saved mail.
 export const isRepaired = ({ card, before, now }: CardRead, held: HeldFiles): boolean => {
-  const isBetter = showsLoss(before) && withoutFrontMatter(now) !== withoutFrontMatter(before);
-  return (isBetter || broughtBy(card, held.now) > broughtBy(card, held.before)) && oldLosses(now).length === 0 && largeSheets(now).length === 0;
+  const isBetter = showsLoss(card, before) && withoutFrontMatter(now) !== withoutFrontMatter(before);
+  return (
+    (isBetter || broughtBy(card, held.now) > broughtBy(card, held.before)) && oldLosses(now).length === 0 && largeSheets(now).length === 0 && !hasWrongLetters(fileOf(card), now)
+  );
 };
 
 const ATTACHED = '/_attachments/';
@@ -118,6 +129,7 @@ export const chatsAskedAgain = (state: ChatsState, cards: ReadonlySet<string>): 
               {
                 ...filed,
                 hash: '',
+                again: true as const,
                 versions: withoutVersions(filed.versions, filed.links, cut),
               },
             ] as const,
@@ -143,3 +155,15 @@ export const chatsAskedAgain = (state: ChatsState, cards: ReadonlySet<string>): 
     retry,
   };
 };
+
+// The days of the chats that version 0.3.0 gave up for a file, marked as the ones that this version writes again.
+export const chatsGivenUp = (state: ChatsState): ChatsState => ({
+  ...state,
+  chats: Object.fromEntries(
+    Object.entries(state.chats).map(([chatId, chat]) => {
+      if ((state.retry?.[chatId]?.attempts ?? 0) < MAX_CONVERSION_ATTEMPTS) return [chatId, chat] as const;
+      const days = Object.entries(chat.days).map(([day, filed]) => [day, filed.hash === '' ? { ...filed, again: true as const } : filed] as const);
+      return [chatId, { ...chat, days: Object.fromEntries(days) }] as const;
+    })
+  ),
+});

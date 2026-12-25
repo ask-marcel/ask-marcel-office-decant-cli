@@ -1,7 +1,7 @@
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { safeRelPath } from './kb-path.ts';
 import type { SafeRelPath } from './kb-path.ts';
-import { THREAD_FORM, attachmentOf, linkedOf, mapOf, retryOf, threadOf } from './mail-state.ts';
+import { THREAD_FORM, attachmentOf, linkedOf, mapOf, retryOf, threadsOf } from './mail-state.ts';
 import type { AttachmentRecord, LinkedRecord, RetryRecord, ThreadRecord } from './mail-state.ts';
 import { picturesMarkOf } from './brought-pictures.ts';
 import type { PicturesMark } from './brought-pictures.ts';
@@ -77,7 +77,7 @@ export const parseGroupState = (raw: unknown): Result<GroupState, GroupStateErro
     version: GROUP_STATE_VERSION,
     source: { kind: 'group', id: readString(source, 'id') ?? '', name: readString(source, 'name') ?? '' },
     lastRun: readString(raw, 'lastRun') ?? '',
-    threads: mapOf(raw['threads'], threadOf),
+    threads: threadsOf(raw),
     linked: mapOf(raw['linked'], linkedOf),
     attachments: mapOf(raw['attachments'], attachmentOf),
     retry: mapOf(raw['retry'], retryOf),

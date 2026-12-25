@@ -3,6 +3,8 @@ import { contentMark, parseMarks } from './item-change.ts';
 import type { Marks } from './item-change.ts';
 import { freePath, safeSegment } from './kb-path.ts';
 import { stringList } from './mail-state.ts';
+import { againOf } from './repair-mark.ts';
+import type { Mark } from './repair-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { compareText } from './utilities/compare-text.ts';
@@ -30,6 +32,9 @@ export type EventRecord = {
   readonly subject: string;
   readonly outputs: ReadonlyArray<string>;
   readonly owed?: true;
+  // A repair of what an older version left writes this again, and did not yet. It counts only while the event is owed, and
+  // the record of a written note has none.
+  readonly again?: Mark;
   // What the note says of its series, as it was written. Absent from an event of no series, and from
   // one written before notes linked their series.
   readonly series?: SeriesNote;
@@ -106,7 +111,7 @@ const recordOf = (entry: Record<string, unknown>): EventRecord => {
     lastModified: readString(entry, 'lastModified') ?? '',
     subject: readString(entry, 'subject') ?? '',
     outputs: stringList(entry['outputs']),
-    ...(entry['owed'] === true ? { owed: true } : {}),
+    ...(entry['owed'] === true ? { owed: true, ...againOf(entry) } : {}),
     ...seriesNoteOf(entry['series']),
     ...(marks === undefined ? {} : { marks }),
   };

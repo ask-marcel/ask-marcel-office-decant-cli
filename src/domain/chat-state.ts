@@ -10,6 +10,8 @@ import { carriedMarkOf } from './mended-notes.ts';
 import type { CarriedMark } from './mended-notes.ts';
 import { pruneMarkOf, prunedAway } from './prune-mark.ts';
 import type { PruneMark } from './prune-mark.ts';
+import { againOf } from './repair-mark.ts';
+import type { Mark } from './repair-mark.ts';
 import type { Result } from './result.ts';
 import { err, ok } from './result.ts';
 import { isLeftAlone, parseAttempts } from './retry-ledger.ts';
@@ -41,6 +43,9 @@ export type DayRecord = {
   readonly links?: Readonly<Record<string, string>>;
   readonly versions?: Readonly<Record<string, string>>;
   readonly ids?: Readonly<Record<string, string>>;
+  // A repair of what an older version left writes this again, and did not yet. It counts only while the day waits for a file, and
+  // the record of a written note has none.
+  readonly again?: Mark;
 };
 
 // One chat already filed. The folder is kept as first given, whatever the chat is renamed to, and the
@@ -113,6 +118,7 @@ const dayOf = (entry: Record<string, unknown>): DayRecord => ({
   links: namesOf(entry['links']),
   versions: namesOf(entry['versions']),
   ...(isRecord(entry['ids']) ? { ids: namesOf(entry['ids']) } : {}),
+  ...(readString(entry, 'hash') ? {} : againOf(entry)),
 });
 
 const KINDS: ReadonlyArray<ChatKind> = ['oneOnOne', 'group', 'meeting'];

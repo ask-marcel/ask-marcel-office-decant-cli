@@ -49,5 +49,14 @@ export const owingEventFiles = (state: CalendarState, lost: ReadonlyMap<string, 
     if (missing === undefined) return carried;
     const { name, reason } = missing;
     const entry = { attempts: MAX_CONVERSION_ATTEMPTS, version: record.lastModified, name: `${record.subject}/${name}`, reason, asked: LONG_AGO };
-    return { ...carried, events: { ...carried.events, [id]: { ...record, owed: true } }, retry: recordAttempt(carried.retry, id, carried.retry?.[id] ?? entry) };
+    return { ...carried, events: { ...carried.events, [id]: { ...record, owed: true, again: true } }, retry: recordAttempt(carried.retry, id, carried.retry?.[id] ?? entry) };
   }, state);
+
+// The events that version 0.3.0 gave up for a file, marked as the ones that this version writes again. `unlisted` names
+// the events of that version only.
+export const eventsGivenUp = (state: CalendarState): CalendarState => {
+  const isGiven = (id: string, record: EventRecord): boolean =>
+    record.owed === true && state.unlisted?.includes(id) === true && (state.retry?.[id]?.attempts ?? 0) >= MAX_CONVERSION_ATTEMPTS;
+  const given = Object.entries(state.events).flatMap(([id, record]) => (isGiven(id, record) ? [[id, { ...record, again: true as const }] as const] : []));
+  return given.length === 0 ? state : { ...state, events: { ...state.events, ...Object.fromEntries(given) } };
+};
