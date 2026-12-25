@@ -854,7 +854,7 @@ downloads no file for this.
 | pptx | markdown for the text, plus a PDF of the slides (markdown alone when the source will not render it) |
 | ppt, rtf | a PDF, plus markdown read back from it |
 | pdf | the original, plus markdown holding its text layer |
-| ics | one markdown record of the meeting: what it is called, when, where, who was asked |
+| ics | one markdown record of each meeting and task: what it is called, when, where, who was asked, what it says |
 | url | one markdown file linking where the shortcut goes, when that is a web address |
 | eml | a folder: the message as markdown, and every file it carried taken out of the base64 it travelled in |
 | zip | a folder that holds the archive and one markdown file for each document in it (a zip attached to a message also gets a manifest with the text of each file) |
@@ -896,9 +896,12 @@ kind nothing can read keeps the file and loses only the text.
 
 A meeting invitation is read rather than kept. What survives is the summary, the time exactly as the
 invitation states it (no timezone is converted, since there is no zone database here to do it with),
-the location, the organiser, everyone asked, the recurrence rule, and whether the invitation is a
-cancellation. What goes is the block of daylight-saving rules, the vendor properties, and the
-description, which repeats the mail the invitation rode in on.
+the location, the organiser, everyone asked, the recurrence rule, whether the invitation is a
+cancellation, how long it lasts, the days that a series leaves out, the link, the attachments, the
+comments, the categories and the description. A file that is inside the invitation is named, and its
+content is not in the note. A task of a calendar file is there too, with its days and its status.
+What goes is the block of daylight-saving rules, the reminders, the journal entries (`VJOURNAL`) and
+the vendor properties.
 
 ### Pictures and scanned PDF files
 
@@ -1440,7 +1443,7 @@ file to convert it under the time limit and does not keep them, so there is no P
 the way a mail attachment has. A picture and a `.zip` on an invitation give no text of their own:
 each is left out and named in the report as such.
 ask-marcel-office-sync also reads an invitation (`.ics`) that an event carried, as it does for a mail. The file
-shows the subject, the time, the location, the organizer and the attendees.
+shows the subject, the time, the location, the organizer, the attendees and the other fields of a mailed invitation.
 The first run walks the whole calendar and writes the events starting on or after the kept day, and
 every recurring series whatever day it began (see How far back). The cursor moves only once every
 event the delta reported has landed.

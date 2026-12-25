@@ -149,6 +149,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **The comments, headers, footers and deleted tracked text of an Office file are in more notes.** A note of a library or of
   a mail always had them. Now they are also in the note of a file in a group inbox post, in a zip and in a saved mail. A note
   that is already written gets this when the file changes.
+- **The note of a calendar file (`.ics`) has more of what a person wrote in it.** Now it also gives the description, the link,
+  the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they
+  were missing without a word, and the file is not kept. A note that is already written gets this when
+  the file changes.
 - **The note of a web page over 1 MB says what it lacks.** Such a page is too large to keep its form, so the addresses of
   its links and the texts of its pictures are not in the note. Before, nothing said so. A page inside an Outlook file
   (`.msg`) or an attached mail still says nothing. A note that is already written gets the sentence when the file changes.
