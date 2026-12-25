@@ -29,7 +29,6 @@ import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import { sourceLabel } from '../domain/sync-state.ts';
 import { threadIdOf } from '../domain/thread-id.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import { isBefore, widens } from '../domain/sync-window.ts';
 import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import { saveStateWith } from './paced-states.ts';
@@ -49,6 +48,7 @@ import type { Repairs } from './repairs.ts';
 import { markAfter } from '../domain/repair-mark.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import { busyThread } from './render-thread.ts';
 import type { RenderThread, RenderedThread } from './render-thread.ts';
 import { folderFor, threadFoldersOn, writtenBefore } from './thread-folders.ts';
@@ -107,18 +107,12 @@ const failed = (step: string, cause: string, message: string): Result<never, Ste
 
 export const groupRoot = (kbRoot: string, name: string): string => `${kbRoot}/${groupRootName(name)}`;
 
-const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary): Promise<GroupState> => {
-  const text = await deps.files.readText(path);
-  if (!text.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
-  const state = parseGroupState(parsed.value);
-  if (state.ok) return state.value;
-  // A state this code cannot read is left where it is and started over in memory, never written
-  // back over: the documents on disk are the valuable half, and a run that cannot read its own
-  // notes should re-file them rather than delete what it cannot account for.
-  deps.logger.warn('group-state.unreadable', { group: group.id, cause: state.error.message });
-  return { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
+// A state this code cannot use is left where it is and started over in memory, never written back over: the documents
+// on disk are the valuable half, and a run that cannot use its own notes should re-file them rather than delete what
+// it cannot account for.
+const loadState = async (deps: SyncGroupDeps, path: string, group: GroupSummary): Promise<Result<GroupState, StepError>> => {
+  const held = await readState(deps.files, path, parseGroupState, ({ message }) => deps.logger.warn('group-state.unreadable', { group: group.id, cause: message }));
+  return held.ok ? ok(held.value ?? { ...emptyGroupState(group.id, group.name), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND }) : held;
 };
 
 // Newest first is how Graph answers, so everything above the watermark is what this run has not
@@ -473,7 +467,9 @@ export const createSyncGroup =
   (deps: SyncGroupDeps): SyncGroup =>
   async (input) => {
     const root = groupRoot(deps.kbRoot, input.group.name);
-    const state = withinReach(await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group), input.since);
+    const held = await loadState(deps, `${root}/${GROUP_STATE_FILE}`, input.group);
+    if (!held.ok) return held;
+    const state = withinReach(held.value, input.since);
     const listed = await deps.reader.threads(input.group.id);
     if (!listed.ok) return refusedStep('listThreads', listed.error);
     const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, root, linkingThreads(state.threads));

@@ -43,7 +43,6 @@ import { clearAttempt, gaveUpNotes, givenUpNotes, isGivenUp, lastAsked, nextAtte
 import { dayOfRun, isBusy, isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import { partsOf, reachingBack } from '../domain/prune-mark.ts';
 import { cutsFor } from '../domain/zone-cuts.ts';
 import type { ZoneCut } from '../domain/zone-cuts.ts';
@@ -58,6 +57,7 @@ import { recordAll } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import { letGo, setAside } from './put-aside.ts';
 import { refusedAccess } from './thread-links.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
@@ -101,16 +101,13 @@ const failed = (step: string, cause: string, message: string): Result<never, Ste
 
 export const chatsRoot = (kbRoot: string): string => `${kbRoot}/${CHATS_FOLDER}`;
 
-const loadState = async (deps: SyncChatsDeps): Promise<ChatsState> => {
-  const text = await deps.files.readText(`${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`);
-  const parsed = text.ok ? parseJson(text.value) : undefined;
-  if (parsed?.ok !== true) return { ...emptyChatsState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
-  const state = parseChatsState(parsed.value);
-  if (state.ok) return state.value;
-  // Left where it is and started over in memory, never written back over until a chat lands: the
-  // notes on disk are the valuable half.
-  deps.logger.warn('chats-state.unreadable', { cause: state.error.message });
-  return { ...emptyChatsState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
+// A state of another version is left where it is and started over in memory, never written back over until a chat
+// lands: the notes on disk are the valuable half.
+const loadState = async (deps: SyncChatsDeps): Promise<Result<ChatsState, StepError>> => {
+  const held = await readState(deps.files, `${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`, parseChatsState, ({ message }) =>
+    deps.logger.warn('chats-state.unreadable', { cause: message })
+  );
+  return held.ok ? ok(held.value ?? { ...emptyChatsState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND }) : held;
 };
 
 const holds = (text: string, asked: string): boolean => text.toLowerCase().includes(asked.toLowerCase());
@@ -440,7 +437,9 @@ const cutNotes = (deps: SyncChatsDeps, loaded: ChatsState, state: ChatsState, mi
 export const createSyncChats =
   (run: SyncChatsDeps): SyncChats =>
   async (input) => {
-    const loaded = await loadState(run);
+    const held = await loadState(run);
+    if (!held.ok) return held;
+    const loaded = held.value;
     const deps: SyncChatsDeps = { ...run, lastRun: loaded.lastRun };
     const unknown = unknownChatZones(loaded);
     if (unknown.length > 0) return unknownZone(unknown);
