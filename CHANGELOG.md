@@ -226,8 +226,14 @@ line under `Unreleased` in the same pull request. A release gives that section t
   UTF-16. Before, an accent in such a CSV or HTML file became `�`, a UTF-16 table became letters with gaps, and a text
   or an XML file was refused. This is for a file by itself, wherever it comes from, and for a file in a saved email
   (`.eml`). A CSV or a text in another set, for example Windows-1251 or GBK, is read as Windows-1252, and its letters
-  are then wrong. A file inside a zip, a `.msg` or an attached mail is still read as UTF-8. A file that is already in the
-  copy is read again when it changes at the source.
+  are then wrong. A file inside a zip, a `.msg` or an attached mail is still read as UTF-8. If you used 0.3.0, the
+  first update asks one time again for each CSV and HTML file whose note has such wrong letters, and for each text or XML
+  file of a library that 0.3.0 refused, but not for one of a meeting. The notes of a file inside a zip, a `.msg` or an
+  attached mail stay as they are.
+- **The repairs of the first update keep what you wrote into a note.** This is for all of them: large tables, quoted
+  mails, saved mails, wrong letters, refused texts, and a wrong day of a Planner task. When you wrote into a note, a
+  copy of it goes to `_archive/` first, and the report says how many, and where. Lines that you added below the end of
+  the text also stay in the new note.
 - **A picture of a notebook page that Microsoft 365 refuses is named, and is asked for again.** Before, the note kept an
   address in place of the picture for good, with no word in the report. Now the note says under its title how many
   pictures are missing and why, the report names the page as failed, and the next runs ask for it again. A picture with no access, or that
