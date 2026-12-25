@@ -1,9 +1,9 @@
 // Bun has no primitive for directories: `Bun.file(dir).exists()` answers "is a file", and there is
-// no rename. `node:fs/promises` takes those calls, the removal of a folder a move left empty, and the
+// no rename and no flush. `node:fs/promises` takes those calls, the removal of a folder a move left empty, and the
 // removal of a run folder past its days kept, and the append to a change file with what takes a failed
 // one back, which the Bun file API cannot do: the boundary carve-out in rule 20. Every file read,
 // write and removal below stays on the Bun file API.
-import { appendFile, mkdir, readdir, rename, rm, rmdir, stat, truncate } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, rename, rm, rmdir, stat, truncate } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { WINDOWS_PATH_LIMIT } from '../domain/kb-path.ts';
 import type { Result } from '../domain/result.ts';
@@ -25,24 +25,30 @@ const lengthNote = (path: string, platform: string): string => {
 const writeFailed = (path: string, error: unknown, platform: string, refused = path): Result<never, FilesError> =>
   err({ kind: 'write-failed', path, message: `${formatError(error)}${lengthNote(refused, platform)}` });
 
-const readTextAt = async (path: string): Promise<Result<string, FilesError>> => {
-  const file = Bun.file(path);
-  if (!(await file.exists())) return err({ kind: 'not-found', path, message: `no such file: ${path}` });
+const codeOf = (error: unknown): string => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '');
+
+// Only these say that nothing is there. Any other answer (no rights, a file that another program holds, a fault of the
+// disk) is a refusal: taken for "not there", a sync would start again from nothing over what the disk still has.
+const NOT_THERE = new Set(['ENOENT', 'ENOTDIR']);
+
+const readFailed = (path: string, error: unknown, missing: string): Result<never, FilesError> =>
+  NOT_THERE.has(codeOf(error)) ? err({ kind: 'not-found', path, message: missing }) : err({ kind: 'read-failed', path, message: formatError(error) });
+
+const readAt = async <T>(path: string, read: () => Promise<T>): Promise<Result<T, FilesError>> => {
   try {
-    return ok(await file.text());
+    return ok(await read());
   } catch (error) {
-    return err({ kind: 'read-failed', path, message: formatError(error) });
+    return readFailed(path, error, `no such file: ${path}`);
   }
 };
 
-const readBytesAt = async (path: string): Promise<Result<Uint8Array, FilesError>> => {
-  const file = Bun.file(path);
-  if (!(await file.exists())) return err({ kind: 'not-found', path, message: `no such file: ${path}` });
-  try {
-    return ok(await file.bytes());
-  } catch (error) {
-    return err({ kind: 'read-failed', path, message: formatError(error) });
-  }
+const readTextAt = async (path: string): Promise<Result<string, FilesError>> => readAt(path, async () => Bun.file(path).text());
+
+const readBytesAt = async (path: string): Promise<Result<Uint8Array, FilesError>> => readAt(path, async () => Bun.file(path).bytes());
+
+const existsAt = async (path: string): Promise<Result<boolean, FilesError>> => {
+  const there = await readAt(path, async () => (await stat(path)).isFile());
+  return !there.ok && there.error.kind === 'not-found' ? ok(false) : there;
 };
 
 const listDirectoryNamesAt = async (path: string): Promise<Result<ReadonlyArray<string>, FilesError>> => {
@@ -50,7 +56,7 @@ const listDirectoryNamesAt = async (path: string): Promise<Result<ReadonlyArray<
     const entries = await readdir(path, { withFileTypes: true });
     return ok(entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
   } catch (error) {
-    return err({ kind: 'not-found', path, message: formatError(error) });
+    return readFailed(path, error, formatError(error));
   }
 };
 
@@ -63,13 +69,36 @@ const besideOf = (path: string): string => `${path}.~${crypto.randomUUID().slice
 const HELD = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_TRIES = 5;
 
-const codeOf = (error: unknown): string => (typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '');
+const flushAt = async (path: string): Promise<void> => {
+  const file = await open(path, 'r+');
+  try {
+    await file.datasync();
+  } finally {
+    await file.close();
+  }
+};
 
-// The rename and the wait between its tries, passed in so a test can hold a file open the way
-// another program does on Windows.
-export type Renaming = { readonly rename: (from: string, to: string) => Promise<void>; readonly sleep: (ms: number) => Promise<void> };
+// The flush, the rename and the wait between its tries, passed in so a test can hold a file open the way
+// another program does on Windows, or fill the disk.
+export type Renaming = {
+  readonly rename: (from: string, to: string) => Promise<void>;
+  readonly sleep: (ms: number) => Promise<void>;
+  readonly flush?: (path: string) => Promise<void>;
+};
 
 const ON_DISK: Renaming = { rename, sleep: async (ms) => Bun.sleep(ms) };
+
+// What a flush says when the content did not reach the disk. Some disks know no flush, and a virus scanner can hold the
+// new file for a moment: the file is as good there as it was without one.
+const NOT_KEPT = new Set(['EIO', 'ENOSPC', 'EDQUOT']);
+
+const flushed = async ({ flush = flushAt }: Renaming, path: string): Promise<void> => {
+  try {
+    await flush(path);
+  } catch (error) {
+    if (NOT_KEPT.has(codeOf(error))) throw error;
+  }
+};
 
 // The same, with a look in front of each rename: a write and a move put their file in its place by a rename.
 export const renamingAfter = (before: () => Promise<void>): Renaming => ({
@@ -91,12 +120,14 @@ const renameOver = async (io: Renaming, from: string, to: string, tries: number)
 };
 
 // Written beside its place, then renamed over it, so a run stopped halfway leaves the old file or the
-// new one, never half of one. Bun.write creates the parent folders on its own, so only a move needs
+// new one, never half of one. The content is flushed first: after a power cut, a disk that kept the rename and not
+// the content would leave an empty file under the good name. Bun.write creates the parent folders on its own, so only a move needs
 // one made first.
 const write = async (io: Renaming, path: string, contents: string | Uint8Array, platform: string): Promise<Result<void, FilesError>> => {
   const beside = besideOf(path);
   try {
     await Bun.write(beside, contents);
+    await flushed(io, beside);
     await renameOver(io, beside, path, RENAME_TRIES);
     return ok(undefined);
   } catch (error) {
@@ -134,7 +165,9 @@ const removeEmptied = async (from: string, to: string): Promise<void> => {
 // A move never takes the place of a file already there. What stands in the way belongs to another
 // item, and a move refused is tried again by a later run, where a file written over is gone.
 const moveTo = async (io: Renaming, from: string, to: string, platform: string): Promise<Result<void, FilesError>> => {
-  if (await Bun.file(to).exists()) return err({ kind: 'write-failed', path: to, message: `a file is already at ${to}` });
+  const held = await existsAt(to);
+  if (!held.ok) return err({ kind: 'write-failed', path: to, message: `${held.error.message}${lengthNote(to, platform)}` });
+  if (held.value) return err({ kind: 'write-failed', path: to, message: `a file is already at ${to}` });
   try {
     await mkdir(dirname(to), { recursive: true });
     await renameOver(io, from, to, RENAME_TRIES);
@@ -219,5 +252,5 @@ export const createBunFiles = (platform: string = process.platform, io: Renaming
   writeText: async (path, content) => write(io, path, content, platform),
   writeBytes: async (path, bytes) => write(io, path, bytes, platform),
   move: async (from, to) => moveTo(io, from, to, platform),
-  exists: async (path) => ok(await Bun.file(path).exists()),
+  exists: existsAt,
 });
