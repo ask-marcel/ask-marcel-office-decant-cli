@@ -20,9 +20,10 @@ export type Repairs = {
   readonly copied: (copy: string) => void;
   // The copies since the last start. A source that is stopped never ends, so they are read while it still works.
   readonly copies: () => ReadonlyArray<string>;
-  // The first day folder of the archive that the prune at the end of this run leaves. Known before the first source starts.
-  readonly keepArchiveFrom: (day: string) => void;
-  readonly staysInArchive: (folder: string) => boolean;
+  // The first day folder of the archive that the prune at the end of this run leaves, and what tells of a file there that a
+  // later run deletes, since an earlier prune could not. Both are known before the first source starts.
+  readonly keepArchiveFrom: (day: string, canDelete?: (path: string) => Promise<boolean>) => void;
+  readonly staysInArchive: (folder: string, copy: string) => Promise<boolean>;
   // Starts a source with nothing left of the one before.
   readonly restart: () => void;
 };
@@ -35,6 +36,7 @@ export const createRepairs = (): Repairs => {
   const reasons = new Set<string>();
   const copies: string[] = [];
   let firstKept = '';
+  let isDeleted: ((path: string) => Promise<boolean>) | undefined;
   return {
     name: (paths, said = []) => {
       for (const reason of said) reasons.add(reason);
@@ -50,10 +52,11 @@ export const createRepairs = (): Repairs => {
       copies.push(copy);
     },
     copies: () => copies,
-    keepArchiveFrom: (day) => {
+    keepArchiveFrom: (day, canDelete) => {
       firstKept = day;
+      isDeleted = canDelete;
     },
-    staysInArchive: (folder) => folder >= firstKept,
+    staysInArchive: async (folder, copy) => folder >= firstKept && (await isDeleted?.(copy)) !== true,
     restart: () => {
       named.clear();
       held.clear();

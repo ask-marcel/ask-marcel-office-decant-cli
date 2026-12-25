@@ -1015,8 +1015,10 @@ source changed, as before, so keep your own remarks in a file of your own.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
-When a copy is already in `_archive/` from an earlier day, no second one is made, except when the prune of the same run
-deletes that day: then a new copy comes first. A prune counts its days from the day on which the run started.
+When a copy is already in `_archive/` from an earlier day, no second one is made, except when a prune deletes that one
+now or still has to: then a new copy comes first. The copy keeps the day on which it was made, so a prune can delete it
+sooner after the note is written: fetch your words soon, or keep a longer time. A prune counts its days from the day on
+which the run started.
 
 ask-marcel-office-sync gets the pictures of a Word document and of an Excel workbook only. ask-marcel-office-sync keeps a PDF
 adjacent to its markdown, and it makes a PDF from a deck. Thus the pictures of a PDF and of a deck are

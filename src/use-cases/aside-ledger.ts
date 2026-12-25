@@ -25,8 +25,16 @@ export type StuckFiles = () => Promise<StuckReport>;
 // What a run gets from the ledger: the files it writes through, which keep the ledger in step with
 // what lands on disk, where its sources write down the files they let go that would not move under the
 // archive, where a prune writes down the files it could not delete, the retry at the start of the run,
-// and what the report of the run names.
-export type AsideLedgerRun = { readonly files: Files; readonly writeDown: WriteDown; readonly owesDelete: WriteDown; readonly retry: RetryAside; readonly stuck: StuckFiles };
+// what the report of the run names, and whether a later run can delete a file: one that is owed a delete, or any when the
+// ledger does not read, since nobody knows then.
+export type AsideLedgerRun = {
+  readonly files: Files;
+  readonly writeDown: WriteDown;
+  readonly owesDelete: WriteDown;
+  readonly retry: RetryAside;
+  readonly stuck: StuckFiles;
+  readonly canDelete: (path: string) => Promise<boolean>;
+};
 
 const ledgerPath = (kbRoot: string): string => `${kbRoot}/${ASIDE_LEDGER_NAME}`;
 
@@ -204,5 +212,10 @@ export const createAsideLedger = (files: Files, deps: AsideLedgerDeps): AsideLed
     return unreadable === undefined ? { files: named } : { files: named, unreadable };
   };
 
-  return { files: through, writeDown: async (missed) => owing(missed), owesDelete: async (missed) => owing(missed, 'delete'), retry, stuck };
+  const canDelete = async (path: string): Promise<boolean> => {
+    await loaded();
+    return unreadable !== undefined || held[path]?.action === 'delete';
+  };
+
+  return { files: through, writeDown: async (missed) => owing(missed), owesDelete: async (missed) => owing(missed, 'delete'), retry, stuck, canDelete };
 };
