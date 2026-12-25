@@ -14,8 +14,8 @@ export type Before = { readonly note: string; readonly isKept: boolean };
 export type Repairs = {
   readonly name: (paths: ReadonlyArray<string>, reasons?: ReadonlyArray<string>, safe?: ReadonlyArray<SafeText>) => void;
   // The notes of a source whose record is lost: all of it is read again, and nobody knows which note holds the words of a
-  // person. It holds for the whole run.
-  readonly rereads: (folder: string) => void;
+  // person. It holds for the whole run. `isPart`: the folder is the one of a library or a channel.
+  readonly rereads: (folder: string, isPart?: boolean) => void;
   readonly isNamed: (path: string) => boolean;
   // The note has this text on the disk now, and no word of a person is in this text alone.
   readonly makeSafe: (path: string, text: string) => void;
@@ -42,13 +42,17 @@ export type Repairs = {
 
 const NOTE = '.md';
 
-// A page that the tool draws from all the others, as `_index.md`: nothing of it is lost when it is drawn again.
-const isNote = (path: string): boolean => path.endsWith(NOTE) && !path.slice(path.lastIndexOf('/') + 1).startsWith('_');
+// A page that the tool draws from all the others: nothing of it is lost when it is drawn again. It is in the folder of
+// the source, or in the one of a library, a channel or a chat. Any other file with such a name came from the source.
+const DRAWN: ReadonlySet<string> = new Set(['_index.md', '_members.md', '_board.md', '_org-chart.md', '_sync-report.md']);
+const isDrawn = (place: ReadonlyArray<string>, isPart: boolean): boolean => DRAWN.has(place.at(-1) ?? '') && place.length <= (isPart ? 1 : 2);
 
 export const createRepairs = (): Repairs => {
   const named = new Set<string>();
   const texts = new Map<string, string>();
-  const folders: string[] = [];
+  const folders: { readonly start: string; readonly isPart: boolean }[] = [];
+  const isReread = (path: string): boolean =>
+    path.endsWith(NOTE) && folders.some(({ start, isPart }) => path.startsWith(start) && !isDrawn(path.slice(start.length).split('/'), isPart));
   const held = new Map<string, Before>();
   const reasons = new Set<string>();
   const copies: string[] = [];
@@ -68,10 +72,10 @@ export const createRepairs = (): Repairs => {
     },
     isSafe: (path, text) => texts.get(path) === textHash(text),
     safeText: (path) => texts.get(path),
-    rereads: (folder) => {
-      folders.push(`${folder}/`);
+    rereads: (folder, isPart = false) => {
+      folders.push({ start: `${folder}/`, isPart });
     },
-    isNamed: (path) => named.has(path) || (isNote(path) && folders.some((folder) => path.startsWith(folder))),
+    isNamed: (path) => named.has(path) || isReread(path),
     reasons: () => [...reasons],
     before: (path) => held.get(path),
     remember: (path, before) => {

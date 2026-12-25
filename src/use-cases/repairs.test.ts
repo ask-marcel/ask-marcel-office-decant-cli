@@ -83,4 +83,14 @@ describe('what a run says of the old notes that it copied', () => {
   it('is nothing for a source that stopped with an error', async () => {
     expect(await createSyncRepaired({ repairs: createRepairs(), kbRoot: 'kb', sync: async (): Promise<Result<SourceRun, string>> => err('busy') })({})).toEqual(err('busy'));
   });
+
+  it('of a source that is read whole again are all but the pages that the tool draws, by their names and places', () => {
+    const repairs = createRepairs();
+    repairs.rereads('kb/Teams/Leads');
+    const drawn = ['_index.md', '_members.md', '_board.md', '_org-chart.md', '_sync-report.md'].flatMap((page) => [page, `General/${page}`]);
+    expect(drawn.filter((path) => repairs.isNamed(`kb/Teams/Leads/${path}`))).toStrictEqual([]);
+    const notes = ['_plan.pdf.md', 'General/_plan.pdf.md', 'General/2026/_index.md', 'General/a.md'];
+    expect(notes.filter((path) => repairs.isNamed(`kb/Teams/Leads/${path}`))).toEqual(notes);
+    expect(['kb/Teams/Leads/a.pdf', 'kb/Teams/Leads-2/a.md'].map((path) => repairs.isNamed(path))).toEqual([false, false]);
+  });
 });
