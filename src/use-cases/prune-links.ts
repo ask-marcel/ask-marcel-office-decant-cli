@@ -34,12 +34,19 @@ export const linkHolders = async (deps: TaskPruneDeps, gone: ReadonlySet<string>
   const mailRoot = `${deps.kbRoot}/Mailbox`;
   const mailbox = await readLinks(deps, `${mailRoot}/${MAIL_STATE_FILE}`, parseMailboxState);
   const chats = await readLinks(deps, `${chatsRoot(deps.kbRoot)}/${CHATS_STATE_FILE}`, parseChatsState);
-  const listed = await deps.sources();
+  // A group inbox whose record is refused or damaged is not in the list, and nobody knows what its threads link to.
+  let isUnread = false;
+  const listed = await deps.sources(({ kind }) => {
+    if (kind === 'group') isUnread = true;
+  });
+  if (!listed.ok || isUnread) return undefined;
   const groups = await Promise.all(
-    (listed.ok ? listed.value.filter((source) => source.kind === 'group') : []).map(async (source) => {
-      const root = await rootHeld(deps, source, 'group');
-      return { root, read: await readLinks(deps, `${root}/${GROUP_STATE_FILE}`, parseGroupState) };
-    })
+    listed.value
+      .filter((source) => source.kind === 'group')
+      .map(async (source) => {
+        const root = await rootHeld(deps, source, 'group');
+        return { root, read: await readLinks(deps, `${root}/${GROUP_STATE_FILE}`, parseGroupState) };
+      })
   );
   if (mailbox === undefined || chats === undefined || groups.some((group) => group.read === undefined)) return undefined;
   const days = Object.values(chats.state?.chats ?? {}).flatMap((chat) => Object.values(chat.days).map((day) => ({ note: relativeTo(deps.kbRoot, day.file), links: day.links })));

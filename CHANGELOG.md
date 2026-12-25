@@ -316,6 +316,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   `update --prune-older-than <days>` keeps them too: before, a new number without `--prune-skip` dropped the kept list, and the
   same run pruned those sources. Only what you name again changes, and `--prune-older-than off` still takes everything away.
   A report or an agenda that cannot be read is not written over.
+  A prune keeps the files of a library while the record of a group inbox cannot be read or is damaged, since a thread can link
+  to them: before, it did not look at that group inbox and deleted them.
 - **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
   forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
   read again, and the report says so. Known limits: a note that a prune deleted can come back, and a note of something
