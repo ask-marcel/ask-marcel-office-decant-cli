@@ -16,6 +16,10 @@ const pagesIn = (disk: FilesFake, folder: string): Readonly<Record<string, strin
       .toSorted(([one], [other]) => one.localeCompare(other))
   );
 
+// A line that the tool did not draw stays in a board as the words of a person. So an old board shows a card by its old name.
+const OLD_PAGE = 'an old page\n';
+const olderPage = (path: string, text: string): string => (path.endsWith('/_board.md') ? text.replace('[Book](<To do/Book.md>)', '[Old name](<To do/Old name.md>)') : OLD_PAGE);
+
 // One note of the source is owed again: the record says another version of it, and the pages show an old line.
 const owing = ({ folder }: (typeof COPIED)[number]): FilesFake => {
   const disk = withFolders(copyOf(MADE));
@@ -24,7 +28,7 @@ const owing = ({ folder }: (typeof COPIED)[number]): FilesFake => {
     .replaceAll(/"(?:fingerprint|cTag|lastModified|hash)": "[^"]*"/g, (field) => `${field.slice(0, -1)} old"`)
     .replaceAll(/"lastMessageAt": "[^"]*"/g, '"lastMessageAt": "2026-09-01T00:00:00Z"');
   disk.written.set(state, older);
-  for (const path of Object.keys(pagesIn(disk, folder))) disk.written.set(path, 'an old page\n');
+  for (const [path, text] of Object.entries(pagesIn(disk, folder))) disk.written.set(path, olderPage(path, text));
   return disk;
 };
 
@@ -34,7 +38,7 @@ describe('the pages of a source', () => {
       const whole = owing(source);
       await update(whole);
       const right = pagesIn(whole, source.folder);
-      expect(Object.values(right)).not.toContain('an old page\n');
+      expect(Object.values(right).filter((text) => text === OLD_PAGE || text.includes('Old name'))).toStrictEqual([]);
 
       let isKilled = true;
       for (let most = 1; most < 200; most += 1) {
@@ -51,6 +55,21 @@ describe('the pages of a source', () => {
     });
   }
 
+  it('of a plan leave one spare copy of the old board at most, when the run was killed before it drew the new one', async () => {
+    const [plan] = COPIED.filter(({ name }) => name === 'a plan');
+    if (plan === undefined) throw new Error('no plan');
+    const old = owing(plan).written.get(`${plan.folder}/_board.md`) ?? '';
+    const spare: Array<ReadonlyArray<string>> = [];
+    for (let most = 1; most < 8; most += 1) {
+      const disk = owing(plan);
+      await update(killedAfter(disk, most).files).catch(() => undefined);
+      await update(disk, NEXT_DAY);
+      spare.push([...disk.written].filter(([path]) => path.startsWith('kb/_archive/') && path.endsWith('/_board.md')).map(([, text]) => text));
+    }
+    expect(spare.filter((copies) => copies.length > 0).length).toBeGreaterThan(0);
+    expect(spare.filter((copies) => copies.length > 1 || copies.some((text) => text !== old))).toStrictEqual([]);
+  });
+
   it('of the people that will not write is written by the next run', async () => {
     const [people] = COPIED.filter(({ name }) => name === 'the people');
     if (people === undefined) throw new Error('no people');
@@ -58,7 +77,7 @@ describe('the pages of a source', () => {
     const chart = `${people.folder}/_org-chart.md`;
     const writeText: FilesFake['writeText'] = async (path, text) => (path === chart ? err({ kind: 'write-failed', path, message: 'EBUSY: locked' }) : disk.writeText(path, text));
     await update({ ...disk, writeText });
-    expect(disk.written.get(chart)).toBe('an old page\n');
+    expect(disk.written.get(chart)).toBe(OLD_PAGE);
 
     await update(disk);
     expect(disk.written.get(chart)).toContain('Jane Doe');
