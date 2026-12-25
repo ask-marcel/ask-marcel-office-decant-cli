@@ -13,6 +13,13 @@ export const refusedState = (path: string, error: FilesError): StepError => ({
   message: `${path} cannot be read (${error.message}). Another program can have it open, or you have no right to read it. Nothing of this source was changed, and the next run tries again.`,
 });
 
+// A folder of the copy that the disk refuses: what is in it is not known, which is not the same as nothing.
+export const refusedFolder = (error: FilesError): StepError => ({
+  step: 'listFolder',
+  cause: error.kind,
+  message: `${error.path} cannot be read (${error.message}). You can have no right to read it, or its disk is not there. Nothing in it was changed, and the next run tries again.`,
+});
+
 // What a source recorded before. Nothing when it has no state yet. A state that is there and that the disk refuses stops
 // the source: taken for none, it would be written over. `unusable` is told of a text that is no state of this version.
 export const readState = async <S>(

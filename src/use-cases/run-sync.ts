@@ -19,7 +19,8 @@ import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import { followTodoLists } from '../domain/todo-follow.ts';
 import type { HeldSource } from '../domain/todo-follow.ts';
 import { todoRootName } from '../domain/todo-state.ts';
-import type { ListSyncedSources } from './list-synced-sources.ts';
+import type { ListSyncedSources, UnusableSource } from './list-synced-sources.ts';
+import { safeSegment } from '../domain/kb-path.ts';
 import type { DriveReader, DriveReaderError, DriveSummary, SiteSummary } from './ports/drive-reader.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Prompt } from './ports/prompt.ts';
@@ -261,6 +262,7 @@ const syncOneTeam = async (deps: RunSyncDeps, input: RunSyncInput, team: TeamSum
     })
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(team.name, summary.value.summary, input.dryRun));
+  showRemark(deps, team.name, summary);
   return summary;
 };
 
@@ -318,6 +320,7 @@ const syncThePeople = async (deps: RunSyncDeps, input: RunSyncInput): Promise<Re
   deps.logger.info('people.started', {});
   const summary = await synced(input, async (files) => deps.syncPeople({ concurrency: input.concurrency, dryRun: input.dryRun, ...files }));
   if (summary.ok) deps.prompt.show(deps.view.summary(PEOPLE_NAME, summary.value.summary, input.dryRun));
+  showRemark(deps, PEOPLE_NAME, summary);
   return summary;
 };
 
@@ -512,8 +515,14 @@ const updateItems = (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy, { 
   return [...STANDING.flatMap(({ kind }) => ofKind(kind)), ...refused, ...EACH.flatMap(ofKind)];
 };
 
+// A source of the copy whose record cannot be used is named as one that failed, in each run until it can be.
+const unusableItem = ({ kind, folder, name, error }: UnusableSource): Item => ({ source: { kind, id: `folder:${folder}`, name }, step: async () => err(error) });
+
+const isIn = ({ kind, name }: UnusableSource, source: ChosenSource): boolean => source.kind === kind && safeSegment(source.name) === name;
+
 const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: FirstCopy): Promise<RunOutcome> => {
-  const known = await deps.listSyncedSources();
+  const unusable: UnusableSource[] = [];
+  const known = await deps.listSyncedSources((one) => unusable.push(one));
   if (!known.ok) return known;
   await tellPeopleByOrder(deps, input, known.value);
   tellPeopleNotTaken(deps, input, known.value);
@@ -523,7 +532,9 @@ const updateEverything = async (deps: RunSyncDeps, input: RunSyncInput, copy: Fi
   // To Do still owes its list, or gives none to this person: it was asked above, on the days it is asked.
   const owed = copy.held().asked.some((one) => one.kind === 'todo');
   const holding: Holding = owed ? { held: inside, refused: [] } : await withTodoLists(deps, input, inside);
-  return runInTurn(deps, copy, updateItems(deps, input, copy, holding), false, asked.value.ran);
+  const items = updateItems(deps, input, copy, holding);
+  const beside = unusable.filter((one) => isTaken(input, one.kind) && !items.some(({ source }) => isIn(one, source))).map(unusableItem);
+  return runInTurn(deps, copy, [...items, ...beside], false, asked.value.ran);
 };
 
 type AskedAgain = { readonly ran: ReadonlyArray<SourceRun> };
@@ -669,6 +680,7 @@ const syncTheNotebook = async (deps: RunSyncDeps, input: RunSyncInput, notebook:
     })
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(notebook.name, summary.value.summary, input.dryRun));
+  showRemark(deps, notebook.name, summary);
   return summary;
 };
 
@@ -676,6 +688,7 @@ const syncTheLists = async (deps: RunSyncDeps, input: RunSyncInput, site: SiteRe
   deps.logger.info('lists.started', { site: site.id });
   const summary = await synced(input, async (files) => deps.syncLists({ site, concurrency: input.concurrency, dryRun: input.dryRun, ...files }));
   if (summary.ok) deps.prompt.show(deps.view.summary(summary.value.source, summary.value.summary, input.dryRun));
+  showRemark(deps, site.name, summary);
   return summary;
 };
 
@@ -1056,6 +1069,7 @@ const syncTheTodoList = async (deps: RunSyncDeps, input: RunSyncInput, list: Tod
     })
   );
   if (summary.ok) deps.prompt.show(deps.view.summary(list.name, summary.value.summary, input.dryRun));
+  showRemark(deps, list.name, summary);
   return summary;
 };
 
