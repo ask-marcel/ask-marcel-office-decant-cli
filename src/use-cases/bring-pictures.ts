@@ -43,8 +43,8 @@ export type BringPicturesDeps = {
   readonly localImages: (path: string) => Promise<Result<ReadonlyArray<EmbeddedImage>, DriveReaderError>>;
 };
 
-// `written` is the files below the card, and `refused` why the disk did not take one, which a later run
-// tries again. A file that cannot be read is left as it is: another read of it gives the same.
+// `written` is the files below the card, and `refused` why the disk did not take one or did not give the card, which a
+// later run tries again. A file that cannot be read is left as it is: another read of it gives the same.
 type Done = { readonly written: ReadonlyArray<string>; readonly refused?: string; readonly tooLarge?: true };
 
 // The pictures of a larger file take more than half a gigabyte of memory at one time. It is named, and left.
@@ -98,7 +98,8 @@ const SAID = 'Not all of it was read: ';
 
 const bringOne = async (deps: BringPicturesDeps, one: Pictureless): Promise<Done> => {
   const card = await deps.files.readText(one.card);
-  if (!card.ok || card.value.includes(SAID)) return NOTHING;
+  if (!card.ok) return card.error.kind === 'not-found' ? NOTHING : refusedBy(card.error);
+  if (card.value.includes(SAID)) return NOTHING;
   return one.kind === 'pdf' ? ofPdf(deps, one, card.value) : withPictures(deps, one, card.value);
 };
 
