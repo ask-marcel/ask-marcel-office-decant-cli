@@ -106,7 +106,7 @@ const FULL: Result<never, FilesError> = { ok: false, error: { kind: 'write-faile
 
 export const copiesOf = (files: FilesFake): ReadonlyArray<string> => [...files.written].filter(([path]) => path.includes('/_archive/')).map(([, text]) => text);
 
-const archiveDays = (files: FilesFake): ReadonlyArray<string> => [...new Set([...files.written.keys()].flatMap((path) => /^kb\/_archive\/([^/]+)\//.exec(path)?.[1] ?? []))];
+export const archiveDays = (files: FilesFake): ReadonlyArray<string> => [...new Set([...files.written.keys()].flatMap((path) => /^kb\/_archive\/([^/]+)\//.exec(path)?.[1] ?? []))];
 
 type Built = Pick<ReturnType<typeof buildDeps>, 'runSync' | 'runPrune'> & { readonly shown: ReadonlyArray<string> };
 
@@ -261,7 +261,7 @@ const marked = (state: string): string =>
 
 export const waiting = async (source: Source): Promise<{ readonly files: FilesFake; readonly path: string; readonly held: string }> => {
   // A card with a refusal, which nothing but the mark tells from one of this version.
-  const one = await holding(source, (note) => note.replace(/\n\nYes\.[^]*/, ' throttled: busy\n\nAsk Ben\n'));
+  const one = await holding(source, (note) => note.replace(/\n\n(?:<html><body><p>)?Yes\.[^]*/, ' throttled: busy\n\nAsk Ben\n'));
   const state = JSON.parse(marked(one.files.written.get(source.state) ?? ''));
   const entry = { attempts: 3, asked: '1970-01-01', version: 'v', name: 'a', reason: 'throttled: busy', newest: message.received };
   const ids = Object.keys(state.threads ?? state.events ?? state.chats);
@@ -271,3 +271,23 @@ export const waiting = async (source: Source): Promise<{ readonly files: FilesFa
 };
 
 export const isMarked = (files: FilesFake, source: Source): boolean => (files.written.get(source.state) ?? '').includes('"again": ');
+
+// The state of an item that version 0.3.0 gave up after three tries.
+export const givenUp = (state: string): string =>
+  JSON.stringify(
+    JSON.parse(withoutMarks(state), (key, value: unknown) =>
+      typeof value === 'object' && value !== null && 'attempts' in value ? { ...value, attempts: 3, asked: undefined } : value
+    )
+  );
+
+export type Refused = { readonly kind: 'throttled' | 'transient' | 'permanent'; readonly message: string };
+
+export const BUSY: Refused = { kind: 'throttled', message: 'busy' };
+
+// The file does not come, and Microsoft gives this reason.
+export const failing = (source: Source, refused: Refused): World => ({
+  ...worldOf('Yes.'),
+  mail: source.note === 'Notes.msg' ? {} : { failCalls: { attachmentMarkdown: refused, attachmentBytes: refused } },
+  drive: { failItems: { i1: refused } },
+  calendar: { ...worldOf('Yes.', [{ id: 'e1', removed: false }]).calendar, failAttachments: ['a1'] },
+});

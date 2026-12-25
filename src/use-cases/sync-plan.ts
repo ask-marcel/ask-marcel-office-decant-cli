@@ -83,7 +83,7 @@ export type SyncPlanDeps = {
   readonly lastTries?: LastTries;
   readonly lastRun?: string;
   // Where the notes are named that a one-time repair writes again.
-  readonly repairs?: Pick<Repairs, 'name'>;
+  readonly repairs?: Pick<Repairs, 'name' | 'isNamed'>;
 };
 
 // `formerTitle` is the title the plan's files were written under, when update finds it renamed since.
@@ -350,7 +350,8 @@ const notesToMend = (state: PlanState, work: ReadonlyArray<DetailedWriting>, nam
     if (record === undefined || record.file !== planned.file || showsId(record, names.people)) return [];
     return record.fingerprint === taskFingerprint(read.task, read.details, labelsOf(read.task, names.labels.names)) ? [record.file] : [];
   });
-  return gone === 0 && files.length > 0 && files.length === work.length ? [...files, board] : files;
+  const isMended = gone === 0 && files.length > 0 && files.length === work.length;
+  return isMended || state.board === 'unmended' ? [...files, board] : files;
 };
 
 const writePages = async (
@@ -396,10 +397,11 @@ const writeBoard = async (
       assignees: assigneesOf(read.task, names.people.names),
       link: planned.file.slice(roots.root.length + 1),
     }));
-  const written = await deps.files.writeText(`${roots.root}/${BOARD_FILE}`, renderPlanBoard({ plan: input.plan, rows, syncedAt: deps.clock.nowIso() }));
+  const board = `${roots.root}/${BOARD_FILE}`;
+  const written = await deps.files.writeText(board, renderPlanBoard({ plan: input.plan, rows, syncedAt: deps.clock.nowIso() }));
   if (!written.ok) {
     deps.logger.warn('board.failed', { cause: written.error.kind });
-    return 'unwritten';
+    return deps.repairs?.isNamed(board) === true ? 'unmended' : 'unwritten';
   }
   return !names.labels.known && entries.some(({ read }) => read.task.labels.length > 0) ? 'unlabelled' : undefined;
 };
@@ -422,6 +424,11 @@ const finish = async (deps: SyncPlanDeps, input: SyncPlanInput, roots: Roots, be
   await writeReport(deps, input, roots.root, input.plan.title, done.summary, notes);
   return ok({ id: input.plan.id, kind: KIND, source: input.plan.title, summary: done.summary, notes });
 };
+
+// What the board lacks before the first card is written. A run that is stopped before the board leaves the words in it to
+// the next one.
+const lackBefore = ({ repairs }: SyncPlanDeps, roots: Roots, state: PlanState): BoardLack | undefined =>
+  repairs?.isNamed(`${roots.root}/${BOARD_FILE}`) === true ? 'unmended' : state.board;
 
 // A task whose details could not be read is named as a failure for three runs, then given up on, and named
 // again on each day that asked for it in vain. The names are counted the same way.
@@ -449,7 +456,7 @@ type Board = {
 // Drawn when something on it changed, when it lacks what is known now, or when it shows a person by id whose
 // name is known now. Answers with what it lacks after that.
 const redrawBoard = async ({ deps, input, roots, entries, buckets, names }: Board, changed: boolean, lack: BoardLack | undefined): Promise<BoardLack | undefined> => {
-  const curable = lack === 'unwritten' || (lack === 'unlabelled' && names.labels.known);
+  const curable = lack === 'unwritten' || lack === 'unmended' || (lack === 'unlabelled' && names.labels.known);
   if (changed || curable || (await boardShowsId(deps.files, `${roots.root}/${BOARD_FILE}`, names.people))) return writeBoard(deps, input, roots, entries, buckets, names);
   return lack;
 };
@@ -486,7 +493,8 @@ export const createSyncPlan =
     const owing = unreadNames(input.plan, plan.value.tasks, labels, people);
     deps.progress.start(work.length, input.plan.title);
     deps.repairs?.name(notesToMend(state, work, names, gone.length, `${roots.root}/${BOARD_FILE}`));
-    const opening = triedReadsOf(state, entries, names, owing, today);
+    const lack = lackBefore(deps, roots, state);
+    const opening = triedReadsOf({ ...state, board: lack }, entries, names, owing, today);
     const written = await writePages(deps, input, roots, opening, work, names);
     deps.progress.done();
     if (!written.ok) return written;
@@ -501,7 +509,7 @@ export const createSyncPlan =
     // A task whose details were refused by this run still has its card, and the board is drawn again with it; a plan that
     // moved draws it in its new folder. A name that was refused changes nothing on it.
     const changed = work.length + gone.length + unreadTasks(entries.map((entry) => entry.read)).length;
-    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former), state.board);
+    const board = await redrawBoard({ deps, input, roots, entries, buckets: plan.value.buckets, names }, boardOwed(changed, state, former), lack);
     const finished = await finish(deps, input, roots, state, { ...done, state: { ...done.state, board } });
     if (finished.ok && former !== undefined) await leaveFolder(deps, former);
     return finished;
