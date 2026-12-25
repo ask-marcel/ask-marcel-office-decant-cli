@@ -151,7 +151,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   that is already written gets this when the file changes.
 - **The note of a calendar file (`.ics`) has more of what a person wrote in it.** Now it also gives the description, the link,
   the attachments, the comments, the categories, the length, the days that a series leaves out and the tasks. Before, they
-  were missing without a word, and the file is not kept. A note that is already written gets this when
+  were missing without a word, and the file is not kept. When the mail or the event that brought it surely has the
+  same text, the note says so and does not give it again. A note that is already written gets this when
   the file changes.
 - **The note of a web page over 1 MB says what it lacks.** Such a page is too large to keep its form, so the addresses of
   its links and the texts of its pictures are not in the note. Before, nothing said so. A page inside an Outlook file

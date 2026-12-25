@@ -62,6 +62,8 @@ export type ConvertAttachmentInput = {
   // What an embedded email already rendered to. It arrives ready because the caller had to render it
   // to know its content address, an item attachment having no bytes of its own to take one from.
   readonly rendered?: string;
+  // The text of the message that carried it, which an invitation often says again.
+  readonly mail?: string;
   // The thread has a card of this file from an earlier write, which may hold more than this reading.
   readonly held?: boolean;
 };
@@ -367,11 +369,11 @@ const writeArchiveEntries = async (context: Context, folder: string, archivePath
 
 // An invitation is read rather than kept. The library has no iCalendar parser and passes the file
 // through as text, which is where the reading starts: a handful of fields out of a file that is
-// otherwise daylight-saving rules, vendor properties, and a description repeating the mail itself.
+// otherwise daylight-saving rules, vendor properties, and often the text of the mail itself again.
 const asCalendar = async (context: Context): Promise<AttachmentOutcome> => {
   const passed = await context.deps.reader.attachmentMarkdown(context.input.messageId, context.input.attachment.id);
   if (!passed.ok) return failure(passed.error);
-  const read = renderCalendar(passed.value);
+  const read = renderCalendar(passed.value, context.input.mail);
   const written = await writeMarkdown(context, context.input.stamp, read.length === 0 ? NO_TEXT_NOTE : read);
   return written.ok ? converted_(written.value) : failure(written.error);
 };

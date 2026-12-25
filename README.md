@@ -898,10 +898,11 @@ A meeting invitation is read rather than kept. What survives is the summary, the
 invitation states it (no timezone is converted, since there is no zone database here to do it with),
 the location, the organiser, everyone asked, the recurrence rule, whether the invitation is a
 cancellation, how long it lasts, the days that a series leaves out, the link, the attachments, the
-comments, the categories and the description. A file that is inside the invitation is named, and its
-content is not in the note. A task of a calendar file is there too, with its days and its status.
-What goes is the block of daylight-saving rules, the reminders, the journal entries (`VJOURNAL`) and
-the vendor properties.
+comments, the categories and the description. When the mail or the event that the invitation came
+with surely has the same description, the note says so and does not give it again. A file that is
+inside the invitation is named, and its content is not in the note. A task of a calendar file is
+there too, with its days and its status. What goes is the block of daylight-saving rules, the
+reminders, the journal entries (`VJOURNAL`) and the vendor properties.
 
 ### Pictures and scanned PDF files
 

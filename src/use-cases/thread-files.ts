@@ -172,7 +172,7 @@ type Placing = {
 const UNREAD = 'unread';
 
 // One file as a message carried it, and the name it was written under before, when it was.
-type Arrival = { readonly messageId: string; readonly attachment: MailAttachment; readonly recorded?: string; readonly address?: ReadAddress };
+type Arrival = { readonly messageId: string; readonly attachment: MailAttachment; readonly recorded?: string; readonly address?: ReadAddress; readonly mail: string };
 
 // A name is held once for the thread, however many files ask for it.
 const reserve = (placing: Placing, name: string): string => {
@@ -253,6 +253,7 @@ const freshOf = (place: FilePlace, placing: Placing, arrived: Arrived, seen: Att
   const asName = seen?.name ?? renewed ?? reserve(placing, freshName(place, placing, named));
   return {
     messageId: arrival.messageId,
+    mail: arrival.mail,
     attachment: named.attachment,
     sentAs: arrival.attachment.name,
     stamp: arrived.stamp,
@@ -328,6 +329,8 @@ const freshName = (place: FilePlace, placing: Placing, arrival: Arrival): string
 // A content no store holds yet, and what is known of it by the time it is converted.
 type Fresh = {
   readonly messageId: string;
+  // The text of the message that carried it.
+  readonly mail: string;
   readonly attachment: MailAttachment;
   // The name the sender gave it, which the report names it by, as the card and the message index do.
   readonly sentAs: string;
@@ -342,13 +345,13 @@ type Fresh = {
 // Converted once, then recorded in the store it belongs to: the mailbox's for a picture, the
 // thread's for anything else.
 const convertFresh = async (deps: FileDeps, place: FilePlace, into: Record<string, AttachmentRecord>, fresh: Fresh): Promise<Placed> => {
-  const { messageId, attachment, sentAs, stamp, asName, hash, inline, rendered, held } = fresh;
+  const { messageId, mail, attachment, sentAs, stamp, asName, hash, inline, rendered, held } = fresh;
   const folder = inline ? `${place.mailboxRoot}/${INLINE_FOLDER}` : `${place.here}/${ATTACHMENTS_FOLDER}`;
   // A shared folder needs names that cannot collide across every thread that writes into it, which
   // is what the content address gives. Inside one thread only a same-name-different-content pair
   // needs separating, and a number says that more plainly than ten hex.
   const storedAs = inline ? disambiguateSegment(attachment.name, hash) : asName;
-  const outcome = await deps.convertAttachment({ messageId, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline, held });
+  const outcome = await deps.convertAttachment({ messageId, mail, attachment, folder, stamp, maxBytes: place.maxBytes, asName: storedAs, rendered, textOnly: inline, held });
   if (outcome.kind === 'skipped') return { asName, paths: [], skipped: { path: sentAs, reason: skipReason(outcome.reason, place.maxBytes, attachment.name) } };
   if (outcome.kind === 'failed') return { asName, paths: [], failed: { path: sentAs, reason: outcome.reason } };
   into[hash] = { name: storedAs, paths: outcome.outputs, primary: outcome.primary, media: outcome.media, ...(outcome.lost === undefined ? {} : { lost: outcome.lost }) };
@@ -426,7 +429,7 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
   const { attachment, arrival } = carrying;
   // Named as this write named it already, for a message held twice, as a mail copied to two folders.
   const recorded = tally.names[arrival] ?? place.names?.[arrival];
-  const placed = await placeAttachment(deps, place, placing, { messageId: carrying.messageId, attachment, recorded, address: carrying.address }, stamp);
+  const placed = await placeAttachment(deps, place, placing, { messageId: carrying.messageId, mail: carrying.mail, attachment, recorded, address: carrying.address }, stamp);
   addAll(tally.paths, placed.paths);
   // Dropped entirely, and not reported: a file nothing can read, named by a machine id, is the
   // decoration a sharing notification is built from. It gets no card and no line in the thread,
@@ -443,7 +446,7 @@ const placeCarried = async (deps: FileDeps, place: FilePlace, placing: Placing, 
 };
 
 // A file as one message carried it, and the arrival it is known by.
-type Carrying = { readonly messageId: string; readonly attachment: MailAttachment; readonly arrival: string; readonly address?: ReadAddress };
+type Carrying = { readonly messageId: string; readonly mail: string; readonly attachment: MailAttachment; readonly arrival: string; readonly address?: ReadAddress };
 
 // A message with the files it carries, or what refused their list.
 type Listed = { readonly part: ThreadPart; readonly carried: Result<ReadonlyArray<Carrying>, MailReaderError> };
@@ -460,7 +463,7 @@ const listFiles = async (deps: FileDeps, place: FilePlace, part: ThreadPart): Pr
     // An attached mail is read here, before a file is placed, and not a second time.
     const read = attachment.kind === 'item' && attachment.size <= place.maxBytes;
     const address = read ? await addressOf(deps, message.id, attachment) : undefined;
-    carried.push({ messageId: message.id, attachment, arrival: arrivalOf(message, attachment.name, nth), address });
+    carried.push({ messageId: message.id, mail: part.body, attachment, arrival: arrivalOf(message, attachment.name, nth), address });
   }
   return { part, carried: ok(carried) };
 };

@@ -212,6 +212,27 @@ describe('writing what an event carried as a document of its own', () => {
     expect(written).not.toContain('<p>');
   });
 
+  it('an invitation that says what its event says does not say it again, and its link to join is the one of the event', () => {
+    const words = 'for the year and the two days';
+    const said = (text: string): string =>
+      renderEventAttachment({
+        event: { ...event, body: `<div><p>Agenda:</p><ul><li>Venue</li><li>Budget ${words}</li></ul></div>` },
+        name: 'invite.ics',
+        contentType: 'text/calendar',
+        size: 300,
+        text: `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDESCRIPTION:${text}\r\nEND:VEVENT`,
+        syncedAt: '2026-09-11T14:00:00Z',
+      }).split('## Meeting\n\n')[1] ?? '';
+    const rule = '_'.repeat(80);
+    const joining = (url: string): string => `\\n${rule}\\nJoin: ${url}\\n${rule}`;
+    const same = '_The mail or the event that it came with has the same text._\n';
+
+    expect(said(`Agenda:\\n- Venue\\n- Budget ${words}`)).toBe(same);
+    expect(said(`Agenda:\\n- Venue\\n- Food ${words}`)).toBe(`Agenda:\n- Venue\n- Food ${words}\n`);
+    expect(said(`Agenda:\\n- Venue\\n- Budget ${words}${joining(event.joinUrl)}`)).toBe(same);
+    expect(said(`Agenda:\\n- Venue\\n- Budget ${words}${joining('https://teams.microsoft.com/meet/9')}`)).toContain('Online meeting: https://teams.microsoft.com/meet/9');
+  });
+
   // A calendar file can hold a task, a free-busy block or only its time zones, and no meeting.
   it('an invitation an event carried that holds no meeting says that no text could be read', () => {
     const zonesAlone = ['BEGIN:VCALENDAR', 'BEGIN:VTIMEZONE', 'TZID:Europe/Paris', 'END:VTIMEZONE', 'END:VCALENDAR'].join('\r\n');
