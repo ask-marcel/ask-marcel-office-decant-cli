@@ -2,7 +2,7 @@ import { channelIndexPage } from '../domain/channel-index.ts';
 import { INDEX_FILE } from '../domain/index-page.ts';
 import { safeSegment } from '../domain/kb-path.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
-import { withPruneMark } from '../domain/prune-mark.ts';
+import { partsOf, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import { teamUnits, withoutPosts } from '../domain/prune-team.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import { parseTeamState, serializeTeamState } from '../domain/team-state.ts';
@@ -42,7 +42,7 @@ const teamPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: str
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.channels).some((channel) => Object.values(channel.posts).some((record) => record.file === file)),
       commit: async (pruned, owed) => {
-        current = withPruneMark(withoutPosts(current, pruned), limit, owed);
+        current = withPruneMark(withReachNoted(withoutPosts(current, pruned), partsOf(current.channels), deps.reach), limit, owed);
         return saveState(deps.files, path, serializeTeamState(current));
       },
       indexes: async (pruned) => writeChannelPages(deps, root, current, pruned),

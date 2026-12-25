@@ -4,7 +4,7 @@ import { safeSegment } from '../domain/kb-path.ts';
 import { libraryIndexPage } from '../domain/library-index.ts';
 import { libraryUnits, withoutItems } from '../domain/prune-library.ts';
 import type { LinkHolders } from '../domain/prune-library.ts';
-import { withPruneMark } from '../domain/prune-mark.ts';
+import { partsOf, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { SiteState } from '../domain/site-state.ts';
 import { serializeSiteState } from '../domain/site-state.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
@@ -37,7 +37,7 @@ const libraryPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: 
     owed: current.pruneOwed ?? [],
     holds: (file) => Object.values(current.drives).some((drive) => Object.values(drive.items).some((entry) => entry.outputs.includes(file))),
     commit: async (pruned, owed) => {
-      current = withPruneMark(withoutItems(current, pruned), limit, owed);
+      current = withPruneMark(withReachNoted(withoutItems(current, pruned), partsOf(current.drives), deps.reach), limit, owed);
       return saveState(deps.files, path, serializeSiteState(current));
     },
     indexes: async () => writeLibraryPages(deps, root, current),

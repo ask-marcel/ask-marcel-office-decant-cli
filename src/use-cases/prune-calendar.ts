@@ -3,7 +3,7 @@ import type { CalendarState } from '../domain/calendar-state.ts';
 import { CALENDAR_NAME, parseCalendarState, serializeCalendarState, withoutEvent } from '../domain/calendar-state.ts';
 import { calendarUnits } from '../domain/prune-calendar.ts';
 import type { PruneUnit } from '../domain/prune-mail.ts';
-import { withPruneMark, withoutAge } from '../domain/prune-mark.ts';
+import { withoutAge, withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import { clearAttempt } from '../domain/retry-ledger.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
 import { readState, saveState } from './prune-mailbox.ts';
@@ -48,7 +48,7 @@ export const calendarPrunes = async (deps: SourcePruneDeps, limit: string): Prom
       owed: loaded.pruneOwed ?? [],
       holds: (file) => Object.values(current.events).some((record) => [record.file, ...record.outputs].includes(file)),
       commit: async (pruned, owed) => {
-        current = withPruneMark(withoutEvents(current, pruned), limit, owed);
+        current = withPruneMark(withReachNoted(withoutEvents(current, pruned), { [current.source.id]: current.since }, deps.reach), limit, owed);
         return saveState(deps.files, path, serializeCalendarState(current));
       },
       indexes: async (pruned) => agendaWithout(deps, pruned),
