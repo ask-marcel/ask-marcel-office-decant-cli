@@ -59,8 +59,8 @@ describe('reading a file on the disk the way a library file is read', () => {
 
     expect(recorded.map((call) => call.params)).toEqual([
       { path: 'kb/Venue.msg', includeMetadata: 'true', keepQuoted: 'true' },
-      { path: 'kb/Venue.eml', keepQuoted: 'true' },
-      { path: 'kb/Files.zip', keepQuoted: 'true' },
+      { path: 'kb/Venue.eml', includeMetadata: 'true', keepQuoted: 'true' },
+      { path: 'kb/Files.zip', includeMetadata: 'true', keepQuoted: 'true' },
     ]);
   });
 
@@ -107,7 +107,7 @@ describe('reading a file on the disk the way a library file is read', () => {
     const { reader, recorded } = readerFor({ 'convert-local-file-to-markdown': ok({ text: 'Member' }) });
 
     expect(await reader.localMarkdown('C:/scratch/member.docx')).toEqual({ ok: true, value: 'Member' });
-    expect(recorded).toEqual([{ name: 'convert-local-file-to-markdown', params: { path: 'C:/scratch/member.docx' }, local: true }]);
+    expect(recorded).toEqual([{ name: 'convert-local-file-to-markdown', params: { path: 'C:/scratch/member.docx', includeMetadata: 'true' }, local: true }]);
   });
 
   it('the members of an archive come back with their text', async () => {

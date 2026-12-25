@@ -154,7 +154,18 @@ describe('reading a group inbox through the ask-marcel library', () => {
     await from({ '@odata.type': '#microsoft.graph.itemAttachment', name: 'Re: Venue' }).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'a1');
     await from({ '@odata.type': '#microsoft.graph.fileAttachment', name: 'Venue.msg', base64: 'AQI=' }).attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'a1');
 
-    expect(asked).toEqual([{ groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', attachmentId: 'a1', keepQuoted: 'true' }, { keepQuoted: 'true' }]);
+    expect(asked).toEqual([
+      { groupId: '0d3b-group', threadId: 'AAQkAD-thread', postId: 'AAMkAD-post', attachmentId: 'a1', includeMetadata: 'true', keepQuoted: 'true' },
+      { includeMetadata: 'true', keepQuoted: 'true' },
+    ]);
+  });
+
+  it('a file that Graph converts is asked for with its comments and headers too', async () => {
+    const { reader, recorded } = readerFor({ 'convert-group-post-attachment-to-markdown': [ok({ text: '# Agenda' })] });
+
+    await reader.attachmentMarkdown('0d3b-group|AAQkAD-thread|AAMkAD-post', 'a1');
+
+    expect(recorded[0]?.params['includeMetadata']).toBe('true');
   });
 
   it('a file attached to a post is converted in a child process, and an embedded email still by Graph', async () => {
@@ -178,7 +189,7 @@ describe('reading a group inbox through the ask-marcel library', () => {
 
     expect(await reader.attachmentMarkdown(ref, 'att-file')).toEqual({ ok: true, value: '# Pre-read' });
     expect(await reader.attachmentMarkdown(ref, 'att-item')).toEqual({ ok: true, value: '# Agenda' });
-    expect(children).toEqual([{ text: 'PK word', name: 'Pre-read.docx', params: {} }]);
+    expect(children).toEqual([{ text: 'PK word', name: 'Pre-read.docx', params: { includeMetadata: 'true' } }]);
     expect(recorded.map((call) => call.name)).toEqual(['get-group-post-attachment', 'get-group-post-attachment', 'convert-group-post-attachment-to-markdown']);
   });
 

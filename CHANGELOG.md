@@ -146,6 +146,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **What a note leaves out of a file is said in plain words.** This is for a sheet of more than 50,000 cells, and for a
   picture, an old PowerPoint file or a scanned PDF inside a zip or a saved mail. Before, the note named options and commands
   that this tool does not have. A note that is already written gets this when it is written again.
+- **The comments, headers, footers and deleted tracked text of an Office file are in more notes.** A note of a library or of
+  a mail always had them. Now they are also in the note of a file in a group inbox post, in a zip and in a saved mail. A note
+  that is already written gets this when the file changes.
 - **The note of a web page over 1 MB says what it lacks.** Such a page is too large to keep its form, so the addresses of
   its links and the texts of its pictures are not in the note. Before, nothing said so. A page inside an Outlook file
   (`.msg`) or an attached mail still says nothing. A note that is already written gets the sentence when the file changes.

@@ -94,12 +94,12 @@ export const createGroupReaderFromCall = (call: MarcelCall, convertBytes?: Conve
     attachmentMarkdown: async (ref, attachmentId) =>
       forPost(ref, async (parts) => {
         const params = { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId };
-        if (convertBytes === undefined) return attachedText('convert-group-post-attachment-to-markdown', params);
+        if (convertBytes === undefined) return attachedText('convert-group-post-attachment-to-markdown', { ...params, includeMetadata: 'true' });
         const raw = await call('get-group-post-attachment', params);
         if (!raw.ok) return raw;
         const file = fileAttachmentOf(raw.value);
-        if (file === undefined) return attachedText('convert-group-post-attachment-to-markdown', { ...params, ...KEEP_QUOTED });
-        return textFrom(await convertBytes(file.bytes, file.name, quotedPart(file.name)));
+        if (file === undefined) return attachedText('convert-group-post-attachment-to-markdown', { ...params, includeMetadata: 'true', ...KEEP_QUOTED });
+        return textFrom(await convertBytes(file.bytes, file.name, { includeMetadata: 'true', ...quotedPart(file.name) }));
       }),
     attachmentBytes: async (ref, attachmentId) =>
       forPost(ref, (parts) => bytesOf('get-group-post-attachment', { groupId: parts.groupId, threadId: parts.threadId, postId: parts.postId, attachmentId })),
