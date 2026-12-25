@@ -1041,9 +1041,11 @@ its later tries keep your words in the same way. In such a case a note that you 
 ask-marcel-office-sync makes one when it is not sure. One thing is not covered: a note that such a stopped or refused
 try made for the first time. When you write into it before the next try, that try can write it over with no copy.
 
-This holds for these repairs only. When a mail, a meeting, a file or a plan changes at its source, an ordinary `update`
-writes its note over, with no copy of what you wrote into it, as version 0.3.0 did. So keep your own remarks in a file
-of your own.
+This holds for these repairs only. When a mail, a meeting, a plan, a page of a notebook, a SharePoint list or a person
+changes at its source, an ordinary `update` writes its note over, with no copy of what you wrote into it, as version
+0.3.0 did. A new message in a thread or a change of a meeting can also write over the note of each of its files. A
+document of a library, a To Do task, a post of a channel and a day of a chat leave their earlier version in `_archive/`.
+So keep your own remarks in a file of your own.
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
