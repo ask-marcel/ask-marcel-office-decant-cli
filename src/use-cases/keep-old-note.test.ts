@@ -249,6 +249,7 @@ describe('the text of a note that is safe to write over', () => {
     const later = NEW.replace('last_modified: 1', 'last_modified: 1\nsynced_at: 2026-12-25T10:00:00Z');
     const before = later.replace('T10', 'T09');
     expect(await after(before, later)).toBe(textHash(before));
+    expect(await after(`${before}\nAsk Ben\n`, later)).toBe(textHash(`${before}\nAsk Ben\n`));
   });
 
   it('is not one that the disk did not take', async () => {

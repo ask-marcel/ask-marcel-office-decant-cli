@@ -1014,7 +1014,8 @@ tag, and another title, of a web page that 0.3.0 left as it is written.
 
 When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
 its later tries keep your words in the same way. In such a case a note that you did not write into can get a copy too:
-ask-marcel-office-sync makes one when it is not sure.
+ask-marcel-office-sync makes one when it is not sure. One thing is not covered: a note that such a stopped or refused
+try made for the first time. When you write into it before the next try, that try can write it over with no copy.
 
 This holds for these repairs only. When a mail, a meeting, a file or a plan changes at its source, an ordinary `update`
 writes its note over, with no copy of what you wrote into it, as version 0.3.0 did. So keep your own remarks in a file

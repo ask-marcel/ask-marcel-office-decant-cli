@@ -112,6 +112,17 @@ describe('the words that somebody wrote into a note that is made again from the 
     expect([IN_ZIP, CARD].map(repairs.safeText)).toEqual([undefined, undefined]);
   });
 
+  it('are looked for again in the note that a killed run left in the place of the card of a zip', async () => {
+    const [, zipped] = NOTES;
+    const left = noteOf('site: Mailbox', `# Papers.zip\n\n2 files.\n\n- Offsite.eml — Yes, that works. ${LONG}\n- Page.html — a page`);
+    const disk = createFilesFake({ texts: { ...zipped.others, [IN_ZIP]: zipped.old, [CARD]: `${left}\nAsk Ben\n` } });
+    const repairs = await mend(disk);
+
+    expect(disk.written.get(CARD)).toContain('Shall we meet?');
+    expect(disk.written.get(CARD)).toContain('Ask Ben');
+    expect(repairs.safeText(CARD)).toBeUndefined();
+  });
+
   it('are so in the card of the zip too', async () => {
     const [, zipped] = NOTES;
     const card = zipped.others[CARD];
