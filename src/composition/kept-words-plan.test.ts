@@ -79,7 +79,7 @@ describe('the board of a plan that a repair draws again, when the disk refuses',
     ['to give it', (files: FilesFake): Partial<Files> => ({ readText: async (path) => (path === BOARD ? HELD_OPEN : files.readText(path)) })],
     ['to take it', (files: FilesFake): Partial<Files> => ({ writeText: async (path, text) => (path === BOARD ? FULL : files.writeText(path, text)) })],
     ['to take its copy', (files: FilesFake): Partial<Files> => ({ writeText: async (path, text) => (isCopyOfBoard(path) ? FULL : files.writeText(path, text)) })],
-  ] as const)('%s on some days, keeps the words of a person in it or in a copy, and a board of nobody is not copied', async (_, over) => {
+  ] as const)('%s on some days, is named, keeps the words of a person in it or in a copy, and a board of nobody is not copied', async (_, over) => {
     for (const own of ['\nAsk Ben\n', '']) {
       const files = createFilesFake({ directories: { kb: ['Planner'], 'kb/Planner': ['Offsite'] } });
       await run(files, { command: 'sync', planId: 'p1' }, '2026-12-18', '20');
@@ -89,6 +89,9 @@ describe('the board of a plan that a repair draws again, when the disk refuses',
       for (const day of ['21', '22', '23', '24']) {
         await run({ ...files, ...(day < '23' ? over(files) : {}) }, {}, '2026-12-19', day);
         expect([day, files.written.get(BOARD) === held || own === '' || copies().includes(held)]).toEqual([day, true]);
+        const isDrawn = files.written.get(BOARD)?.includes('2026-12-19') === true;
+        const report = files.written.get('kb/_sync-report.md') ?? '';
+        expect([day, report.includes('_board.md'), report.includes(' 1 failed.')]).toEqual([day, !isDrawn, !isDrawn]);
       }
 
       expect(files.written.get(BOARD)).toContain('2026-12-19');
