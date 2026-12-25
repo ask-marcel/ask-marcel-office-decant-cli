@@ -96,6 +96,8 @@ export type World = {
   readonly clock?: Clock;
   readonly chat?: ChatReaderSeed;
   readonly isFull?: boolean;
+  // What a prune cannot delete, since another program holds it open.
+  readonly busy?: ReadonlyArray<string>;
   // When the last post of the group came.
   readonly delivered?: string;
 };
@@ -111,7 +113,18 @@ type Built = Pick<ReturnType<typeof buildDeps>, 'runSync' | 'runPrune'> & { read
 const programOver = (
   files: FilesFake,
   over: Partial<UpdateInput>,
-  { text, mail = {}, drive = {}, calendar, chat: chats = {}, now = '2026-09-10T10:00:00Z', clock = createClockFake(now), isFull = false, delivered = message.received }: World
+  {
+    text,
+    mail = {},
+    drive = {},
+    calendar,
+    chat: chats = {},
+    now = '2026-09-10T10:00:00Z',
+    clock = createClockFake(now),
+    isFull = false,
+    busy = [],
+    delivered = message.received,
+  }: World
 ): Built => {
   const prompt = createPromptFake([]);
   // The disk refuses the state and the list of problems once a copy is there, so the source stops with nothing recorded.
@@ -152,7 +165,7 @@ const programOver = (
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files: { ...files, writeText: write, listDirectoryNames: async (path) => (path === 'kb/_archive' ? ok(archiveDays(files)) : files.listDirectoryNames(path)) },
     runFolders: { appendText: async (path, content) => write(path, `${files.written.get(path) ?? ''}${content}`), removeFolder: async () => ok(undefined) },
-    pruneDisk: createPruneDiskFake(files),
+    pruneDisk: createPruneDiskFake(files, { busy }),
     prompt,
     logger: createLoggerFake(),
     progress: createProgressFake(),

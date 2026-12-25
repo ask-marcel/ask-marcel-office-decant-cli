@@ -357,7 +357,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const repairs = createRepairs();
   const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs }), logger))), config.kbRoot);
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
-  const removeFile = removableWithinKb(real.removeFile, config.kbRoot);
+  const removeFile = removableWithinKb(
+    given(overrides.pruneDisk?.remove, () => real.removeFile),
+    config.kbRoot
+  );
   const states = createPacedStates(kept, () => performance.now());
   const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
@@ -688,7 +691,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     pruneView: PRUNE_VIEW,
   });
   const runSync: UpdateWhenStale = async (input) => {
-    repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune));
+    repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune), ledger.canDelete);
     return updateWhenStale(input);
   };
   const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });

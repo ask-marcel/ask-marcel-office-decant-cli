@@ -140,4 +140,20 @@ describe('the words that somebody wrote into a note, at the end of each run', ()
       expect(daysOfCopies(one)).toEqual(['2026-09-10']);
     });
   }
+
+  for (const source of SOURCES) {
+    it(`are in a new copy when an old one waits for its delete, which a later run makes: ${source.name}`, async () => {
+      const one = await heldBy(source);
+      const aside = (day: string): string => one.path.replace('kb/', `kb/_archive/2026-09-${day}/`);
+      const on = (day: string): World => ({ ...worldOf(WHOLE), now: `2026-09-${day}T10:00:00Z`, busy: [aside('10')] });
+      await run(open(one), {}, on('10'));
+      await pruneAlone(one.files, 5, on('20'));
+      expect(one.files.written.get(aside('10'))).toBe(one.held);
+      await run(one.files, {}, on('21'));
+      expect(one.files.written.get(one.path)).toContain(WHOLE);
+      await run(one.files, {}, { ...on('22'), busy: [] });
+
+      expect(daysOfCopies(one)).toEqual(['2026-09-21']);
+    });
+  }
 });
