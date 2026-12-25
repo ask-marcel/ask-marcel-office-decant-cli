@@ -43,6 +43,10 @@ export type PruneDeps = Omit<TaskPruneDeps, 'reach'> & {
 
 export type Prune = (input: PruneInput) => Promise<Result<ReadonlyArray<SourcePruned>, StepError>>;
 
+// The first day folder of the archive that a prune on this day leaves: every one when there is no prune, or not of the archive.
+export const archiveKeptFrom = (today: string, prune: Pick<PruneInput, 'days' | 'skip'> | undefined): string =>
+  prune === undefined || prune.skip.includes('archive') ? '' : limitDay(prune.days, today);
+
 // `gone` is the notes of the units the sources before it delete in this run.
 type Finder = (deps: PruneDeps & TaskPruneDeps, input: PruneInput, limit: string, gone: ReadonlySet<string>) => Promise<ReadonlyArray<SourcePrune>>;
 

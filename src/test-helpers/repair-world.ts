@@ -19,14 +19,19 @@ import type { MailReaderSeed } from './mail-reader-fake.ts';
 import { createNotebookReaderFake } from './notebook-reader-fake.ts';
 import { createPeopleReaderFake } from './people-reader-fake.ts';
 import { createPlanReaderFake } from './plan-reader-fake.ts';
+import { createPruneDiskFake } from './prune-disk-fake.ts';
 import { createProgressFake } from './progress-fake.ts';
 import { createPromptFake } from './prompt-fake.ts';
 import { createTeamReaderFake } from './team-reader-fake.ts';
 import { createTodoReaderFake } from './todo-reader-fake.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
+import type { Clock } from '../use-cases/ports/clock.ts';
 import type { Files, FilesError } from '../use-cases/ports/files.ts';
+import { PRUNE_KINDS } from '../domain/prune-settings.ts';
+import type { PruneRequest } from '../use-cases/run-prune.ts';
 import type { RunSyncInput } from '../use-cases/run-sync.ts';
+import type { UpdateInput } from '../use-cases/update-when-stale.ts';
 import { buildDeps } from '../composition/build-deps.ts';
 import { readConfig } from '../composition/config.ts';
 
@@ -87,6 +92,8 @@ export type World = {
   readonly drive?: DriveReaderSeed;
   readonly calendar?: CalendarReaderSeed;
   readonly now?: string;
+  // One that moves, for a run that works past midnight.
+  readonly clock?: Clock;
   readonly chat?: ChatReaderSeed;
   readonly isFull?: boolean;
   // When the last post of the group came.
@@ -99,11 +106,13 @@ export const copiesOf = (files: FilesFake): ReadonlyArray<string> => [...files.w
 
 const archiveDays = (files: FilesFake): ReadonlyArray<string> => [...new Set([...files.written.keys()].flatMap((path) => /^kb\/_archive\/([^/]+)\//.exec(path)?.[1] ?? []))];
 
-export const run = async (
+type Built = Pick<ReturnType<typeof buildDeps>, 'runSync' | 'runPrune'> & { readonly shown: ReadonlyArray<string> };
+
+const programOver = (
   files: FilesFake,
-  over: Partial<RunSyncInput>,
-  { text, mail = {}, drive = {}, calendar, chat: chats = {}, now = '2026-09-10T10:00:00Z', isFull = false, delivered = message.received }: World
-): Promise<string> => {
+  over: Partial<UpdateInput>,
+  { text, mail = {}, drive = {}, calendar, chat: chats = {}, now = '2026-09-10T10:00:00Z', clock = createClockFake(now), isFull = false, delivered = message.received }: World
+): Built => {
   const prompt = createPromptFake([]);
   // The disk refuses the state and the list of problems once a copy is there, so the source stops with nothing recorded.
   const write: Files['writeText'] = async (path, content) => {
@@ -143,10 +152,11 @@ export const run = async (
   const deps = buildDeps(readConfig({ env: {}, interactive: false, timezone: 'UTC', machineTimezone: 'UTC' }), {
     files: { ...files, writeText: write, listDirectoryNames: async (path) => (path === 'kb/_archive' ? ok(archiveDays(files)) : files.listDirectoryNames(path)) },
     runFolders: { appendText: async (path, content) => write(path, `${files.written.get(path) ?? ''}${content}`), removeFolder: async () => ok(undefined) },
+    pruneDisk: createPruneDiskFake(files),
     prompt,
     logger: createLoggerFake(),
     progress: createProgressFake(),
-    clock: createClockFake(now),
+    clock,
     reader: library,
     mail: mailbox,
     group,
@@ -160,8 +170,26 @@ export const run = async (
     chat,
     api: { graph: {}, fs: {}, sleep: async () => undefined, commands: {} },
   });
-  await deps.runSync({ ...RUN, ...over });
-  return prompt.shown.join('\n');
+  return { ...deps, shown: prompt.shown };
+};
+
+export const run = async (files: FilesFake, over: Partial<UpdateInput>, world: World): Promise<string> => {
+  const { runSync, shown } = programOver(files, over, world);
+  await runSync({ ...RUN, ...over });
+  return shown.join('\n');
+};
+
+// A prune of the archive and of nothing else.
+export const archivePrune = (days: number): PruneRequest => ({
+  days,
+  dryRun: false,
+  skip: PRUNE_KINDS.filter((kind) => kind !== 'archive'),
+  keepFolders: [],
+  keepList: new Set(),
+});
+
+export const pruneAlone = async (files: FilesFake, days: number, world: World): Promise<void> => {
+  await programOver(files, {}, world).runPrune(archivePrune(days));
 };
 
 const cardOf = (files: FilesFake, name: string): readonly [string, string] =>

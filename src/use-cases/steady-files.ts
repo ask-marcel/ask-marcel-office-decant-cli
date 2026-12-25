@@ -22,10 +22,11 @@ const isSame = (path: string, held: string, text: string): boolean => (path.ends
 // note more than one time: the converter writes its own note over a card before the new card comes. So an old note with
 // words of a person is held till the source is done, and each write starts from it.
 const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write => {
-  // The same copy of an earlier run. A note that a repair looks at on each day gets one, not one for each day.
+  // The same copy, made before, when the prune at the end of this run leaves it. So a note that a repair looks at on each
+  // day gets no copy on each day, and no old one stands for a new one and is deleted a moment later.
   const copyBefore = async (path: string, old: string): Promise<string | undefined> => {
     const folders = await files.listDirectoryNames(`${kbRoot}/_archive`);
-    for (const folder of new Set([dayOfRun(clock.nowIso()), ...(folders.ok ? folders.value : [])])) {
+    for (const folder of new Set([dayOfRun(clock.nowIso()), ...(folders.ok ? folders.value.filter(repairs.staysInArchive) : [])])) {
       const copy = `${kbRoot}/_archive/${folder}/${path.slice(kbRoot.length + 1)}`;
       const there = await files.readText(copy);
       if (there.ok && there.value === old) return copy;

@@ -50,21 +50,25 @@ describe('a note that was read in the wrong character set, with a word that some
     expect(repairs.copies()).toEqual([COPY]);
   });
 
-  it('gets no second copy when an earlier day has the same one, which is told only when the note is written', async () => {
+  it('gets no second copy when an earlier day has one, but a new one of today when the prune of this run deletes that day', async () => {
     const earlier = COPY.replace('2026-12-25', '2026-12-20');
     const other = COPY.replace('2026-12-25', '2026-12-19');
     const own = `${NEW}\nAsk Ben\n`;
-    for (const [held, told] of [
-      [OLD, [earlier]],
-      [own, []],
+    for (const [firstKept, held, told, writes] of [
+      ['', OLD, [earlier], [NOTE]],
+      ['2026-12-20', OLD, [earlier], [NOTE]],
+      ['2026-12-21', OLD, [COPY], [COPY, NOTE]],
+      ['', own, [], []],
+      ['2026-12-21', own, [COPY], [COPY]],
     ] as const) {
       const [disk, repairs] = [
         createFilesFake({ texts: { [NOTE]: held, [earlier]: held, [other]: 'mine' }, directories: { 'kb/_archive': ['2026-12-19', '2026-12-20'] } }),
         named(NOTE),
       ];
+      repairs.keepArchiveFrom(firstKept);
       await steady(disk, repairs).writeText(NOTE, NEW);
 
-      expect(disk.writeLog).toEqual(held === OLD ? [NOTE] : []);
+      expect(disk.writeLog).toEqual([...writes]);
       expect(repairs.copies()).toEqual([...told]);
     }
   });
