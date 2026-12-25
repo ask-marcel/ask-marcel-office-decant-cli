@@ -93,8 +93,11 @@ export const createPacedStates = (files: Files, now: () => number): PacedStates 
       const done = await work().finally(async () => {
         saved = await flush([...held.keys()]);
         sources -= 1;
-        // What the disk refused to the end is told as `saved`, and is no work of the next source.
-        if (sources === 0) held.clear();
+        // What the disk refused to the end is told as `saved`, and is no work of the next source. The same holds for a
+        // write that a source left running and that is refused later.
+        if (sources > 0) return;
+        held.clear();
+        newest.clear();
       });
       return { done, saved };
     },

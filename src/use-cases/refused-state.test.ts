@@ -113,6 +113,28 @@ describe('a held state that the disk refuses', () => {
     expect(at.tried).toEqual(['0', '1', '1', '2']);
   });
 
+  it('after its source ended is no work of the next one', async () => {
+    const disk = createFilesFake();
+    const late = Promise.withResolvers<undefined>();
+    let time = 0;
+    const writeText: FilesFake['writeText'] = async (path, content) => {
+      time += 100;
+      if (content !== 'slow') return disk.writeText(path, content);
+      await late.promise;
+      return err({ kind: 'write-failed', path, message: 'disk full' });
+    };
+    const states = createPacedStates({ ...disk, writeText }, () => time);
+    let read: Promise<unknown> = Promise.resolve();
+    await states.during(async () => {
+      for (const text of ['0', 'slow']) await states.files.writeText(STATE, text);
+      read = states.files.readText(STATE);
+    });
+    late.resolve(undefined);
+    expect(await read).toEqual(ok('0'));
+
+    expect((await states.during(async () => undefined)).saved).toEqual(ok(undefined));
+  });
+
   it('stays with the source that works on, when another one ends', async () => {
     const at = bench(createFilesFake(), 100, (save) => save === 2);
     const { saved } = await at.states.during(async () => {
