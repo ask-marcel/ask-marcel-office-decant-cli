@@ -181,6 +181,8 @@ export type DepOverrides = {
   readonly child?: ChildConversion;
   // Goes in front of each change on the disk (`lock-guard.ts`).
   readonly beforeWrite?: () => Promise<void>;
+  // The clock in milliseconds that says how long a save of a record took. A test gives one on which each save is slow.
+  readonly saveClock?: () => number;
 };
 
 const NO_LOOK = async (): Promise<void> => undefined;
@@ -389,7 +391,10 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     given(overrides.pruneDisk?.remove, () => real.removeFile),
     config.kbRoot
   );
-  const states = createPacedStates(kept, () => performance.now());
+  const states = createPacedStates(
+    kept,
+    given(overrides.saveClock, () => () => performance.now())
+  );
   const ledger = createAsideLedger(states.files, { clock, logger, kbRoot: config.kbRoot, timezone: config.timezone, removeFile });
   // Constructing the API reaches nothing: the sign-in ladder only runs on the first Graph call.
   const child = given(overrides.child, () => createChildConversion({ spawn: createBunSpawn(), timeoutMs: config.convertTimeoutSeconds * 1000, scratch: tmpdir() }));
@@ -402,6 +407,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const files = refusals.over(whileRunning(ledger.files, waits));
   const writeDown: typeof ledger.writeDown = async (...given) => waits.onDisk(async () => ledger.writeDown(...given));
   const saveState: SaveState = async (path, text) => waits.onDisk(async () => states.save(path, text));
+  // What a repair saves before a sync, which writes notes on the word of it.
+  const saveNow: SaveState = async (path, text) => waits.onDisk(async () => states.saveNow(path, text));
   const converts = graph.convertBytes ?? child.bytes;
   const convertBytes: ConvertBytes = async (...given) => waits.here(async () => converts(...given));
   const api = { ...graph, waits, ...(graph.convertBytes === undefined ? {} : { convertBytes }) };
@@ -583,6 +590,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const bringPictures = createBringPictures({
     repairs,
     files,
+    saveState: saveNow,
     logger,
     progress,
     kbRoot: config.kbRoot,
@@ -591,7 +599,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     localImages: async (path) => createDiskFileReader(createMarcelCall(api), path).images({ driveId: '', itemId: '' }),
   });
   // The quoted mails that version 0.3.0 cut out of the mails that a zip or a saved mail carried, from the disk.
-  const mendSources = createMendSources({ repairs, files, logger, reader, kbRoot: config.kbRoot });
+  const mendSources = createMendSources({ repairs, files, saveState: saveNow, logger, reader, kbRoot: config.kbRoot });
   const chosen = createChosenStore(files, config.kbRoot);
   const renewStates = createRenewStates({ files, clock, kbRoot: config.kbRoot, chosen, repairs, rereads: createRereadStore(files, config.kbRoot), refusals });
   const splitTeams = createSplitTeams({ files, kbRoot: config.kbRoot, chosen, teams: team });

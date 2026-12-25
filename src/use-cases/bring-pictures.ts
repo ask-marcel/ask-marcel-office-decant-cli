@@ -23,15 +23,18 @@ import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive
 import type { Files, FilesError } from './ports/files.ts';
 import type { RunFiles } from './record-rows.ts';
 import { knownReasons } from './known-reasons.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SavesState } from './paced-states.ts';
 import type { Repairs } from './repairs.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 
 // What brings the pictures that version 0.3.0 left out: the disk, and no call to Microsoft 365.
-export type BringPicturesDeps = {
+export type BringPicturesDeps = SavesState & {
   // Where the notes are named that a one-time repair writes again.
   readonly repairs?: Pick<Repairs, 'name'>;
+  // `saveState` saves at once: the sync that follows asks for the threads that a save names.
   readonly files: Files;
   readonly logger: Logger;
   readonly kbRoot: string;
@@ -122,7 +125,7 @@ const loaded = async <S>(deps: BringPicturesDeps, kept: Kept<S>): Promise<S | un
 };
 
 const save = async <S>(deps: BringPicturesDeps, kept: Kept<S>, state: S): Promise<void> => {
-  const wrote = await deps.files.writeText(kept.path, kept.serialize(state));
+  const wrote = await saveStateWith(deps, kept.path, () => kept.serialize(state));
   if (!wrote.ok) deps.logger.warn('pictures.unsaved', { path: kept.path, cause: wrote.error.kind });
 };
 

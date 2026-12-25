@@ -21,10 +21,13 @@ import { mendCarried, mendPages, unmended, wrongPages } from './mend-carried.ts'
 import type { MendCarriedDeps, Mended, WrongPage } from './mend-carried.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { StepError } from './ports/step-error.ts';
+import { saveStateWith } from './paced-states.ts';
+import type { SavesState } from './paced-states.ts';
 import { refusedState } from './state-file.ts';
 import type { SourceRun } from './sync-site.ts';
 
-export type MendSourcesDeps = MendCarriedDeps & { readonly kbRoot: string };
+// `saveState` saves at once: the sync that follows writes notes on the word of it.
+export type MendSourcesDeps = MendCarriedDeps & SavesState & { readonly kbRoot: string };
 
 // What the sync that follows writes again: `whole` with all its files, and of `tried`, which failed
 // before, only the cards that lack a part.
@@ -83,8 +86,8 @@ const syncedAt = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>): 
 // one run later.
 const save = async <S>(deps: MendSourcesDeps, path: string, kept: Kept<S>, state: S): Promise<ReportEntry | undefined> => {
   const text = kept.serialize(state);
-  const first = await deps.files.writeText(path, text);
-  const saved = first.ok ? first : await deps.files.writeText(path, text);
+  const first = await saveStateWith(deps, path, () => text);
+  const saved = first.ok ? first : await saveStateWith(deps, path, () => text);
   if (saved.ok) return undefined;
   deps.logger.warn('mend.unsaved', { path, cause: saved.error.kind });
   const reason = `the one-time repair of its older files could not be saved, and the next run does what is left of it: ${saved.error.kind}: ${saved.error.message}`;
