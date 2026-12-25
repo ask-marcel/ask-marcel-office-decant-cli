@@ -7,6 +7,7 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { mendCarried } from './mend-carried.ts';
 import { createRepairs } from './repairs.ts';
+import type { Repairs } from './repairs.ts';
 import { withSteadyWrites } from './steady-files.ts';
 
 const CUT = '_\\[Quoted reply chain removed — pass --keep-quoted true to include it\\]_';
@@ -65,7 +66,7 @@ const NOTES = [
   },
 ] as const;
 
-const mend = async (disk: FilesFake): Promise<void> => {
+const mend = async (disk: FilesFake): Promise<Repairs> => {
   const reader = {
     localMarkdown: async () => ok(WHOLE),
     localArchive: async () =>
@@ -78,6 +79,7 @@ const mend = async (disk: FilesFake): Promise<void> => {
   const files = withSteadyWrites(disk, { clock: createClockFake('2026-12-25T10:00:00Z'), kbRoot: 'kb', repairs });
   const done = await mendCarried({ files, reader, repairs, logger: createLoggerFake() }, [...disk.written.keys()]);
   if (done.refused.length > 0) throw new Error(JSON.stringify(done.refused));
+  return repairs;
 };
 
 const archived = (note: string): string => note.replace('kb/', 'kb/_archive/2026-12-25/');
@@ -101,6 +103,14 @@ describe('the words that somebody wrote into a note that is made again from the 
       expect([inside.written.get(note)?.includes('Ben'), inside.written.get(archived(note))]).toEqual(isExchanged ? [true, undefined] : [false, held]);
     });
   }
+
+  it('are looked for again by the next write, since a note that is made from itself can hold them alone', async () => {
+    const [, zipped] = NOTES;
+    const texts = { ...zipped.others, [CARD]: `${zipped.others[CARD]}\nAsk Ben\n` };
+    const repairs = await mend(createFilesFake({ texts: { ...texts, [IN_ZIP]: `${zipped.old}\nAsk Ben\n` } }));
+
+    expect([IN_ZIP, CARD].map(repairs.safeText)).toEqual([undefined, undefined]);
+  });
 
   it('are so in the card of the zip too', async () => {
     const [, zipped] = NOTES;
