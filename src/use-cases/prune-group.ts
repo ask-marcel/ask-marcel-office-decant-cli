@@ -10,10 +10,10 @@ import { withPruneMark, withReachNoted } from '../domain/prune-mark.ts';
 import type { SyncedSource } from '../domain/sync-state.ts';
 import { sourceLabel } from '../domain/sync-state.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
-import { readState, saveState } from './prune-mailbox.ts';
+import { readState, rootHeld, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
-import { GROUP_STATE_FILE, groupRoot } from './sync-group.ts';
+import { GROUP_STATE_FILE } from './sync-group.ts';
 
 const heldBy = (state: GroupState, root: string): ReadonlySet<string> =>
   new Set(Object.values(state.threads).flatMap((record) => [`${root}/${record.file}`, ...filesOf(record), ...record.inlineImages]));
@@ -26,7 +26,7 @@ const prunedThreads = (deps: SourcePruneDeps, state: GroupState, root: string, p
 
 // A group inbox writes no index page: its notes are found by their folders.
 const groupPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
-  const root = groupRoot(deps.kbRoot, source.name);
+  const root = await rootHeld(deps, source, 'group');
   const path = `${root}/${GROUP_STATE_FILE}`;
   const loaded = await readState(deps, path, parseGroupState);
   if (loaded === undefined) return [];

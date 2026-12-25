@@ -8,10 +8,10 @@ import type { SyncedSource } from '../domain/sync-state.ts';
 import { parseTeamState, serializeTeamState } from '../domain/team-state.ts';
 import type { TeamState } from '../domain/team-state.ts';
 import type { SourcePruneDeps } from './prune-mailbox.ts';
-import { readState, saveState } from './prune-mailbox.ts';
+import { readState, rootHeld, saveState } from './prune-mailbox.ts';
 import type { SourcePrune } from './prune-steps.ts';
 import type { TaskPruneDeps } from './prune-tasks.ts';
-import { TEAM_STATE_FILE, teamRoot } from './sync-team.ts';
+import { TEAM_STATE_FILE } from './sync-team.ts';
 
 // The page of each channel that lost a post, drawn again from the posts left, as the sync draws it.
 const writeChannelPages = async (deps: SourcePruneDeps, root: string, state: TeamState, pruned: ReadonlyArray<PruneUnit>): Promise<void> => {
@@ -25,7 +25,7 @@ const writeChannelPages = async (deps: SourcePruneDeps, root: string, state: Tea
 };
 
 const teamPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
-  const root = teamRoot(deps.kbRoot, source.name);
+  const root = await rootHeld(deps, source, 'team');
   const path = `${root}/${TEAM_STATE_FILE}`;
   const loaded = await readState(deps, path, parseTeamState);
   if (loaded === undefined) return [];
