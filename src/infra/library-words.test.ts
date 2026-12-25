@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commands } from '@ask-marcel/office-read';
-import { isDamagedPdf } from '../domain/kb-document.ts';
+import { isDamagedPdf, isUnopenedZip } from '../domain/kb-document.ts';
 import type { LostPicture } from '../domain/notebook-pictures.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -218,6 +218,22 @@ describe('a web page that is too large to keep its form', () => {
     const entries = await createDriveReaderFromApi({ ...api, commands: { 'convert-local-file-to-markdown': local as MarcelCommand } }).localArchive(path);
 
     expect(entries.ok && entries.value[0]?.text).toMatch(LACKS);
+  }, 60_000);
+});
+
+describe('a zip that does not open', () => {
+  it('is told by the words of the library, damaged or cut', async () => {
+    const whole = zipOf('Plan.txt', 'The plan.');
+    const child = createChildConversion({ spawn: createBunSpawn(), timeoutMs: 60_000, scratch });
+    const answers: unknown[] = [];
+    for (const bytes of [Buffer.from('no zip at all'), whole.subarray(0, whole.length - 30), whole]) {
+      const path = join(scratch, 'Papers.zip');
+      await Bun.write(path, bytes);
+      const read = await child.path({ path });
+      answers.push(read.ok ? 'opens' : isUnopenedZip(String(read.error.message)));
+    }
+
+    expect(answers).toEqual([true, true, 'opens']);
   }, 60_000);
 });
 
