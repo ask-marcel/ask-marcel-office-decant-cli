@@ -127,7 +127,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
 - **A Word or PowerPoint file that a password closes is named as such**, in a library, a mail, a group post and behind a
   link, as an Excel file already was. It is left out and not tried again until somebody changes it. Before, it was
   named as a failed or a damaged file. An old `.doc` with a password gave a note full of unreadable signs. Such a note
-  of an older version stays until the file changes at the source.
+  of an older version stays until the file changes at the source. The note of a file on a mail or on a group inbox post does
+  not change any more: delete it by hand if you do not want it.
 - `_members.md` never holds only a part of the owners of a site. When Microsoft 365 refuses a part of that list, the
   page of the last run stays.
 - **A person whom Microsoft 365 gives without a name is no longer left out** of `_members.md` or of the members in the note
