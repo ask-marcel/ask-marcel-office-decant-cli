@@ -29,10 +29,10 @@ describe('the card of a file that a mail carried, when the disk refuses it', () 
       m1: [{ attachment, asName: 'Talk.eml', paths: [] }],
     });
 
-  it('stays one of the thread and is named when the thread held it, and only then', async () => {
+  it('is named, and stays one of the thread only when the thread held it', async () => {
     expect(await write(true, [card])).toEqual({ paths: [card], failed: [{ path: 'Talk.eml', reason: 'write-failed: the disk is full', messageId: 'm1' }] });
-    expect(await write(true, [])).toEqual({ paths: [], failed: [] });
-    expect(await write(true)).toEqual({ paths: [], failed: [] });
+    for (const held of [[], undefined])
+      expect(await write(true, held)).toEqual({ paths: [], failed: [{ path: 'Talk.eml', reason: 'write-failed: the disk is full', messageId: 'm1' }] });
     expect(await write(false, [card])).toEqual({ paths: [card], failed: [] });
   });
 });
@@ -57,10 +57,12 @@ describe('the card of a file that a mail or a chat links to, when the disk refus
   const kept = `${HERE}/_linked/Kept.eml.md`;
   const said = { path: 'Talk.eml', reason: 'write-failed: the disk is full', messageId: 'm1', url: 'https://contoso.sharepoint.com/Talk.eml' };
 
-  it('stays one of the thread, is named, and loses its version when the thread held it, and only then', async () => {
-    expect(await writeLinkCards(deps(true), 't1', HERE, links, [card])).toEqual({ cards: [card, kept], links: { ...links, versions: { 'd1:i2': 'v1' }, failed: [earlier, said] } });
-    expect(await writeLinkCards(deps(true), 't1', HERE, links, [])).toEqual({ cards: [kept], links });
-    expect(await writeLinkCards(deps(true), 't1', HERE, links, undefined)).toEqual({ cards: [kept], links });
+  it('is named and loses its version, and stays one of the thread only when the thread held it', async () => {
+    const without = { ...links, versions: { 'd1:i2': 'v1' }, failed: [earlier, said] };
+    expect(await writeLinkCards(deps(true), 't1', HERE, links, [card])).toEqual({ cards: [card, kept], links: without });
+    for (const held of [[], undefined]) expect(await writeLinkCards(deps(true), 't1', HERE, links, held)).toEqual({ cards: [kept], links: without });
+    const failedBefore = { ...links, failed: [{ ...said, reason: 'busy' }] };
+    expect((await writeLinkCards(deps(true), 't1', HERE, failedBefore, [])).links.failed).toEqual(failedBefore.failed);
     expect(await writeLinkCards(deps(false), 't1', HERE, links, [card])).toEqual({ cards: [card, kept], links });
   });
 });

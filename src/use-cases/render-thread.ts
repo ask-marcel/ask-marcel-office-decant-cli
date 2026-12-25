@@ -333,6 +333,8 @@ const writeThread = async (
   // path that stays inside the folder they already opened.
   const carded = await writeCards(deps, { threadId: input.threadId, here, folder: cards, held: input.held }, parts, attachments.byMessage);
   const { cards: linkCards, links } = await writeLinkCards(deps, input.threadId, place.here, followed, input.held);
+  // A file that failed by itself is not named a second time for its card.
+  const cardsFailed = carded.failed.filter((card) => !attachments.failed.some((file) => file.path === card.path));
   const attachmentRefs = carded.paths.map((path) => pathBetween(here, path));
   const inlineRefs = bodies.pictures.map((path) => pathBetween(here, path));
   // Linked files are written from the thread's own folder, exactly as attachments are: both climb out
@@ -371,7 +373,7 @@ const writeThread = async (
       linked: links.linked,
       attachments: attachments.store,
       filesSkipped: inThread([...attachments.skipped, ...links.skipped]),
-      filesFailed: inThread([...attachments.failed, ...carded.failed, ...links.failed]),
+      filesFailed: inThread([...attachments.failed, ...cardsFailed, ...links.failed]),
       unread: [...attachments.unread, ...links.unread],
       ...(attachments.unlisted.length + links.unlisted.length > 0 ? { unlisted: true as const } : {}),
       ...([...attachments.unlisted, ...links.unlisted].some(isBusyKind) ? { listBusy: true as const } : {}),
