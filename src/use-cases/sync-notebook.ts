@@ -1,9 +1,7 @@
-import { disambiguateSegment, idHash } from '../domain/kb-path.ts';
 import { renderNotebookPage } from '../domain/notebook-document.ts';
 import {
   NOTEBOOK_STATE_VERSION,
   emptyNotebookState,
-  notebookRootName,
   notebookWorklist,
   parseNotebookState,
   pagesToWrite,
@@ -27,6 +25,7 @@ import type { NotebookReader } from './ports/notebook-reader.ts';
 import type { Progress } from './ports/progress.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { foldersOf } from '../domain/folder-owner.ts';
 import { folderFor } from './folder-owner.ts';
 import type { OwnerOf } from './folder-owner.ts';
 import { readState } from './state-file.ts';
@@ -102,15 +101,14 @@ type Resolved = { readonly roots: Roots; readonly state: NotebookState };
 // and this one takes the id-suffixed folder a site does in the same case. A state this code cannot
 // read is left where it is and started over in memory, never written back over.
 const resolve = async (deps: SyncNotebookDeps, notebook: Notebook): Promise<Result<Resolved, StepError>> => {
-  const plain = rootsFor(deps.kbRoot, notebookRootName(notebook.name));
-  const held = await loadState(deps, plain.root, notebook);
-  if (!held.ok) return held;
-  const suffixed = notebookRootName(disambiguateSegment(notebook.name, idHash(notebook.id)));
-  const own = rootsFor(deps.kbRoot, suffixed);
-  const placed = await folderFor(deps, { kind: KIND, id: notebook.id, name: notebook.name }, { plain: notebookRootName(notebook.name), suffixed });
+  const folders = foldersOf({ kind: KIND, id: notebook.id, name: notebook.name });
+  const placed = await folderFor(deps, { kind: KIND, id: notebook.id, name: notebook.name }, folders);
   if (!placed.ok) return placed;
-  const isPlain = placed.value !== suffixed && (held.value === undefined || held.value.source.id === notebook.id);
-  if (isPlain) return ok({ roots: plain, state: held.value ?? emptyNotebookState(notebook) });
+  const roots = rootsFor(deps.kbRoot, placed.value);
+  const held = await loadState(deps, roots.root, notebook);
+  if (!held.ok) return held;
+  if (held.value === undefined || held.value.source.id === notebook.id) return ok({ roots, state: held.value ?? emptyNotebookState(notebook) });
+  const own = rootsFor(deps.kbRoot, folders.suffixed);
   const state = await loadState(deps, own.root, notebook);
   return state.ok ? ok({ roots: own, state: state.value ?? emptyNotebookState(notebook) }) : state;
 };

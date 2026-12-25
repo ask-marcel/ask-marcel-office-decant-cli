@@ -194,12 +194,12 @@ export type ResolveSiteDeps = {
 export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise<Result<ResolvedSite, StepError>> => {
   const category = categoryFolderOf(site.webUrl);
   const defaultSegment = `${category}/${safeSegment(site.name)}`;
-  const held = await loadState(deps, defaultSegment, site);
-  if (!held.ok) return held;
   const segment = `${category}/${disambiguateSegment(site.name, idHash(site.id))}`;
   const placed = await folderFor(deps, { kind: 'site', id: site.id, name: site.name }, { plain: defaultSegment, suffixed: segment });
   if (!placed.ok) return placed;
-  if (placed.value === defaultSegment && !belongsToAnotherSite(held.value, site)) return ok({ segment: defaultSegment, state: held.value });
+  const held = await loadState(deps, placed.value, site);
+  if (!held.ok) return held;
+  if (placed.value !== segment && !belongsToAnotherSite(held.value, site)) return ok({ segment: placed.value, state: held.value });
   deps.logger.warn('sync.site-name-collision', { siteId: site.id, name: site.name });
   const own = await loadState(deps, segment, site);
   return own.ok ? ok({ segment, state: own.value }) : own;

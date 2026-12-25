@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { err, ok } from '../domain/result.ts';
 import { createFilesFake } from '../test-helpers/files-fake.ts';
 import type { FilesFakeSeed } from '../test-helpers/files-fake.ts';
-import { createOwnerOf, folderFor, mayUse } from './folder-owner.ts';
-import type { Owner, OwnerOf } from './folder-owner.ts';
+import { createOwnerOf, folderFor, heldFolder } from './folder-owner.ts';
+import type { Owner } from './folder-owner.ts';
 
 const LEADS = { kind: 'team', id: 't', name: 'Leads' } as const;
 const FOLDER = 'Teams/Leads';
@@ -44,8 +44,8 @@ describe('the owner of a folder', () => {
     expect(await ownerWith({ 'a.md': 'words' })).toBe('free');
   });
 
-  it('is left to the sync when the disk refuses the record', async () => {
-    expect(await ownerWith({}, { failReadWith: { kind: 'read-failed', path: STATE, message: 'EBUSY' } })).toBe('recorded');
+  it('is not said when the disk refuses the record', async () => {
+    expect(await ownerWith({}, { failReadWith: { kind: 'read-failed', path: STATE, message: 'EBUSY' } })).toBe('refused');
   });
 
   it('is unknown when the files cannot be listed', async () => {
@@ -55,33 +55,56 @@ describe('the owner of a folder', () => {
 });
 
 describe('the folder that a source gets', () => {
-  const placed = async (plain: Owner, suffixed: Owner): Promise<string> => {
-    const ownerOf: OwnerOf = async (one) => (one === 'plain' ? plain : suffixed);
-    const folder = await folderFor({ ownerOf, kbRoot: 'kb' }, LEADS, { plain: 'plain', suffixed: 'suffixed' });
+  const FOLDERS = { plain: 'Teams/Leads', suffixed: 'Teams/Leads-1234' };
+
+  type Seen = Readonly<Record<string, Owner>>;
+
+  // Each folder of the copy with its owner. The disk lists them as they are written.
+  const depsOf = (seen: Seen): Parameters<typeof folderFor>[0] => ({
+    ownerOf: async (folder) => seen[folder] ?? 'free',
+    files: createFilesFake({ directories: { 'kb/Teams': Object.keys(seen).map((folder) => folder.slice('Teams/'.length)) } }),
+    kbRoot: 'kb',
+  });
+  const placed = async (seen: Seen, isGone?: (folder: string) => Promise<boolean>): Promise<string> => {
+    const folder = await folderFor(depsOf(seen), LEADS, FOLDERS, isGone);
     return folder.ok ? folder.value : folder.error.message;
   };
 
-  it('is its own one, and never one that can be of another source', async () => {
-    expect(await placed('recorded', 'recorded')).toBe('plain');
-    expect(await placed('other', 'free')).toBe('suffixed');
-    for (const plain of ['own', 'free', 'unknown'] as const) expect(await placed(plain, 'recorded')).toBe('suffixed');
-    for (const plain of ['own', 'free'] as const) expect(await placed(plain, 'free')).toBe('plain');
-    expect(await placed('unknown', 'free')).toBe(
-      'kb/plain/.sync-state.json is damaged, and nothing says any more whose files are in this folder. Nothing was written there. To go on, move the folder kb/plain out of your copy, then choose Leads again.'
-    );
-    expect(await folderFor({ kbRoot: 'kb' }, LEADS, { plain: 'plain', suffixed: 'suffixed' })).toEqual(ok('plain'));
+  it('is the one whose record names it, wherever that is', async () => {
+    expect(await placed({ 'Teams/Leads': 'recorded', 'Teams/Leads-1234': 'recorded' })).toBe('Teams/Leads');
+    for (const plain of ['own', 'free', 'unknown', 'other', 'refused'] as const)
+      expect(await placed({ 'Teams/Leads': plain, 'Teams/Leads-1234': 'recorded' })).toBe('Teams/Leads-1234');
+    expect(await placed({ 'Teams/Leads': 'other', 'Teams/LEADS': 'recorded' })).toBe('Teams/LEADS');
+    expect(await placed({ 'Teams/Leads': 'other', 'Teams/LEADS-1234': 'recorded' })).toBe('Teams/LEADS-1234');
   });
 
-  it('is refused to a second one of a kind with one folder for each name, unless the first is gone', async () => {
-    const use = async (owner: Owner, isGone?: () => Promise<boolean>): Promise<string> => {
-      const may = await mayUse({ ownerOf: async () => owner, kbRoot: 'kb' }, LEADS, FOLDER, isGone);
-      return may.ok ? 'yes' : may.error.message;
-    };
-    for (const owner of ['recorded', 'own', 'free'] as const) expect(await use(owner)).toBe('yes');
-    expect(await use('unknown', async () => true)).toStartWith(`${STATE} is damaged`);
-    expect(await use('other', async () => true)).toBe('yes');
-    expect(await use('other')).toBe(
-      `kb/${FOLDER} holds the files of another source with the name Leads. Nothing was written there. Give this one another name in Microsoft 365, then choose it again. If the other one does not exist any more, move the folder kb/${FOLDER} out of your copy, then choose Leads again.`
+  it('is the plain one when nobody else has it', async () => {
+    expect(await placed({})).toBe('Teams/Leads');
+    for (const plain of ['own', 'free'] as const) expect(await placed({ 'Teams/Leads': plain })).toBe('Teams/Leads');
+    expect(await placed({ 'Teams/leads': 'own' })).toBe('Teams/leads');
+    // The sync itself says that the disk refuses it.
+    expect(await placed({ 'Teams/Leads': 'refused' })).toBe('Teams/Leads');
+  });
+
+  it('is the second one when another source has the name, in any case of its letters', async () => {
+    expect(await placed({ 'Teams/Leads': 'other' })).toBe('Teams/Leads-1234');
+    expect(await placed({ 'Teams/leads': 'other' })).toBe('Teams/Leads-1234');
+    expect(await placed({ 'Teams/Leads': 'other' }, async (folder) => folder !== 'Teams/Leads')).toBe('Teams/Leads-1234');
+    expect(await placed({ 'Teams/Leads': 'other' }, async (folder) => folder === 'Teams/Leads')).toBe('Teams/Leads');
+  });
+
+  it('is none when it cannot be told, and the message says what to do', async () => {
+    expect(await placed({ 'Teams/Leads': 'unknown' }, async () => true)).toBe(
+      'kb/Teams/Leads/.sync-state.json is damaged, and nothing says any more whose files are in this folder. Nothing was written there. To go on, move the folder kb/Teams/Leads out of your copy, then choose Leads again.'
     );
+    expect(await placed({ 'Teams/Leads': 'other', 'Teams/Leads-1234': 'other' })).toBe(
+      'kb/Teams/Leads-1234 holds the files of another source with the name Leads. Nothing was written there. To go on, move the folder kb/Teams/Leads-1234 out of your copy, then choose Leads again.'
+    );
+  });
+
+  it('is the plain one where nobody can tell the owner', async () => {
+    const deps = { files: createFilesFake(), kbRoot: 'kb' };
+    expect([await folderFor(deps, LEADS, FOLDERS), await heldFolder(deps, LEADS, FOLDERS)]).toEqual([ok('Teams/Leads'), 'Teams/Leads']);
+    expect(await heldFolder(depsOf({ 'Teams/Leads': 'other' }), LEADS, FOLDERS)).toBeUndefined();
   });
 });
