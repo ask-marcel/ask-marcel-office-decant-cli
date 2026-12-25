@@ -4,6 +4,7 @@ import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import { dayOf, startDay } from '../domain/sync-window.ts';
 import type { Reach } from '../domain/sync-window.ts';
+import { createOwnerOf } from './folder-owner.ts';
 import type { PruneDisk } from './ports/prune-disk.ts';
 import type { RecordChanges } from './ports/record-changes.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -74,9 +75,9 @@ const keptReach = async (deps: PruneDeps): Promise<Pick<TaskPruneDeps, 'reach'>>
 
 // No Graph call: a prune reads the states of the knowledge base and deletes what they say is old. A
 // source that stops stops the run there, and the sources before it keep what they did.
-export const createPrune =
-  (deps: PruneDeps): Prune =>
-  async (input) => {
+export const createPrune = (given: PruneDeps): Prune => {
+  const deps: PruneDeps = { ownerOf: createOwnerOf({ files: given.files, tree: given.disk.tree, kbRoot: given.kbRoot }), ...given };
+  return async (input) => {
     const limit = limitDay(input.days, deps.today());
     const rules = { limit, keepList: input.keepList, dryRun: input.dryRun, recordChanges: input.recordChanges };
     const finding = { ...deps, ...(await keptReach(deps)) };
@@ -92,3 +93,4 @@ export const createPrune =
     }
     return ok(done);
   };
+};

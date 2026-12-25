@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { Change } from '../domain/change-row.ts';
+import { idHash } from '../domain/kb-path.ts';
 import type { PruneKind } from '../domain/prune-settings.ts';
 import { ok } from '../domain/result.ts';
 import { emptySiteState, serializeSiteState } from '../domain/site-state.ts';
@@ -155,6 +156,17 @@ describe('the libraries a prune reaches', () => {
     expect(files.written.get(`${LIBRARY}/Plan.docx.md`)).toBe('text');
     expect(rows).toHaveLength(0);
     expect(JSON.parse(files.written.get(STATE) ?? '{}').pruneOwed).toBeUndefined();
+  });
+
+  it('the second site of a name is pruned in its own folder while the record of the first says nothing', async () => {
+    const own = `${ROOT}-${idHash('s2').slice(0, 8)}`;
+    const files = storeOf({ [STATE]: '' });
+    const second = serializeSiteState({ ...site, source: { ...site.source, id: 's2' } }).replaceAll(ROOT, own);
+    for (const [path, text] of [[`${own}/.sync-state.json`, second], ...[...files.written].filter(([one]) => one !== STATE).map(([one, held]) => [one.replace(ROOT, own), held])])
+      files.written.set(path ?? '', text ?? '');
+    await prune(files, { sources: [{ kind: 'site', ...SITE, id: 's2', lastRun: '', fileCount: 0 }] });
+    expect([ROOT, own].map((root) => files.written.has(`${root}/Documents/Budget.xlsx.md`))).toEqual([true, false]);
+    expect(files.written.get(STATE)).toBe('');
   });
 
   it('a Loop workspace is pruned as loop and a site as site: each skip leaves out only its own kind', async () => {

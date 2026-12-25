@@ -33,6 +33,8 @@ import {
 import { CARRIED_MENDED, mendedRemark } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
+import { folderFor } from './folder-owner.ts';
+import type { OwnerOf } from './folder-owner.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import { dayOfRun, forgetSwept, givenUp, isBusy, isBusyKind, nextFailure } from '../domain/retry-policy.ts';
@@ -106,6 +108,7 @@ export type SyncSiteDeps = {
   // Where the notes are named that a one-time repair writes again.
   readonly repairs?: Pick<Repairs, 'name' | 'doubt'>;
   readonly lastRun?: string;
+  readonly ownerOf?: OwnerOf;
 };
 
 export type SyncSiteInput = RunFiles & {
@@ -180,16 +183,24 @@ export type ResolvedSite = { readonly segment: string; readonly state: SiteState
 
 // Narrower than `SyncSiteDeps` on purpose: anything that needs to find a site's folder can ask,
 // without owning a converter or a progress bar. `SyncSiteDeps` satisfies it as it stands.
-export type ResolveSiteDeps = { readonly files: Files; readonly logger: Logger; readonly kbRoot: string };
+export type ResolveSiteDeps = {
+  readonly files: Files;
+  readonly logger: Logger;
+  readonly kbRoot: string;
+  // Whose folder it is when its record does not say it. Absent, such a folder is free.
+  readonly ownerOf?: OwnerOf;
+};
 
 export const resolveSite = async (deps: ResolveSiteDeps, site: SiteRef): Promise<Result<ResolvedSite, StepError>> => {
   const category = categoryFolderOf(site.webUrl);
   const defaultSegment = `${category}/${safeSegment(site.name)}`;
   const held = await loadState(deps, defaultSegment, site);
   if (!held.ok) return held;
-  if (!belongsToAnotherSite(held.value, site)) return ok({ segment: defaultSegment, state: held.value });
-  deps.logger.warn('sync.site-name-collision', { siteId: site.id, name: site.name });
   const segment = `${category}/${disambiguateSegment(site.name, idHash(site.id))}`;
+  const placed = await folderFor(deps, { kind: 'site', id: site.id, name: site.name }, { plain: defaultSegment, suffixed: segment });
+  if (!placed.ok) return placed;
+  if (placed.value === defaultSegment && !belongsToAnotherSite(held.value, site)) return ok({ segment: defaultSegment, state: held.value });
+  deps.logger.warn('sync.site-name-collision', { siteId: site.id, name: site.name });
   const own = await loadState(deps, segment, site);
   return own.ok ? ok({ segment, state: own.value }) : own;
 };

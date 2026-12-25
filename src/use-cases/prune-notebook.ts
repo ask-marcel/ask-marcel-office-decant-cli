@@ -1,3 +1,4 @@
+import { disambiguateSegment, idHash } from '../domain/kb-path.ts';
 import { notebookRootName, parseNotebookState, serializeNotebookState } from '../domain/notebook-state.ts';
 import { withPruneMark } from '../domain/prune-mark.ts';
 import { notebookUnits, withoutPages } from '../domain/prune-notebook.ts';
@@ -10,9 +11,12 @@ import { NOTEBOOK_STATE_FILE } from './sync-notebook.ts';
 
 // A notebook writes no index page: its pages are found by their sections.
 const notebookPrune = async (deps: SourcePruneDeps, source: SyncedSource, limit: string): Promise<ReadonlyArray<SourcePrune>> => {
-  const root = `${deps.kbRoot}/${notebookRootName(source.name)}`;
+  const plain = `${deps.kbRoot}/${notebookRootName(source.name)}`;
+  const inPlain = await readState(deps, `${plain}/${NOTEBOOK_STATE_FILE}`, parseNotebookState);
+  const isPlain = inPlain?.source.id === source.id;
+  const root = isPlain ? plain : `${deps.kbRoot}/${notebookRootName(disambiguateSegment(source.name, idHash(source.id)))}`;
   const path = `${root}/${NOTEBOOK_STATE_FILE}`;
-  const loaded = await readState(deps, path, parseNotebookState);
+  const loaded = isPlain ? inPlain : await readState(deps, path, parseNotebookState);
   if (loaded === undefined) return [];
   let current = loaded;
   return [
