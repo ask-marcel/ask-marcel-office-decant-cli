@@ -20,6 +20,9 @@ export type Repairs = {
   readonly copied: (copy: string) => void;
   // The copies since the last start. A source that is stopped never ends, so they are read while it still works.
   readonly copies: () => ReadonlyArray<string>;
+  // The first day folder of the archive that the prune at the end of this run leaves. Known before the first source starts.
+  readonly keepArchiveFrom: (day: string) => void;
+  readonly staysInArchive: (folder: string) => boolean;
   // Starts a source with nothing left of the one before.
   readonly restart: () => void;
 };
@@ -31,6 +34,7 @@ export const createRepairs = (): Repairs => {
   const held = new Map<string, Before>();
   const reasons = new Set<string>();
   const copies: string[] = [];
+  let firstKept = '';
   return {
     name: (paths, said = []) => {
       for (const reason of said) reasons.add(reason);
@@ -46,6 +50,10 @@ export const createRepairs = (): Repairs => {
       copies.push(copy);
     },
     copies: () => copies,
+    keepArchiveFrom: (day) => {
+      firstKept = day;
+    },
+    staysInArchive: (folder) => folder >= firstKept,
     restart: () => {
       named.clear();
       held.clear();

@@ -49,9 +49,10 @@ import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-r
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createPruneDisk } from '../infra/prune-disk.ts';
 import { renderPruneLine, renderPruneSource, renderPruneTotal } from '../presenter/render-prune.ts';
-import { createPrune } from '../use-cases/prune.ts';
+import { archiveKeptFrom, createPrune } from '../use-cases/prune.ts';
 import { createRunPrune } from '../use-cases/run-prune.ts';
 import type { RunPrune } from '../use-cases/run-prune.ts';
+import type { PruneDisk } from '../use-cases/ports/prune-disk.ts';
 import type { PruneView } from '../use-cases/ports/prune-view.ts';
 import { withPruneKeysOf } from '../domain/prune-settings.ts';
 import { createSourceWaits } from '../infra/source-waits.ts';
@@ -123,6 +124,7 @@ import { withLostMailOwed } from '../use-cases/lost-mail-owed.ts';
 import { removableWithinKb, withinKb } from '../use-cases/kb-bounds.ts';
 import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
+import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
@@ -140,7 +142,8 @@ export type BuiltDeps = {
 export type DepOverrides = {
   readonly logger?: Logger;
   readonly files?: Files;
-  // How the change file of a run grows and an old run folder goes. A test that has its own disk gives both.
+  // How a prune deletes, how the change file of a run grows and how an old run folder goes. A test that has its own disk gives them.
+  readonly pruneDisk?: PruneDisk;
   readonly runFolders?: { readonly appendText: AppendText; readonly removeFolder: RemoveFolder };
   readonly reader?: DriveReader;
   readonly mail?: MailReader;
@@ -527,7 +530,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
       refusedLinks,
     })
   );
-  const pruneDisk = createPruneDisk(removeFile);
+  const pruneDisk = given(overrides.pruneDisk, () => createPruneDisk(removeFile));
   // What version 0.3.0 left out of the files beside the cards, taken from the disk with no Graph call.
   const bringPictures = createBringPictures({
     repairs,
@@ -657,7 +660,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     kbRoot: config.kbRoot,
   });
   // A prune reads the states through the same files as the syncs, and deletes only inside the knowledge base.
-  const today = (): string => dayIn(clock.nowIso(), config.timezone);
+  const { start, today } = createRunDay(() => dayIn(clock.nowIso(), config.timezone));
   const prune = createPrune({
     files,
     disk: pruneDisk,
@@ -670,7 +673,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     storedSince: reach.storedSince,
   });
   const writeProblems = createWriteProblemFile({ files, logger, kbRoot: config.kbRoot });
-  const runSync = createUpdateWhenStale({
+  const updateWhenStale = createUpdateWhenStale({
     runSync: runAll,
     files,
     clock,
@@ -684,8 +687,13 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     prune,
     pruneView: PRUNE_VIEW,
   });
+  const runSync: UpdateWhenStale = async (input) => {
+    repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune));
+    return updateWhenStale(input);
+  };
   const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
   const runPrune: RunPrune = async (input) => {
+    start();
     warnOfZone();
     return pruneAlone(input);
   };
