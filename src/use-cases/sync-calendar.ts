@@ -30,7 +30,6 @@ import { attachmentFolder, attachmentName } from '../domain/event-files.ts';
 import { markAfter, safeTextsIn } from '../domain/repair-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import { widens } from '../domain/sync-window.ts';
 import { eventAge, eventAgeMoment } from '../domain/prune-calendar.ts';
 import { prunedAway, reachingBack, withAge, withoutAge } from '../domain/prune-mark.ts';
@@ -41,6 +40,7 @@ import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import { refusedStep } from './refused-step.ts';
 import type { RunNotes, RunSummary, SourceRun } from './sync-site.ts';
 import { writeReport } from './sync-site.ts';
@@ -118,15 +118,11 @@ const failed = (step: string, cause: string, message: string): Result<never, Ste
 
 export const calendarRoot = (kbRoot: string): string => `${kbRoot}/${CALENDAR_NAME}`;
 
-const loadState = async (deps: SyncCalendarDeps, path: string): Promise<CalendarState> => {
-  const text = await deps.files.readText(path);
-  if (!text.ok) return emptyCalendarState();
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return emptyCalendarState();
-  const state = parseCalendarState(parsed.value);
-  if (state.ok) return state.value;
-  deps.logger.warn('calendar-state.unreadable', { cause: state.error.message });
-  return emptyCalendarState();
+const loadState = async (deps: SyncCalendarDeps): Promise<Result<CalendarState, StepError>> => {
+  const held = await readState(deps.files, `${calendarRoot(deps.kbRoot)}/${CALENDAR_STATE_FILE}`, parseCalendarState, ({ message }) =>
+    deps.logger.warn('calendar-state.unreadable', { cause: message })
+  );
+  return held.ok ? ok(held.value ?? emptyCalendarState()) : held;
 };
 
 type Done = {
@@ -823,7 +819,9 @@ const saveOwed = async (deps: SyncCalendarDeps, before: CalendarState, state: Ca
 export const createSyncCalendar =
   (run: SyncCalendarDeps): SyncCalendar =>
   async (input) => {
-    const loaded: CalendarState = { ...(await loadState(run, `${calendarRoot(run.kbRoot)}/${CALENDAR_STATE_FILE}`)), version: CALENDAR_STATE_VERSION };
+    const held = await loadState(run);
+    if (!held.ok) return held;
+    const loaded: CalendarState = { ...held.value, version: CALENDAR_STATE_VERSION };
     const deps: SyncCalendarDeps = { ...run, lastRun: loaded.lastRun };
     // A day given by hand that reaches further back than the cursor gets the old events again.
     const kept = reachingBack(loaded, { [CALENDAR_ID]: loaded.since }, input.since);

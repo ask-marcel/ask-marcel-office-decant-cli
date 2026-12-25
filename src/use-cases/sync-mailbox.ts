@@ -61,7 +61,6 @@ import { widens } from '../domain/sync-window.ts';
 import { prunedAway, reachingBack } from '../domain/prune-mark.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
-import { parseJson } from '../domain/utilities/parse-json.ts';
 import { saveStateWith } from './paced-states.ts';
 import type { SaveState, SavesState } from './paced-states.ts';
 import type { Files } from './ports/files.ts';
@@ -70,6 +69,7 @@ import type { Progress } from './ports/progress.ts';
 import type { MailReader, MailReaderError } from './ports/mail-reader.ts';
 import { refusedStep } from './refused-step.ts';
 import type { StepError } from './ports/step-error.ts';
+import { readState } from './state-file.ts';
 import type { Clock } from './ports/clock.ts';
 import { FILTERED_CEILING } from './filtered-ceiling.ts';
 import { expiredCursor, notFound } from './graph-status.ts';
@@ -186,18 +186,9 @@ export const writeMailIndexes = async (deps: Pick<SyncMailboxDeps, 'files' | 'lo
 
 export const mailStatePath = (kbRoot: string): string => `${mailboxRoot(kbRoot)}/${MAIL_STATE_FILE}`;
 
-export const loadMailboxState = async (files: Files, path: string, logger: Logger): Promise<MailboxState> => {
-  const text = await files.readText(path);
-  if (!text.ok) return { ...emptyMailboxState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
-  const parsed = parseJson(text.value);
-  if (!parsed.ok) return unusable(logger, parsed.error.kind);
-  const state = parseMailboxState(parsed.value);
-  return state.ok ? state.value : unusable(logger, state.error.kind);
-};
-
-const unusable = (logger: Logger, cause: string): MailboxState => {
-  logger.warn('mail-state.unusable', { cause });
-  return { ...emptyMailboxState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND };
+const loadState = async (deps: SyncMailboxDeps, path: string): Promise<Result<MailboxState, StepError>> => {
+  const held = await readState(deps.files, path, parseMailboxState, ({ kind }) => deps.logger.warn('mail-state.unusable', { cause: kind }));
+  return held.ok ? ok(held.value ?? { ...emptyMailboxState(), ...PICTURES_BROUGHT, ...NOTHING_TO_MEND }) : held;
 };
 
 const save = async (deps: SavesState, path: string, state: MailboxState, dryRun: boolean): Promise<Result<void, StepError>> => {
@@ -853,7 +844,9 @@ export const createSyncMailbox =
   (deps: SyncMailboxDeps): SyncMailbox =>
   async (input) => {
     const statePath = mailStatePath(deps.kbRoot);
-    const loaded = await loadMailboxState(deps.files, statePath, deps.logger);
+    const held = await loadState(deps, statePath);
+    if (!held.ok) return held;
+    const loaded = held.value;
     const refusedLinks = await askRefusedLinks(input.dryRun ? undefined : deps.refusedLinks, mailboxRoot(deps.kbRoot), linkingThreads(loaded.threads));
     const queued = await queueWork(deps, input, loaded, statePath, refusedLinks.opened);
     if (!queued.ok) return queued;
