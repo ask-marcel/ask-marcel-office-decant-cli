@@ -296,16 +296,18 @@ const writePages = async (
 
 // The chart is drawn from the whole directory, so it is written again whenever any page was, and
 // not otherwise: an unchanged directory leaves it exactly as it was.
-const writeOrgChart = async (deps: SyncPeopleDeps, directory: ReadonlyArray<Colleague>, fileOf: FileOf): Promise<void> => {
+const writeOrgChart = async (deps: SyncPeopleDeps, directory: ReadonlyArray<Colleague>, fileOf: FileOf): Promise<PeopleState['chart']> => {
   const written = await deps.files.writeText(`${peopleRoot(deps.kbRoot)}/${ORG_CHART_FILE}`, renderOrgChart(directory, fileOf));
-  if (!written.ok) deps.logger.warn('org-chart.failed', { cause: written.error.kind });
+  if (written.ok) return undefined;
+  deps.logger.warn('org-chart.failed', { cause: written.error.kind });
+  return 'unwritten';
 };
 
 // The chart is drawn from the profiles that read, so one drawn while a profile would not read left
 // that person out. It is drawn again when a page was written or put aside, and when a profile the
 // ledger held as unread reads again, though no page changes for it.
 const chartOwed = (state: PeopleState, work: { readonly write: ReadonlyArray<unknown>; readonly archive: ReadonlyArray<unknown> }, read: ReadonlyArray<Person>): boolean =>
-  work.write.length + work.archive.length > 0 || read.some((person) => state.retry?.[person.id]?.version === UNREAD);
+  state.chart === 'unwritten' || work.write.length + work.archive.length > 0 || read.some((person) => state.retry?.[person.id]?.version === UNREAD);
 
 const finish = async (deps: SyncPeopleDeps, input: SyncPeopleInput, before: PeopleState, done: Progressing): Promise<Result<SourceRun, StepError>> => {
   const saved = await save(deps, input, done);
@@ -351,7 +353,13 @@ export const createSyncPeople =
     const written = await writePages(
       deps,
       input,
-      { summary: { ...EMPTY, failed: tried.tried }, notes: unread, state: { ...state, retry: tried.retry }, before: state.retry, rows: [] },
+      {
+        summary: { ...EMPTY, failed: tried.tried },
+        notes: unread,
+        state: { ...state, retry: tried.retry, chart: 'unwritten' },
+        before: state.retry,
+        rows: [],
+      },
       planned,
       fileOf
     );
@@ -359,6 +367,6 @@ export const createSyncPeople =
     const folded = fold(written.value, await Promise.all(work.archive.map((entry) => archiveGone(deps, entry))));
     // Whoever left every roster leaves the ledger too: given up on, they would be named in every report.
     const done = await stampPages(deps, { ...folded, state: { ...folded.state, retry: heldAttempts(folded.state.retry, new Set(Object.keys(listed.value))) } });
-    if (chartOwed(state, work, read.people)) await writeOrgChart(deps, directory, fileOf);
-    return finish(deps, input, state, done);
+    const chart = chartOwed(state, work, read.people) ? await writeOrgChart(deps, directory, fileOf) : undefined;
+    return finish(deps, input, state, { ...done, state: { ...done.state, chart } });
   };
