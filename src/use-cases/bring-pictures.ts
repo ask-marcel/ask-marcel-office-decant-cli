@@ -7,7 +7,8 @@ import { parseGroupState, serializeGroupState } from '../domain/group-state.ts';
 import type { GroupState } from '../domain/group-state.ts';
 import { SCANNED_PDF_NOTE, saidWhyUnread, saysNoTextLayer } from '../domain/kb-document.ts';
 import { mailboxOwingFiles, owingFiles } from '../domain/lost-files.ts';
-import { parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
+import type { LostFile } from '../domain/lost-files.ts';
+import { filesOfThread, parseMailboxState, serializeMailboxState } from '../domain/mail-state.ts';
 import type { MailboxState, ThreadRecord } from '../domain/mail-state.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
@@ -21,12 +22,16 @@ import { placeImages } from './place-images.ts';
 import type { DriveReader, DriveReaderError, EmbeddedImage } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { RunFiles } from './record-rows.ts';
+import { knownReasons } from './known-reasons.ts';
+import type { Repairs } from './repairs.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { Logger } from './ports/logger.ts';
 import type { Progress } from './ports/progress.ts';
 
 // What brings the pictures that version 0.3.0 left out: the disk, and no call to Microsoft 365.
 export type BringPicturesDeps = {
+  // Where the notes are named that a one-time repair writes again.
+  readonly repairs?: Pick<Repairs, 'name'>;
   readonly files: Files;
   readonly logger: Logger;
   readonly kbRoot: string;
@@ -219,6 +224,14 @@ const filesOfThreads = (state: { readonly threads: Readonly<Record<string, Threa
 const filesOfDays = (state: ChatsState): ReadonlyArray<ReadonlyArray<string>> =>
   Object.values(state.chats).flatMap((chat) => Object.values(chat.days).map((day) => day.held ?? []));
 
+// The threads with a lost file are written again with all their files.
+const lostIn = async (deps: BringPicturesDeps, root: string, threads: Readonly<Record<string, ThreadRecord>>): Promise<ReadonlyMap<string, LostFile>> => {
+  const lost = await findLostFiles(deps, root, threads);
+  const paths = Object.entries(threads).flatMap(([threadId, thread]) => (lost.has(threadId) ? filesOfThread(root, thread) : []));
+  deps.repairs?.name(paths, await knownReasons(deps.files, root, paths));
+  return lost;
+};
+
 // The sync writes nothing for chats filed in a zone this computer does not know, so neither does this.
 export const readableChats = (raw: unknown): Result<ChatsState, unknown> => {
   const state = parseChatsState(raw);
@@ -240,11 +253,11 @@ export const createBringPictures = (deps: BringPicturesDeps): BringPictures => {
   };
   return {
     mailbox: async (path) => {
-      const owe = async (state: MailboxState): Promise<MailboxState> => mailboxOwingFiles(state, await findLostFiles(deps, dirname(path), state.threads));
+      const owe = async (state: MailboxState): Promise<MailboxState> => mailboxOwingFiles(state, await lostIn(deps, dirname(path), state.threads));
       return bring(deps, { path, parse: parseMailboxState, serialize: serializeMailboxState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
     },
     group: async (path) => {
-      const owe = async (state: GroupState): Promise<GroupState> => owingFiles(state, await findLostFiles(deps, dirname(path), state.threads));
+      const owe = async (state: GroupState): Promise<GroupState> => owingFiles(state, await lostIn(deps, dirname(path), state.threads));
       return bring(deps, { path, parse: parseGroupState, serialize: serializeGroupState, filesOf: filesOfThreads, fold: threadsWithBrought, owe }, inReport);
     },
     chats: async (path) => bring(deps, { path, parse: readableChats, serialize: serializeChatsState, filesOf: filesOfDays, fold: chatsWithBrought }, inReport),
