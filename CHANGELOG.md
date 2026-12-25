@@ -240,9 +240,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. When the disk refuses to
   give the old note, or to save its copy, the note stays as it is, the report names it, and the next run tries again.
   The prune of the run that writes the note never deletes its only copy, also when the run works past midnight. A repair
-  that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when something
-  changes at its source, an ordinary update writes its note over with no copy, as version 0.3.0 did. So keep your own
-  remarks in a file of your own.
+  that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when a mail, a
+  meeting, a plan, a page of a notebook, a SharePoint list or a person changes at its source, an ordinary update writes
+  its note over with no copy, as version 0.3.0 did. So keep your own remarks in a file of your own.
 - **A note that the disk does not give is not written over.** Before, when the disk refused to give a note for a moment,
   for example because another program held it open, an update could take it for an empty one and write over it. The
   words that somebody had written in it were lost, and a card with all its pictures could be replaced by one that lacks
