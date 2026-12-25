@@ -12,8 +12,13 @@ import type { StepError } from './ports/step-error.ts';
 export type RunFiles = { readonly recordChanges?: RecordChanges; readonly recordProblems?: RecordProblems; readonly beforeStop?: (done: BesideItems) => void };
 
 // `mended` counts, at the stop, the files of an older version that are whole by then, which is told one time. `notes` are
-// of the files that a pass before the sync left or could not write.
-export type BesideItems = { readonly mended?: () => Promise<number>; readonly notes?: Partial<Pick<ReportNotes, 'skipped' | 'failed' | 'givenUp'>> };
+// of the files that a pass before the sync left or could not write. `putAside` is the line on the old notes that were
+// copied by then for the words of a person.
+export type BesideItems = {
+  readonly mended?: () => Promise<number>;
+  readonly putAside?: () => string | undefined;
+  readonly notes?: Partial<Pick<ReportNotes, 'skipped' | 'failed' | 'givenUp'>>;
+};
 
 // The rows that wait for a state save, handed over in one call before it. No rows, or no change file
 // for this run, is nothing to hand over.

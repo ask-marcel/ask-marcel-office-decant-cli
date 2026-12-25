@@ -1,3 +1,8 @@
+import type { Result } from '../domain/result.ts';
+import { putAsideLine } from '../domain/mended-notes.ts';
+import type { RunFiles } from './record-rows.ts';
+import type { SourceRun } from './sync-site.ts';
+
 // `isKept` says that a copy of it is under the archive.
 export type Before = { readonly note: string; readonly isKept: boolean };
 
@@ -49,3 +54,24 @@ export const createRepairs = (): Repairs => {
     },
   };
 };
+
+export type SyncRepairedDeps<I, E> = {
+  readonly repairs: Repairs;
+  readonly kbRoot: string;
+  readonly sync: (input: I) => Promise<Result<SourceRun, E>>;
+};
+
+// A sync that says in its report, and on the screen, how many old notes were copied for the words of a person, and where.
+// One that stops says it too.
+export const createSyncRepaired =
+  <I extends Pick<RunFiles, 'beforeStop'>, E>({ repairs, kbRoot, sync }: SyncRepairedDeps<I, E>) =>
+  async (input: I): Promise<Result<SourceRun, E>> => {
+    repairs.restart();
+    const said = (): string | undefined => putAsideLine(kbRoot, repairs.copies());
+    input.beforeStop?.({ putAside: said });
+    const done = await sync(input);
+    const line = said();
+    if (!done.ok || line === undefined) return done;
+    const { notes, remark } = done.value;
+    return { ok: true, value: { ...done.value, notes: { ...notes, putAside: line }, remark: remark === undefined ? line : `${remark}\n${line}` } };
+  };

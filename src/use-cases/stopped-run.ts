@@ -17,6 +17,21 @@ const savedRun = ({ kind, source, notes }: ProblemSource): SourceRun => {
 
 const NOTHING: ProblemSource['notes'] = { skipped: [], failed: [], givenUp: [], archived: [] };
 
+// What adds the notes of the other work behind those of a source. None when that work has nothing to name.
+const notesBeside = (beside: ReadonlyArray<BesideItems>): ((notes: ProblemSource['notes']) => ProblemSource['notes']) | undefined => {
+  const more = (list: 'skipped' | 'failed' | 'givenUp'): ReadonlyArray<ReportEntry> => beside.flatMap(({ notes }) => notes?.[list] ?? []);
+  const [skipped, failed, givenUp] = [more('skipped'), more('failed'), more('givenUp')];
+  const putAside = beside.map((one) => one.putAside?.()).find((line) => line !== undefined);
+  if (putAside === undefined && skipped.length + failed.length + givenUp.length === 0) return undefined;
+  return (notes) => ({
+    ...notes,
+    skipped: [...notes.skipped, ...skipped],
+    failed: [...notes.failed, ...failed],
+    givenUp: [...notes.givenUp, ...givenUp],
+    ...(putAside === undefined ? {} : { putAside }),
+  });
+};
+
 // What the error of a source that stopped takes with it: what the source recorded, with the notes of its other work
 // behind it, and how many older files it made whole.
 export const stoppedWith = async (
@@ -24,19 +39,13 @@ export const stoppedWith = async (
   own: Pick<ProblemSource, 'kind' | 'source'> | undefined,
   beside: ReadonlyArray<BesideItems>
 ): Promise<Pick<StepError, 'saved' | 'mended'>> => {
-  const more = (list: 'skipped' | 'failed' | 'givenUp'): ReadonlyArray<ReportEntry> => beside.flatMap(({ notes }) => notes?.[list] ?? []);
-  const [skipped, failed, givenUp] = [more('skipped'), more('failed'), more('givenUp')];
   let count = 0;
   for (const { mended: counted } of beside) count += counted === undefined ? 0 : await counted();
   const mended = count === 0 ? {} : { mended: count };
-  if (skipped.length + failed.length + givenUp.length === 0) return { ...mended, ...(saved === undefined ? {} : { saved }) };
-  const from = saved ?? (own === undefined ? undefined : { ...own, notes: NOTHING });
+  const more = notesBeside(beside);
+  const from = saved ?? (more === undefined || own === undefined ? undefined : { ...own, notes: NOTHING });
   if (from === undefined) return mended;
-  const { notes } = from;
-  return {
-    ...mended,
-    saved: { ...from, notes: { ...notes, skipped: [...notes.skipped, ...skipped], failed: [...notes.failed, ...failed], givenUp: [...notes.givenUp, ...givenUp] } },
-  };
+  return { ...mended, saved: more === undefined ? from : { ...from, notes: more(from.notes) } };
 };
 
 // The run of a source that failed, with what it saved before that in front of the failure.
@@ -56,8 +65,8 @@ export const withSaved = (run: SourceRun, saved: ProblemSource | undefined): Sou
 // written down.
 export const namingRun = (run: SourceRun | undefined): ReadonlyArray<SourceRun> => {
   if (run === undefined) return [];
-  const { skipped, failed, givenUp, gaveUp = [], archived } = run.notes;
-  return [skipped, failed, givenUp, gaveUp, archived].some((list) => list.length > 0) ? [run] : [];
+  const { skipped, failed, givenUp, gaveUp = [], archived, putAside } = run.notes;
+  return putAside !== undefined || [skipped, failed, givenUp, gaveUp, archived].some((list) => list.length > 0) ? [run] : [];
 };
 
 // What the report names of a run: the sources that ran, and what the last one saved before it stopped.

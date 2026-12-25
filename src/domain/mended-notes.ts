@@ -19,3 +19,23 @@ export const carriedMarkOf = (raw: Readonly<Record<string, unknown>>): CarriedMa
   ...(raw['carriedMended'] === true ? CARRIED_MENDED : {}),
   ...(raw['cutAsked'] === true ? CUT_ASKED : {}),
 });
+
+// `copies` are the paths under the archive.
+export const putAsideLine = (kbRoot: string, copies: ReadonlyArray<string>): string | undefined => {
+  if (copies.length === 0) return undefined;
+  const folders = [
+    ...new Set(
+      copies.map(
+        (copy) =>
+          `${copy
+            .slice(kbRoot.length + 1)
+            .split('/')
+            .slice(0, 2)
+            .join('/')}/`
+      )
+    ),
+  ].join(', ');
+  return copies.length === 1
+    ? `1 note in which somebody had written was written again. A copy of it, as it was, is in ${folders}.`
+    : `${copies.length} notes in which somebody had written were written again. A copy of each, as it was, is in ${folders}.`;
+};
