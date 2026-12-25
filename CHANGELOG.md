@@ -236,7 +236,8 @@ line under `Unreleased` in the same pull request. A release gives that section t
   the text also go into the new note, but only until the next time that the note is written, for example because its
   source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. So keep your own remarks
   in a file of your own. When the disk refuses to give the old note, or to save its copy, the note stays as it is, the
-  report names it, and the next run tries again.
+  report names it, and the next run tries again. The prune of the run that writes the note never deletes its only copy,
+  also when the run works past midnight.
 - **A mail with a saved email (`.eml`) keeps its card when the disk refuses one write.** Before, a full disk could lose
   the note of that saved email for good, with no word in the report. Now the report names it, and the next run writes
   it.
