@@ -802,10 +802,16 @@ empty.
 Two different SharePoint sites can share a display name (most often an unedited template title). The
 picker shows each one's address alongside the name so they can be told apart before choosing, and if
 a sync would otherwise land in a folder another site's `.sync-state.json` already claims, it is
-written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging into it. A notebook does the same.
-A group inbox, a To Do list, a Team, the lists of a site and a plan have one folder for each name. The second one of a
-name is not copied: it is named as failed until you give it another name in Microsoft 365 and choose it again. A To Do list that was made again
-under the name of a deleted one takes over its folder.
+written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging into it. A notebook, a group
+inbox, a To Do list, a Team, the lists of a site and a plan do the same, for example `To Do/Tasks-4f1c09ab/`. Names that
+differ in capitals only count as one name, since Windows and macOS read them as one folder. The source whose id is in the
+`.sync-state.json` of a folder keeps that folder in each later run, also when the other one is deleted or gets a new name.
+The report names the new folder one time. A To Do list that was made again under the name of a deleted one takes over its folder.
+
+ask-marcel-office-sync 0.3.0 had one folder for each name of these five kinds. Two Teams of one name were mixed in one
+folder: the first run of 0.4.0 finds the channels of the second Team by the id in their notes and reads them into its own
+folder, and the notes that they have in the first folder stay there. Of two group inboxes, To Do lists, plans or lists of
+sites, only one is still in the copy, and the notes of the other one, if it had any, are in `_archive/`: choose the missing one again.
 
 ### Names on disk
 

@@ -316,8 +316,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   until you choose the source again. See the README.
 - **Two sources with one name no longer write into the same folder.** When the record of the first site or notebook of a
   name was empty, the second one was written into its folder. The second group inbox, To Do list, Team, plan or lists of a
-  name was always mixed with the first. Now a source writes only into a folder that is its own. The second one of these
-  five kinds is named as failed until you give it another name and choose it again. A prune finds the second notebook of a name.
+  name was always mixed with the first, or took its place. Now each one has a folder of its own, for example
+  `To Do/Tasks-4f1c09ab/`, and the report names the new folder one time. Names that differ in capitals only count as one
+  name. The first run finds two Teams that 0.3.0 mixed and separates them; no note is deleted. If you chose two group
+  inboxes, To Do lists, plans or lists of sites with one name before, choose the missing one again. A prune finds each of them.
 - **The board of a plan and the org chart are drawn again after a run that was stopped.** Before, a run that was killed
   after its last note and before the page left the page missing or old until something changed again.
 - **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
