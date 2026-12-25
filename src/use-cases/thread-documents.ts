@@ -4,9 +4,10 @@ import { saidText, saidWhyUnread, saysNoTextLayer, showsPages } from '../domain/
 import type { CarriedFile } from '../domain/mail-body.ts';
 import { rewriteMessageBody } from '../domain/mail-body.ts';
 import { isCard, renderThreadCard, textOfStored } from '../domain/thread-card.ts';
+import type { ReportEntry } from '../domain/report.ts';
 import type { ThreadPart } from '../domain/thread.ts';
 import type { DriveReader } from './ports/drive-reader.ts';
-import type { Files } from './ports/files.ts';
+import type { Files, FilesError } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 import type { MessageFile } from './thread-files.ts';
 
@@ -27,7 +28,13 @@ export type CardsFor = {
   readonly threadId: string;
   readonly here: string;
   readonly folder: string;
+  // The files that the thread held when it was last written.
+  readonly held?: ReadonlyArray<string>;
 };
+
+// The cards that a thread has now. A card of before that the disk did not let go is one of them, and is named in `failed`,
+// so the thread is written again.
+export type CardsWritten = { readonly paths: ReadonlyArray<string>; readonly failed: ReadonlyArray<ReportEntry> };
 
 // What one linked document came to: the files it produced, or the one line saying why it produced
 // none. Same shape as `Placed` for an attachment, so both feed the report the same way.
@@ -110,8 +117,8 @@ const trueOfPdf = async (deps: DocumentDeps, stored: string, raw: string | undef
   return read.value.trim().length > 0 ? saidText(body, unwrapSafelinks(read.value)) : body;
 };
 
-// The card's path, or nothing when it could not be written, which is logged.
-const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, file: MessageFile, name: string): Promise<string | undefined> => {
+// Why the card could not be written, which is logged, or nothing when it was.
+const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, file: MessageFile, name: string): Promise<FilesError | undefined> => {
   const folder = cards.folder;
   // The output that IS the file, told by its name rather than by not being the extract. A mail
   // attached to a mail unpacks into a folder of its own parts, and a document has its pictures
@@ -140,9 +147,19 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
     note: file.note,
   });
   const saved = await deps.files.writeText(`${folder}/${name}`, card);
-  if (saved.ok) return `${folder}/${name}`;
+  if (saved.ok) return undefined;
   deps.logger.warn('card.failed', { filename: file.attachment.name, cause: saved.error.kind });
-  return undefined;
+  return saved.error;
+};
+
+// The card of a file as the thread has it after the write, or nothing when it has none. A file the write could not read
+// keeps the card it had, which holds the text read out of it.
+const cardAfter = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, file: MessageFile, name: string): Promise<CardsWritten> => {
+  const path = `${cards.folder}/${name}`;
+  const refused = file.kept === true ? undefined : await writeCard(deps, cards, part, file, name);
+  if (refused === undefined) return { paths: [path], failed: [] };
+  if (cards.held?.includes(path) !== true) return { paths: [], failed: [] };
+  return { paths: [path], failed: [{ path: file.attachment.name, reason: `${refused.kind}: ${refused.message}`, messageId: part.message.id }] };
 };
 
 // One card per file the thread carried, written HERE rather than inside the conversion. The
@@ -155,8 +172,9 @@ export const writeCards = async (
   cards: CardsFor,
   parts: ReadonlyArray<ThreadPart>,
   byMessage: Readonly<Record<string, ReadonlyArray<MessageFile>>>
-): Promise<ReadonlyArray<string>> => {
-  const written: string[] = [];
+): Promise<CardsWritten> => {
+  const paths: string[] = [];
+  const failed: ReportEntry[] = [];
   const carded = new Set<string>();
   for (const part of parts) {
     for (const file of byMessage[part.message.id] ?? []) {
@@ -168,10 +186,10 @@ export const writeCards = async (
       const name = cardNameOf(file);
       if (carded.has(name)) continue;
       carded.add(name);
-      // A file the write could not read keeps the card it had, which holds the text read out of it.
-      const path = file.kept === true ? `${cards.folder}/${name}` : await writeCard(deps, cards, part, file, name);
-      if (path !== undefined) written.push(path);
+      const done = await cardAfter(deps, cards, part, file, name);
+      paths.push(...done.paths);
+      failed.push(...done.failed);
     }
   }
-  return written;
+  return { paths, failed };
 };
