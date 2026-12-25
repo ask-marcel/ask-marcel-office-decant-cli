@@ -211,8 +211,8 @@ const realWaits = (prompt: Prompt, progress: RunProgress, clock: Clock, config: 
 const createSavedDrives =
   (files: Files, logger: Logger, kbRoot: string) =>
   async (site: SiteRef): Promise<ReadonlyArray<SavedDrive>> => {
-    const { state } = await resolveSite({ files, logger, kbRoot }, site);
-    return Object.entries(state.drives).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
+    const placed = await resolveSite({ files, logger, kbRoot }, site);
+    return Object.entries(placed.ok ? placed.value.state.drives : {}).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
   };
 
 // The channels the earlier run recorded for this team, read off its own state file, the way a
