@@ -50,6 +50,25 @@ describe('a note that was read in the wrong character set, with a word that some
     expect(repairs.copies()).toEqual([COPY]);
   });
 
+  it('gets no second copy when an earlier day has the same one, which is told only when the note is written', async () => {
+    const earlier = COPY.replace('2026-12-25', '2026-12-20');
+    const other = COPY.replace('2026-12-25', '2026-12-19');
+    const own = `${NEW}\nAsk Ben\n`;
+    for (const [held, told] of [
+      [OLD, [earlier]],
+      [own, []],
+    ] as const) {
+      const [disk, repairs] = [
+        createFilesFake({ texts: { [NOTE]: held, [earlier]: held, [other]: 'mine' }, directories: { 'kb/_archive': ['2026-12-19', '2026-12-20'] } }),
+        named(NOTE),
+      ];
+      await steady(disk, repairs).writeText(NOTE, NEW);
+
+      expect(disk.writeLog).toEqual(held === OLD ? [NOTE] : []);
+      expect(repairs.copies()).toEqual([...told]);
+    }
+  });
+
   it('stays as it is when the copy cannot be written', async () => {
     const disk = holding(OLD, { failWritesMatching: '_archive' });
 

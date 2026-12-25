@@ -16,7 +16,7 @@ const REFUSALS: ReadonlyArray<Refusal> = [
   {
     name: 'to give the note',
     said: 'the file is open in another program',
-    over: (files, note) => ({ readText: async (path) => (path === note ? HELD_OPEN : files.readText(path)) }),
+    over: (files, note) => ({ readText: async (path) => (path === note && files.written.has(note) ? HELD_OPEN : files.readText(path)) }),
   },
   { name: 'to take a copy', said: 'the disk is full', over: (files) => ({ writeText: async (path, text) => (isArchive(path) ? FULL : files.writeText(path, text)) }) },
   {

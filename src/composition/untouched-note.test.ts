@@ -51,6 +51,34 @@ describe('a mail with a saved mail in it, in a copy of version 0.3.0', () => {
   }
 });
 
+describe('a card of a saved mail in which somebody wrote, while a list of its mail is refused on each day', () => {
+  for (const { name, ask } of ASKS) {
+    it(`is copied and told one time: ${name}`, async () => {
+      const files = createFilesFake(FOLDERS);
+      await run(files, { ...ask, command: 'sync' }, { ...worldOf(WHOLE), mail: mailOn(1) });
+      const told: string[] = [];
+      for (const day of ['11', '12', '13', '14', '15']) {
+        const card = [...files.written.keys()].find((path) => path.endsWith(CARD) && !path.includes('/_archive/')) ?? '';
+        if (day === '12') files.written.set(card, `${files.written.get(card) ?? ''}\nAsk Zoe\n`);
+        const mail = mailOn(2, day === '15' ? {} : { failCalls: { sharepointLinks: BUSY } });
+        const shown = await run(files, {}, { ...worldOf(WHOLE), mail, delivered: REPLIES[1]?.received, now: `2026-09-${day}T10:00:00Z` });
+        if (shown.includes('somebody had written')) told.push(day);
+      }
+      expect(told).toEqual(['12']);
+      expect(copiesOf(files)).toHaveLength(1);
+    });
+  }
+});
+
+describe('the chats, in the copy of this version', () => {
+  it('are not looked through for what an older version left', async () => {
+    const files = createFilesFake(FOLDERS);
+    await run(files, { chats: true, command: 'sync' }, worldOf(WHOLE));
+
+    expect(JSON.parse(files.written.get('kb/Chats/.sync-state.json') ?? '')).toMatchObject({ carriedMended: true, cutAsked: true });
+  });
+});
+
 describe('a mail with a saved mail in it, in the copy of this version', () => {
   for (const { name, ask } of ASKS) {
     it(`is not taken for one in which somebody wrote, when a list was refused and a reply came: ${name}`, async () => {

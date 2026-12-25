@@ -22,12 +22,21 @@ const isSame = (path: string, held: string, text: string): boolean => (path.ends
 // note more than one time: the converter writes its own note over a card before the new card comes. So an old note with
 // words of a person is held till the source is done, and each write starts from it.
 const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write => {
-  const keep = async (path: string, old: string): Promise<Result<void, FilesError>> => {
-    // A run that was stopped between the copy and the write left the same one, and told nobody.
-    const today = `${kbRoot}/_archive/${dayOfRun(clock.nowIso())}/${path.slice(kbRoot.length + 1)}`;
-    const there = await files.readText(today);
-    if (there.ok && there.value === old) {
-      repairs.copied(today);
+  // The same copy of an earlier run. A note that a repair looks at on each day gets one, not one for each day.
+  const copyBefore = async (path: string, old: string): Promise<string | undefined> => {
+    const folders = await files.listDirectoryNames(`${kbRoot}/_archive`);
+    for (const folder of new Set([dayOfRun(clock.nowIso()), ...(folders.ok ? folders.value : [])])) {
+      const copy = `${kbRoot}/_archive/${folder}/${path.slice(kbRoot.length + 1)}`;
+      const there = await files.readText(copy);
+      if (there.ok && there.value === old) return copy;
+    }
+    return undefined;
+  };
+  const keep = async (path: string, old: string, isWritten: boolean): Promise<Result<void, FilesError>> => {
+    const before = await copyBefore(path, old);
+    if (before !== undefined) {
+      // A run that was stopped between the copy and the write told nobody.
+      if (isWritten) repairs.copied(before);
       return ok(undefined);
     }
     const copy = await placeAside({ files, clock, kbRoot }, path);
@@ -40,7 +49,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
     const old = withLineFeeds(note);
     const { text, keepsOld } = rewritten(old, content, repairs.reasons());
     if (keepsOld && !isKept) {
-      const kept = await keep(path, note);
+      const kept = await keep(path, note, !isSame(path, old, text));
       if (!kept.ok) return kept;
     }
     if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: keepsOld || isKept });
