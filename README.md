@@ -886,6 +886,10 @@ update does not download all your Word documents again. A Word document that a p
 damaged, is not kept. A Word document inside an Outlook file (`.msg`), or inside a mail that is attached to
 another mail, gives only its text.
 
+Close a file of the copy before an update. While a file is open in another program, a new version of it
+and of its note does not come, and the report names it. A run tries again: the first three runs each time,
+then one time a day until the file is closed.
+
 A note does not hold a sheet of more than 50,000 cells. The note says so in its place, and
 `_sync-report.md` names the sheet. The workbook is beside the note. A CSV file of that size is kept beside
 its note too.
