@@ -30,7 +30,7 @@ const SITE = { id: 's1', name: 'Papers', webUrl: 'https://contoso.sharepoint.com
 const GROUP = { id: 'g1', name: 'Crew', mail: 'crew@example.com' };
 const INPUT = { dryRun: false, concurrency: 1, maxBytes: 1024, since };
 
-const shared = (files: FilesFake): Omit<SyncCalendarDeps, 'reader'> => ({
+const shared = (files: FilesFake): Pick<SyncCalendarDeps, 'files' | 'clock' | 'logger' | 'progress' | 'kbRoot' | 'timezone'> => ({
   files,
   clock: createClockFake(NOW),
   logger: createLoggerFake(),
