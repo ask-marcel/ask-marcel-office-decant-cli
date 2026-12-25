@@ -38,7 +38,9 @@ export type EmbeddedImage = { readonly path: string; readonly bytes: Uint8Array 
 
 // What a conversion gives beyond the text. `pictures` asks for each picture of a Word document in its
 // place in the text, as base64 in a `data:` link, where the library otherwise leaves a placeholder.
-export type MarkdownOptions = { readonly pictures?: boolean };
+// `onBytes` is given the file itself when the reader had to fetch it for the text, so that a caller who
+// keeps the file does not ask for it again.
+export type MarkdownOptions = { readonly pictures?: boolean; readonly onBytes?: (bytes: Uint8Array) => void };
 
 export type DriveReader = {
   // The list is put together from several answers. One that is refused costs its own sites and not the

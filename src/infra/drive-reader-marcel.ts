@@ -464,7 +464,9 @@ export const createDriveReaderFromApi = (api: MarcelApi): DriveReader => {
       const name = readString(item.value, 'name') ?? '';
       if (RENDERED_BY_GRAPH.test(name)) return markdownOf('download-drive-item-as-markdown', { driveId: ref.driveId, itemId: ref.itemId, ...asked });
       const raw = await bytesOf('download-drive-item-content', ref);
-      return raw.ok ? textFrom(await convert(raw.value, name, { ...asked, ...quotedPart(name) })) : raw;
+      if (!raw.ok) return raw;
+      options?.onBytes?.(raw.value);
+      return textFrom(await convert(raw.value, name, { ...asked, ...quotedPart(name) }));
     },
     pdf: async (ref) => bytesOf('download-drive-item-as-pdf', ref),
     bytes: async (ref) => bytesOf('download-drive-item-content', ref),
