@@ -802,7 +802,10 @@ empty.
 Two different SharePoint sites can share a display name (most often an unedited template title). The
 picker shows each one's address alongside the name so they can be told apart before choosing, and if
 a sync would otherwise land in a folder another site's `.sync-state.json` already claims, it is
-written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging into it.
+written under a disambiguated one instead (`<Site>-<hash>/`) rather than merging into it. A notebook does the same.
+A group inbox, a To Do list, a Team, the lists of a site and a plan have one folder for each name. The second one of a
+name is not copied: it is named as failed until one of the two gets another name in Microsoft 365. A To Do list that was made again
+under the name of a deleted one takes over its folder.
 
 ### Names on disk
 
@@ -2391,8 +2394,10 @@ written again. Five things are different after that:
 - A note of something that was deleted at the source since the last good run stays in `kb/`. Delete it yourself.
 - A site gets the libraries, and a Team gets the channels, that have a folder in the copy. If one is missing, for example because it
   was renamed at the source, choose it again.
-- An empty record of the mailbox, the calendar or the people is known by its folder. Any other empty record does not say which source
-  it is of. Its files stay, and each `update` names it and ends with exit code 3 until you choose the source again.
+- What names a source is kept a second time, in its `.sync-cursor.json`. When both files say nothing any more, only the
+  mailbox, the calendar and the people are known by their folder. The files of any other source stay, and each `update`
+  names it and ends with exit code 3 until you choose the source again. Then its notes say if the folder is of this source. If they
+  do not say it, or name another source, nothing is written into the folder, and the message says what to do.
 - While the source is read again, a note that only changed at the source can be taken for one that you wrote into. Then
   `_archive/` has one copy more than it needs. A note that Microsoft 365 refuses for days can be written later
   without such a copy.
