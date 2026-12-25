@@ -29,7 +29,7 @@ describe('what a source recorded before', () => {
       err({
         step: 'readState',
         cause: 'read-failed',
-        message: `${PATH} cannot be read (EBUSY: locked). Another program can have it open, or you have no right to read it. Nothing of this source was changed, and the next run tries again.`,
+        message: `${PATH} cannot be read (EBUSY: locked). Another program can have it open, or you have no right to read it. The record of this source was not changed, and the next run tries again.`,
       })
     );
   });

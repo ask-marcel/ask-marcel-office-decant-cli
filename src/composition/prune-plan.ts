@@ -77,6 +77,9 @@ const keepListOf = async (files: Pick<Files, 'readText'>, file: string | undefin
 export const preparePrune = async (options: Options, kbRoot: string, files: Pick<Files, 'readText'>, today: string): Promise<Result<PreparedPrune, string>> => {
   const path = `${kbRoot}/${SETTINGS_FILE}`;
   const kept = await readSettings(files, kbRoot);
+  // Read as none, a prune would delete by other rules than the ones that are kept.
+  if (!kept.ok && kept.error.kind !== 'not-found')
+    return err(`ask-marcel-office-sync cannot read ${kept.error.path}: ${kept.error.message}. Close each program that uses this file, then run again.`);
   const planned = kept.ok ? prunePlanOf(options, kept.value.text, today, kept.value.path) : prunePlanOf(options, undefined, today, path);
   if (!planned.ok) return planned;
   const keepList = await keepListOf(files, options.pruneKeepList);

@@ -126,6 +126,8 @@ import { withKbRoot } from '../use-cases/rooted-files.ts';
 import { createRenewStates, withRenewed } from '../use-cases/renew-states.ts';
 import type { RenewedState } from '../use-cases/renew-states.ts';
 import { createRereadStore } from '../use-cases/reread-sources.ts';
+import type { StepError } from '../use-cases/ports/step-error.ts';
+import { refusedState } from '../use-cases/state-file.ts';
 import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -209,12 +211,22 @@ const realWaits = (prompt: Prompt, progress: RunProgress, clock: Clock, config: 
   });
 };
 
+// Told of a state that is there and that the disk refuses: it holds what is asked for, and nobody knows what.
+type Refused = (error: StepError) => void;
+
+const textOrRefusal = async (files: Files, path: string, refused?: Refused): ReturnType<Files['readText']> => {
+  const text = await files.readText(path);
+  if (!text.ok && text.error.kind !== 'not-found') refused?.(refusedState(text.error));
+  return text;
+};
+
 // Resolved the same way the sync itself resolves it: two sites can share a display name, and the
 // name alone would hand the second site the first one's libraries to refresh.
 const createSavedDrives =
   (files: Files, logger: Logger, kbRoot: string) =>
-  async (site: SiteRef): Promise<ReadonlyArray<SavedDrive>> => {
+  async (site: SiteRef, refused?: Refused): Promise<ReadonlyArray<SavedDrive>> => {
     const placed = await resolveSite({ files, logger, kbRoot }, site);
+    if (!placed.ok) refused?.(placed.error);
     return Object.entries(placed.ok ? placed.value.state.drives : {}).map(([id, drive]) => ({ id, name: drive.name, ...(drive.pending.length === 0 ? {} : { queued: true }) }));
   };
 
@@ -223,8 +235,8 @@ const createSavedDrives =
 // run on none, which is the honest outcome for a team whose record is gone.
 const createSavedChannels =
   (files: Files, kbRoot: string) =>
-  async (team: TeamSummary): Promise<ReadonlyArray<ChannelSummary>> => {
-    const text = await files.readText(`${teamRoot(kbRoot, team.name)}/.sync-state.json`);
+  async (team: TeamSummary, refused?: Refused): Promise<ReadonlyArray<ChannelSummary>> => {
+    const text = await textOrRefusal(files, `${teamRoot(kbRoot, team.name)}/.sync-state.json`, refused);
     if (!text.ok) return [];
     const parsed = parseJson(text.value);
     const state = parsed.ok ? parseTeamState(parsed.value) : parsed;
@@ -234,16 +246,16 @@ const createSavedChannels =
 // The plan as its own state file recorded it, found the way a notebook is.
 const createSavedPlan =
   (files: Files, kbRoot: string) =>
-  async (source: { readonly id: string; readonly name: string }): Promise<Plan | undefined> => {
-    const text = await files.readText(`${kbRoot}/${planRootName(source.name)}/.sync-state.json`);
+  async (source: { readonly id: string; readonly name: string }, refused?: Refused): Promise<Plan | undefined> => {
+    const text = await textOrRefusal(files, `${kbRoot}/${planRootName(source.name)}/.sync-state.json`, refused);
     if (!text.ok) return undefined;
     const parsed = parseJson(text.value);
     const state = parsed.ok ? parsePlanState(parsed.value) : parsed;
     return state.ok && state.value.plan.id === source.id ? state.value.plan : undefined;
   };
 
-const notebookAt = async (files: Files, root: string, id: string): Promise<Notebook | undefined> => {
-  const text = await files.readText(`${root}/.sync-state.json`);
+const notebookAt = async (files: Files, root: string, id: string, refused?: Refused): Promise<Notebook | undefined> => {
+  const text = await textOrRefusal(files, `${root}/.sync-state.json`, refused);
   if (!text.ok) return undefined;
   const parsed = parseJson(text.value);
   const state = parsed.ok ? parseNotebookState(parsed.value) : parsed;
@@ -255,9 +267,9 @@ const notebookAt = async (files: Files, root: string, id: string): Promise<Noteb
 // state says which is this one, since two states cannot claim one folder.
 const createSavedNotebook =
   (files: Files, kbRoot: string) =>
-  async (source: { readonly id: string; readonly name: string }): Promise<Notebook | undefined> =>
-    (await notebookAt(files, `${kbRoot}/${notebookRootName(source.name)}`, source.id)) ??
-    notebookAt(files, `${kbRoot}/${notebookRootName(disambiguateSegment(source.name, idHash(source.id)))}`, source.id);
+  async (source: { readonly id: string; readonly name: string }, refused?: Refused): Promise<Notebook | undefined> =>
+    (await notebookAt(files, `${kbRoot}/${notebookRootName(source.name)}`, source.id, refused)) ??
+    notebookAt(files, `${kbRoot}/${notebookRootName(disambiguateSegment(source.name, idHash(source.id)))}`, source.id, refused);
 
 // Kept beside the knowledge base it describes, so clearing `kb/` clears it too: a list of sites is
 // only ever a convenience, never something to carry over a deliberate reset.
@@ -305,7 +317,9 @@ const sinceAt = (files: Files, logger: Logger, kbRoot: string, zone: string): Pi
     // A reach that cannot be kept is asked for again next run, so the run itself goes on.
     rememberSince: async (since) => {
       const before = await files.readText(path);
-      const written = await files.writeText(path, withPruneKeysOf(before.ok ? before.value : undefined, serializeSettings(since, zone)));
+      const unread = !before.ok && before.error.kind !== 'not-found';
+      const settings = before.ok ? before.value : undefined;
+      const written = unread ? before : await files.writeText(path, withPruneKeysOf(settings, serializeSettings(since, zone)));
       if (!written.ok) logger.warn('since.unkept', { cause: written.error.kind });
     },
   };

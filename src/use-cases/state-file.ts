@@ -7,10 +7,10 @@ import type { StepError } from './ports/step-error.ts';
 type Fault = { readonly kind: string; readonly message: string };
 
 // Said to a person who never opened the file: what happened, the likely reason, and what comes next.
-export const refusedState = (path: string, error: FilesError): StepError => ({
+export const refusedState = (error: FilesError): StepError => ({
   step: 'readState',
   cause: error.kind,
-  message: `${path} cannot be read (${error.message}). Another program can have it open, or you have no right to read it. Nothing of this source was changed, and the next run tries again.`,
+  message: `${error.path} cannot be read (${error.message}). Another program can have it open, or you have no right to read it. The record of this source was not changed, and the next run tries again.`,
 });
 
 // A folder of the copy that the disk refuses: what is in it is not known, which is not the same as nothing.
@@ -29,7 +29,7 @@ export const readState = async <S>(
   unusable: (fault: Fault) => void
 ): Promise<Result<S | undefined, StepError>> => {
   const text = await files.readText(path);
-  if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err(refusedState(path, text.error));
+  if (!text.ok) return text.error.kind === 'not-found' ? ok(undefined) : err(refusedState(text.error));
   const raw = parseJson(text.value);
   const state = raw.ok ? parse(raw.value) : raw;
   if (state.ok) return state;

@@ -699,6 +699,8 @@ const writeAgenda = async (deps: SyncCalendarDeps, input: SyncCalendarInput, don
   const path = `${calendarRoot(deps.kbRoot)}/${AGENDA_FILE}`;
   const current = agendaEntries(read.value, done.state, deps.kbRoot);
   const earlier = await deps.files.readText(path);
+  // Written over, the changes since the last run would be told by no run.
+  if (!earlier.ok && earlier.error.kind !== 'not-found') return ok(agendaFailed(deps, 'agenda.unread', earlier.error));
   const rows = earlier.ok ? agendaChanges({ previous: parseAgenda(earlier.value), current, range, given: new Set(done.given) }) : [];
   const recorded = await recordRows(input.recordChanges, rows);
   if (!recorded.ok) return recorded;
