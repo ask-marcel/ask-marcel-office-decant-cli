@@ -140,6 +140,7 @@ import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { createRunRefusals } from '../use-cases/run-refusals.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
+import { createUnrecordedNotes } from '../use-cases/unrecorded-notes.ts';
 import type { Config } from './config.ts';
 import { keepZone } from './kept-zone.ts';
 import { readSettings } from './old-names.ts';
@@ -385,7 +386,11 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     config.kbRoot
   );
   const repairs = createRepairs();
-  const kept = withKbRoot(withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs }), logger))), config.kbRoot);
+  const unrecorded = createUnrecordedNotes(disk, config.kbRoot);
+  const kept = withKbRoot(
+    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded }), logger))),
+    config.kbRoot
+  );
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
   const removeFile = removableWithinKb(
     given(overrides.pruneDisk?.remove, () => real.removeFile),
