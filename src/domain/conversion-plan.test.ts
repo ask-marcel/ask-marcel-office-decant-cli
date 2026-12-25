@@ -95,11 +95,14 @@ describe('deciding what to produce for a document found in SharePoint', () => {
     expect(planFile({ name: 'Budget.xlsx.', size: 1000 }, CAP)).toEqual({ kind: 'skip', reason: 'unsupported-type' });
   });
 
-  it('a Word document becomes a single markdown file beside its name', () => {
+  it('a Word document is kept, with a markdown file beside it', () => {
     expect(planFile({ name: 'Contrat.docx', size: 1000 }, CAP)).toEqual({
       kind: 'process',
       route: 'document',
-      outputs: [{ relName: 'Contrat.docx.md', role: 'markdown' }],
+      outputs: [
+        { relName: 'Contrat.docx', role: 'raw' },
+        { relName: 'Contrat.docx.md', role: 'markdown' },
+      ],
     });
   });
 

@@ -97,21 +97,26 @@ const outputsFor = (route: ConversionRoute, name: string): ReadonlyArray<Planned
       { relName: `${name}.md`, role: 'markdown' },
     ];
   if (route === 'archive' || route === 'message') return [{ relName: name, role: 'archive-folder' }];
-  if (route === 'document' || route === 'calendar' || route === 'shortcut') return [{ relName: `${name}.md`, role: 'markdown' }];
+  if ((route === 'document' && !keepsOriginal(name)) || route === 'calendar' || route === 'shortcut') return [{ relName: `${name}.md`, role: 'markdown' }];
   return [
     { relName: name, role: 'raw' },
     { relName: `${name}.md`, role: 'markdown' },
   ];
 };
 
+// A note cannot hold all of a Word file: a chart, a formula, or whether a box is ticked. So the file stays
+// beside its note. The other files of the same route are text, and all of it is in the note.
+const WORD: ReadonlySet<string> = new Set(['doc', 'docm', 'docx']);
+
+export const keepsOriginal = (name: string): boolean => WORD.has(extensionOf(name) ?? '');
+
 // How many times a route writes the name of the file along one path. A saved email and an archive
 // unpack into a folder named for the file, with the note or the archive inside it under the name
 // again, so the room for the name is counted for both.
 export const nameCopies = (route: ConversionRoute): number => (route === 'message' || route === 'archive' ? 2 : 1);
 
-// The kinds whose pictures are worth taking out of them: only the ones that keep no copy you can
-// look at. A Word or Excel file is converted to text alone, so a diagram inside it survives nowhere
-// else. A PDF is written beside its markdown and a deck is rendered to one, so their pictures are
+// The kinds whose pictures are worth taking out of them: only the ones whose diagrams you can
+// look at in Office alone, a Word or an Excel file. A PDF is written beside its markdown and a deck is rendered to one, so their pictures are
 // already on disk in openable form; pulling them out again duplicates what is there and costs the
 // most where it buys the least (one 14 MB manual answered with 172 images, tens of minutes of
 // reading). The legacy binary formats are refused by the source, so asking spends a round trip to

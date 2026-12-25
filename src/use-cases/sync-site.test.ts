@@ -203,7 +203,7 @@ describe('syncing a SharePoint library into the knowledge base', () => {
     expect(stateAfter(files).drives['b!one']?.items['01ABC']).toEqual({
       path: 'Projets/Contrat.docx',
       cTag: 'c1',
-      outputs: ['kb/SharePoint sites/Espace Contoso/Documents/Projets/Contrat.docx.md'],
+      outputs: ['kb/SharePoint sites/Espace Contoso/Documents/Projets/Contrat.docx', 'kb/SharePoint sites/Espace Contoso/Documents/Projets/Contrat.docx.md'],
       modified: '2026-05-12T09:31:00Z',
     });
   });
@@ -344,7 +344,7 @@ describe('syncing a SharePoint library into the knowledge base', () => {
     expect(files.written.get('kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md')).toContain('path: Archive/Contrat signe.docx');
     expect(stateAfter(files).drives['b!one']?.items['01ABC']).toMatchObject({
       path: 'Archive/Contrat signe.docx',
-      outputs: ['kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md'],
+      outputs: ['kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx', 'kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md'],
     });
   });
 
@@ -370,7 +370,10 @@ describe('syncing a SharePoint library into the knowledge base', () => {
 
     const { files } = await run({ files: { texts: { [STATE_PATH]: known }, failMoveWith: refused }, reader: { pages: [{ items: [renamed], skipped: 0, deltaLink: 'cursor-2' }] } });
 
-    expect(stateAfter(files).drives['b!one']?.items['01ABC']?.outputs).toEqual(['kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md']);
+    expect(stateAfter(files).drives['b!one']?.items['01ABC']?.outputs).toEqual([
+      'kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx',
+      'kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md',
+    ]);
   });
 
   // A run of an earlier version queued a rename as a move of the files. The entry carries the document,
@@ -397,7 +400,10 @@ describe('syncing a SharePoint library into the knowledge base', () => {
 
     expect(summary.converted).toBe(1);
     expect(files.written.has(before)).toBe(false);
-    expect(stateAfter(files).drives['b!one']?.items['01ABC']?.outputs).toEqual(['kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md']);
+    expect(stateAfter(files).drives['b!one']?.items['01ABC']?.outputs).toEqual([
+      'kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx',
+      'kb/SharePoint sites/Espace Contoso/Documents/Archive/Contrat signe.docx.md',
+    ]);
   });
 
   // The document now at A.docx is converted first and writes A.docx.md. The record of the other one
@@ -432,8 +438,8 @@ describe('syncing a SharePoint library into the knowledge base', () => {
 
     expect(files.written.has(A_MD)).toBe(true);
     expect(files.written.has(B_MD)).toBe(true);
-    expect(stateAfter(files).drives['b!one']?.items['01A']?.outputs).toEqual([B_MD]);
-    expect(stateAfter(files).drives['b!one']?.items['01B']?.outputs).toEqual([A_MD]);
+    expect(stateAfter(files).drives['b!one']?.items['01A']?.outputs).toEqual(['kb/SharePoint sites/Espace Contoso/Documents/B.docx', B_MD]);
+    expect(stateAfter(files).drives['b!one']?.items['01B']?.outputs).toEqual(['kb/SharePoint sites/Espace Contoso/Documents/A.docx', A_MD]);
   });
 
   // Graph can name one item twice in a delta, and says to use the last one.
@@ -1893,7 +1899,7 @@ describe('a document converted without a part of it', () => {
     });
 
     expect(done.files.moves).toEqual([{ from: MEDIA, to: 'kb/_archive/2026-07-23/SharePoint sites/Espace Contoso/Documents/Projets/Contrat.docx.media/image-01.png' }]);
-    expect(stateAfter(done.files).drives['b!one']?.items['01ABC']?.outputs).toEqual([NOTE]);
+    expect(stateAfter(done.files).drives['b!one']?.items['01ABC']?.outputs).toEqual(['kb/SharePoint sites/Espace Contoso/Documents/Projets/Contrat.docx', NOTE]);
   });
 
   it('a retry of the version on record that is now left out puts its files aside, and says where they went', async () => {

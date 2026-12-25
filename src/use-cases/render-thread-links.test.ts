@@ -98,7 +98,7 @@ describe('a thread written again and the documents it links to', () => {
     expect(files.written.get(CARD)).toBe(card);
     expect(twice?.record.files).toStrictEqual(once?.record.files);
     expect(twice?.record.linkedVersions).toStrictEqual({ [KEY]: 'c1' });
-    expect(twice?.linked[KEY]).toStrictEqual({ paths: [CARD] });
+    expect(twice?.linked[KEY]).toStrictEqual({ paths: [CARD.replace(/\.md$/, ''), CARD] });
     expect(twice?.unread ?? []).toStrictEqual([]);
   });
 

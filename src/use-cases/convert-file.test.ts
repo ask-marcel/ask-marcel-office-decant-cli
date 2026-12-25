@@ -55,6 +55,7 @@ describe('converting one document out of a library', () => {
     );
 
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([
+      expect.stringMatching(/^kb\/Espace Contoso\/Documents\/Projets\/Contrat de service avec le fournis-[0-9a-f]{8}\.docx$/),
       expect.stringMatching(/^kb\/Espace Contoso\/Documents\/Projets\/Contrat de service avec le fournis-[0-9a-f]{8}\.docx\.md$/),
     ]);
   });
@@ -62,7 +63,7 @@ describe('converting one document out of a library', () => {
   it('a Word document lands as markdown under the same folders it had in SharePoint', async () => {
     const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': '# Contrat\n\nClause one.' } } });
 
-    expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Projets/Contrat.docx.md'] });
+    expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Projets/Contrat.docx', 'kb/Espace Contoso/Documents/Projets/Contrat.docx.md'] });
     expect(files.written.get('kb/Espace Contoso/Documents/Projets/Contrat.docx.md')).toContain('# Contrat');
   });
 
@@ -353,13 +354,16 @@ describe('converting one document out of a library', () => {
   it('a document at the top of the library lands directly in the library folder', async () => {
     const { outcome } = await run({ name: 'Note.docx', path: 'Note.docx' });
 
-    expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Note.docx.md'] });
+    expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Note.docx', 'kb/Espace Contoso/Documents/Note.docx.md'] });
   });
 
   it('a name the filesystem cannot hold is made safe before anything is written', async () => {
     const { outcome } = await run({ name: 'Q1/Q2.docx', path: 'Projets: 2026/Q1/Q2.docx' });
 
-    expect(outcome).toEqual({ kind: 'converted', outputs: ['kb/Espace Contoso/Documents/Projets_ 2026/Q1/Q1_Q2.docx.md'] });
+    expect(outcome).toEqual({
+      kind: 'converted',
+      outputs: ['kb/Espace Contoso/Documents/Projets_ 2026/Q1/Q1_Q2.docx', 'kb/Espace Contoso/Documents/Projets_ 2026/Q1/Q1_Q2.docx.md'],
+    });
   });
 
   it('a document that converted to nothing still lands, with a note in place of the text', async () => {
@@ -815,7 +819,7 @@ describe('keeping the pictures a document embeds', () => {
     const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': ONE_PICTURE } } });
 
     expect(files.binary.get(MEDIA)).toEqual(new Uint8Array([1, 2, 3]));
-    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, MEDIA]);
+    expect(outcome.kind === 'converted' && outcome.outputs).toEqual(['kb/Espace Contoso/Documents/Projets/Contrat.docx', DOCUMENT, MEDIA]);
   });
 
   // Each picture takes its number, in the order of the text, and the extension of its type.
@@ -824,7 +828,13 @@ describe('keeping the pictures a document embeds', () => {
     const { outcome } = await run({}, { reader: { markdown: { '01ABC': markdown } } });
     const media = 'kb/Espace Contoso/Documents/Projets/Contrat.docx.media';
 
-    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, `${media}/image-01.png`, `${media}/image-02.jpeg`, `${media}/image-03`]);
+    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([
+      'kb/Espace Contoso/Documents/Projets/Contrat.docx',
+      DOCUMENT,
+      `${media}/image-01.png`,
+      `${media}/image-02.jpeg`,
+      `${media}/image-03`,
+    ]);
   });
 
   // Pinned whole: a reader finds each picture where the document showed it, and nothing after the text.
@@ -841,14 +851,14 @@ describe('keeping the pictures a document embeds', () => {
     const { outcome } = await run({}, { reader: { markdown: { '01ABC': markdown } } });
     const outputs = outcome.kind === 'converted' ? outcome.outputs : [];
 
-    expect(outputs[1]).toEndWith('Contrat.docx.media/image-001.png');
-    expect(outputs[100]).toEndWith('Contrat.docx.media/image-100.png');
+    expect(outputs[2]).toEndWith('Contrat.docx.media/image-001.png');
+    expect(outputs[101]).toEndWith('Contrat.docx.media/image-100.png');
   });
 
   it('a document holding no pictures gains no folder and no section', async () => {
     const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': 'Body.' } } });
 
-    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT]);
+    expect(outcome.kind === 'converted' && outcome.outputs).toEqual(['kb/Espace Contoso/Documents/Projets/Contrat.docx', DOCUMENT]);
     expect(files.written.get(DOCUMENT)).not.toContain('## Images');
   });
 
@@ -938,7 +948,7 @@ describe('keeping the pictures a document embeds', () => {
   it('a Word document is asked for its pictures in its text, and not for them apart', async () => {
     const { outcome, files, plain } = await convertAsked({});
 
-    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, MEDIA]);
+    expect(outcome.kind === 'converted' && outcome.outputs).toEqual(['kb/Espace Contoso/Documents/Projets/Contrat.docx', DOCUMENT, MEDIA]);
     expect(files.binary.get(MEDIA)).toEqual(new Uint8Array([1, 2, 3]));
     expect(plain.calls.some((call) => call.startsWith('images:'))).toBe(false);
   });
@@ -956,6 +966,7 @@ describe('keeping the pictures a document embeds', () => {
     const { outcome } = await run({ name: 'Macros.docm', path: 'Projets/Macros.docm' }, { reader: { markdown: { '01ABC': ONE_PICTURE } } });
 
     expect(outcome.kind === 'converted' && outcome.outputs).toEqual([
+      'kb/Espace Contoso/Documents/Projets/Macros.docm',
       'kb/Espace Contoso/Documents/Projets/Macros.docm.md',
       'kb/Espace Contoso/Documents/Projets/Macros.docm.media/image-01.png',
     ]);
@@ -967,7 +978,12 @@ describe('keeping the pictures a document embeds', () => {
     const markdown = 'Chart ![](data:image/x-emf;base64,AQID) and plan ![](data:image/svg+xml;base64,BAUG)';
     const { outcome, files } = await run({}, { reader: { markdown: { '01ABC': markdown } } });
 
-    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([DOCUMENT, `${media}/image-01.emf`, `${media}/image-02.svg`]);
+    expect(outcome.kind === 'converted' && outcome.outputs).toEqual([
+      'kb/Espace Contoso/Documents/Projets/Contrat.docx',
+      DOCUMENT,
+      `${media}/image-01.emf`,
+      `${media}/image-02.svg`,
+    ]);
     expect(files.written.get(DOCUMENT)).toEndWith('---\n\nChart ![image-01.emf](./Contrat.docx.media/image-01.emf) and plan ![image-02.svg](./Contrat.docx.media/image-02.svg)\n');
   });
 
