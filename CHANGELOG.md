@@ -10,6 +10,12 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+### Changes for callers
+
+None.
+
+## 0.4.0 (2026-12-26)
+
 Version 0.3.0 could leave something out of your copy and say nothing. This version names what it did not get, asks for
 it again, and brings most of what 0.3.0 left out. And it copies a note or a file that you may have changed in the copy to
 `_archive/`, before it writes over it.
