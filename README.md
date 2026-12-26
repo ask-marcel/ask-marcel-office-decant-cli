@@ -445,7 +445,8 @@ the day. A return to the earlier day reads the library whole, and these files th
 
 A knowledge base that gets a sync each hour grows with no limit. A prune deletes the notes that
 stopped being live more than a number of days before the day of the run. Microsoft 365 keeps the
-source, so a deleted note can come back. A prune makes no call to Microsoft 365.
+source, so a deleted note can come back. What you wrote into a note yourself does not come back: a prune
+deletes it with the note, and makes no copy in `_archive/`. A prune makes no call to Microsoft 365.
 
 ```bash
 ask-marcel-office-sync prune --older-than 30 --dry-run
@@ -708,6 +709,7 @@ kb/
   SharePoint sites/<Site>/
     .sync-state.json                what has been synced, and where the next run resumes
     .sync-cursor.json               when the last run ran, and the delta cursors (see Re-running)
+    .note-texts.json                a short code of the last text of each note, to see if you wrote in it
     _sync-report.md                 what did not make it in, and why (only when there is something)
     _members.md                     who can open the site
     <Library>/
@@ -1043,12 +1045,20 @@ ask-marcel-office-sync makes one when it is not sure.
 A run that is stopped, or whose record the disk refuses, can leave a note that no record names. When you write into such
 a note, the next run copies it to `_archive/` before it writes it over, in every source.
 
-This holds only for these repairs and for such notes. When a mail, a meeting, a plan, a page of a notebook, a SharePoint
-list or a person changes at its source, an ordinary `update` writes its note over, with no copy of what you wrote into
-it, as version 0.3.0 did, also in the run after one that stopped or could not save its record, since that run writes the
-changed items once more. A new message in a thread or a change of a meeting can also write over the note of each of its files. A
-document of a library, a To Do task, a post of a channel and a day of a chat leave their earlier version in `_archive/`.
-So keep your own remarks in a file of your own.
+An ordinary `update` keeps your words too. When something changes at Microsoft 365, ask-marcel-office-sync writes the
+note again with the new text. If you wrote in the old note, a copy of it first goes to `_archive/`, under the day of the
+run. This holds for every note and for the pages that ask-marcel-office-sync draws, such as `_index.md` and `_board.md`.
+The new note does not have your words: take them from the copy, or keep your remarks in a file of your own. The report
+and the screen say how many notes were copied, and where.
+
+To see that you wrote in a note, ask-marcel-office-sync keeps a short code of the last text of each note in
+`.note-texts.json`, in the folder of each source, in `Picked/`, and in `kb/` for the overall report. When this file
+does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
+update from version 0.3.0 make more copies than later ones, one for each note at most.
+
+Three things are not covered. The `_sync-report.md` of a source only grows, so it gets no copy. When you save a note in the
+same moment in which ask-marcel-office-sync writes it, your save can be lost. And a prune deletes a note with your words
+in it (see Prune old notes).
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
@@ -2446,8 +2456,8 @@ git repository:
 
 1. In the export folder, run `git init`.
 2. Add a `.gitattributes` file with the line `* -text`. Then git keeps each file as ask-marcel-office-sync wrote it.
-3. Add a `.gitignore` file with the lines `.sync-cursor.json` and `*.~??????`. The cursor file
-   changes on each run. The pattern is for a file that can stay after a stopped write.
+3. Add a `.gitignore` file with the lines `.sync-cursor.json`, `.note-texts.json` and `*.~??????`. The cursor file
+   changes on each run, and the second file when a note changes. The pattern is for a file that can stay after a stopped write.
 4. On Windows, run `git config core.longpaths true` and `git config core.quotepath false`.
 5. For the originals and the pictures, use Git LFS, for example
    `git lfs track "*.pdf" "*.docx" "*.xlsx" "*.pptx" "*.png" "*.jpg" "*.gif" "*.zip"`.
