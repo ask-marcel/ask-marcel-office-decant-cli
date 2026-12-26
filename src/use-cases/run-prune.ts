@@ -25,6 +25,7 @@ export const showPruned = (deps: ShowPrune, outcome: PruneOutcome, dryRun: boole
     deps.prompt.show(deps.view.source(source, dryRun));
   }
   deps.prompt.show(deps.view.total(outcome.value, dryRun));
+  if (deps.view.ownWords !== undefined && outcome.value.some(({ pruned }) => pruned > 0)) deps.prompt.show(deps.view.ownWords(dryRun));
 };
 
 // Prunes after a sync, into the change file of the sync: its rows come after the rows of the sync.

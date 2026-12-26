@@ -21,6 +21,12 @@ const counts = (pruned: number, kept: number, bytes: number, stuck: number, dryR
 
 export const renderPruneSource = (pruned: SourcePruned, dryRun: boolean): string => `${pruned.source}: ${counts(pruned.pruned, pruned.kept, pruned.bytes, pruned.stuck, dryRun)}`;
 
+// Microsoft 365 has the note itself, and nobody has what a person wrote into it.
+export const renderPruneOwnWords = (dryRun: boolean): string =>
+  dryRun
+    ? 'What you wrote into these notes yourself would be deleted with them, with no copy in _archive/.'
+    : 'What you had written into these notes yourself was deleted with them, with no copy in _archive/.';
+
 export const renderPruneTotal = (all: ReadonlyArray<SourcePruned>, dryRun: boolean): string => {
   const sum = (field: 'pruned' | 'kept' | 'bytes' | 'stuck'): number => all.reduce((total, one) => total + one[field], 0);
   return `${dryRun ? 'prune (dry run)' : 'prune'}: ${counts(sum('pruned'), sum('kept'), sum('bytes'), sum('stuck'), dryRun)}`;
