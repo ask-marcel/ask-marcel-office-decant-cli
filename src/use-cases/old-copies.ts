@@ -22,6 +22,19 @@ export type OldCopiesDeps = {
 // What a text shows for bytes that are not in its character set. The bytes say what a person wrote there, the text does not.
 const LOST_SIGN = '\uFFFD';
 
+// Whether a copy of this note is under the archive and stays there: neither the prune at the end of this run nor a later one
+// deletes it.
+export const hasOldCopy = async ({ files, clock, kbRoot, repairs }: OldCopiesDeps, path: string): Promise<boolean> => {
+  const folders = await files.listDirectoryNames(`${kbRoot}/_archive`);
+  const today = dayOfRun(clock.nowIso());
+  for (const folder of new Set([today, ...(folders.ok ? folders.value : [])])) {
+    const copy = `${kbRoot}/_archive/${folder}/${path.slice(kbRoot.length + 1)}`;
+    const there = await files.exists(copy);
+    if (there.ok && there.value && (folder === today || (await repairs.staysInArchive(folder, copy)))) return true;
+  }
+  return false;
+};
+
 // Copies a note as it is under the archive, before something else takes its place.
 export const createOldCopies = ({ files, clock, kbRoot, repairs }: OldCopiesDeps): OldCopies => {
   // The bytes of a note that its text does not hold. A repair can hold a note that another text took the place of already:
