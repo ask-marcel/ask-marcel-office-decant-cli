@@ -244,6 +244,10 @@ line under `Unreleased` in the same pull request. A release gives that section t
   that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when a mail, a
   meeting, a plan, a page of a notebook, a SharePoint list or a person changes at its source, an ordinary update writes
   its note over with no copy, as version 0.3.0 did. So keep your own remarks in a file of your own.
+- **A file that you changed in the copy goes to `_archive/` before a new one takes its place.** This is for each file that
+  is not a note: a Word file, a workbook, a CSV, a PDF, a zip or a picture, from a mail, a chat, a meeting or a library, or
+  from `get`. Before, only a new version of a file in a library did that, and all others were written over with no copy.
+  The report counts these copies apart from the notes. They need room on the disk.
 - **A note that the disk does not give is not written over.** Before, when the disk refused to give a note for a moment,
   for example because another program held it open, an update could take it for an empty one and write over it. The
   words that somebody had written in it were lost, and a card with all its pictures could be replaced by one that lacks

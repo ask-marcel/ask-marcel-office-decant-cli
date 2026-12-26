@@ -1052,8 +1052,20 @@ update from version 0.3.0 make more copies than later ones. A note can also get 
 times, for example a file of a mail that you fetch again with `get`: ask-marcel-office-sync makes a copy when in doubt.
 In rare cases such a copy holds only a text of ask-marcel-office-sync itself, and no words of yours.
 
-Three things are not covered:
+The files that are not notes are kept in the same way: a Word file, a workbook, a CSV, a PDF, a zip or a picture that
+came from Microsoft 365. When you changed one in the copy and ask-marcel-office-sync writes it again, a copy of your file
+first goes to `_archive/`, byte for byte. `.note-texts.json` holds a short code of each of these files too. The report and
+the screen count them apart from the notes. When the disk refuses the copy, your file stays, and so does its note: the
+report names it, and the next run tries it again. A new version of a file in a library still sends the whole old file to
+`_archive/`, one time. Your files in Microsoft 365 are never touched.
 
+These copies need room on the disk. After an update from version 0.3.0, no code of a file is known yet. A file gets a copy
+then only when other bytes come for it. Microsoft can make the PDF of a presentation with other bytes each time, so such a
+PDF can get one copy, also when nobody changed it.
+
+Four things are not covered:
+
+- The tables that ask-marcel-office-sync makes itself, such as `_agenda.jsonl`, get no copy.
 - The `_sync-report.md` of a source only grows, so it gets no copy.
 - A save of yours can be lost when it comes between the last look of ask-marcel-office-sync at that note and its write.
   This took a few thousandths of a second for one note in our test, and up to three hundredths when a copy was made.
