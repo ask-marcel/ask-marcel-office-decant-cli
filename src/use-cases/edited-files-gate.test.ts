@@ -166,3 +166,18 @@ it('a file in the archive or outside the knowledge base goes to the disk with no
     expect([...disk.written.keys(), ...disk.binary.keys()]).toEqual([path]);
   }
 });
+
+it.each(['.sync-state.json', '.sync-cursor.json', '.sync-settings.json', '.sync-aside.json', '.sync.lock', '.chosen-sources.json', '.note-texts.json'])(
+  'a file in which this tool writes down its own work has no copy: %s',
+  async (name) => {
+    const path = `kb/Mailbox/${name}`;
+    const disk = createFilesFake();
+    disk.binary.set(path, bytes('one'));
+    const { files, end } = runOver(disk);
+    expect((await files.writeBytes(path, bytes('two'))).ok).toBe(true);
+    await end();
+
+    expect(disk.binary.get(path)).toEqual(bytes('two'));
+    expect([...disk.written.keys(), ...disk.binary.keys()]).toEqual([path]);
+  }
+);
