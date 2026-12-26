@@ -71,11 +71,12 @@ export const changedLinesReporter = (asked = ASKED, found = FOUND) => {
       const kept = read().files.map((changed) => mutantPlans.filter(({ mutant }) => relative(cwd(), mutant.fileName) === changed.path && touches(changed, mutant.location)));
       const plans = inTurn(kept);
       mutantPlans.splice(0, mutantPlans.length, ...plans);
+      // GitHub ends an error at the end of its line, so a fault over more lines becomes one.
       const faults = plans.map(({ mutant }) => ({
         id: mutant.id,
         path: relative(cwd(), mutant.fileName),
         line: mutant.location.start.line + 1,
-        what: `${mutant.mutatorName}: ${(mutant.replacement ?? '').slice(0, 80)}`,
+        what: `${mutant.mutatorName}: ${(mutant.replacement ?? '').replaceAll(/\s+/g, ' ').slice(0, 80)}`,
       }));
       writeFileSync(found, `${JSON.stringify(faults)}\n`);
     },

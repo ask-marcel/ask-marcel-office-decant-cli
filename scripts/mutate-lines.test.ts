@@ -116,11 +116,13 @@ describe('running Stryker over the changed lines', () => {
     'is red when the tests miss a fault of a changed line, and when Stryker itself fails',
     () => {
       const missed = measure(['src/domain/plus.ts:1-1'], 'true');
+      const onGitHub = measure(['src/domain/both.ts:3-3'], 'true', { GITHUB_ACTIONS: 'true' });
       const failed = measure(['src/domain/plus.ts:1-1'], 'false');
       const gone = measure(['src/domain/plus.ts:1-1', 'src/domain/gone.ts:1-1'], CATCHES_ALL);
 
       expect(missed.code).toBe(1);
       expect(missed.summary).toContain('- src/domain/plus.ts is under 90: 0.00% (0 of 2 caught), missed: line 1 ');
+      expect(onGitHub.out).toMatch(/^::error title=mutation::src\/domain\/both\.ts is under 90: .*missed: .*line 2 LogicalOperator: a \|\| b(;|$)/m);
       expect(failed.code).toBe(1);
       expect(failed.summary).toContain('- Stryker ended with exit 1\n');
       expect(gone.code).toBe(1);
