@@ -5,6 +5,7 @@ import type { Result } from '../domain/result.ts';
 import { UNREAD, isGivenUp, isLeftAlone, lastAsked } from '../domain/retry-ledger.ts';
 import type { Unread } from '../domain/retry-ledger.ts';
 import { isBusyKind, lastTriesLast } from '../domain/retry-policy.ts';
+import { peekAt } from './peek-at.ts';
 import { notFound } from './graph-status.ts';
 import type { LastTries } from './last-tries.ts';
 import { tried } from './last-tries.ts';
@@ -112,7 +113,7 @@ export const readNames = (labels: Labels, people: People): ReadonlyArray<string>
 export const showsId = (record: TaskRecord | undefined, people: People): boolean => record?.unnamed?.some((id) => people.names.has(id)) === true;
 
 const idsShown = async (files: Files, record: TaskRecord, ids: ReadonlyArray<string>): Promise<ReadonlyArray<string>> => {
-  const note = await files.readText(record.file);
+  const note = await peekAt(files, record.file);
   if (note.ok) return ids.filter((id) => note.value.includes(id));
   return note.error.kind === 'not-found' ? [] : ids;
 };
@@ -133,6 +134,6 @@ export const withIdsShown = async (deps: NamesDeps, state: PlanState, tasks: Rea
 
 // Whether the board on disk shows a person by an id that has a name now.
 export const boardShowsId = async (files: Files, board: string, people: People): Promise<boolean> => {
-  const text = await files.readText(board);
+  const text = await peekAt(files, board);
   return text.ok && [...people.names].some(([id, name]) => name !== id && text.value.includes(id));
 };

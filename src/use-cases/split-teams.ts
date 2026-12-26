@@ -8,6 +8,7 @@ import { sourceKey } from '../domain/sync-state.ts';
 import { parseTeamState, serializeTeamState } from '../domain/team-state.ts';
 import type { ChannelState, TeamState } from '../domain/team-state.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { peekAt } from './peek-at.ts';
 import type { ChosenStore } from './chosen-store.ts';
 import type { Files } from './ports/files.ts';
 import type { StepError } from './ports/step-error.ts';
@@ -54,7 +55,7 @@ export const createSplitTeams = ({ files, kbRoot, chosen, teams }: SplitTeamsDep
   const teamOf = async (folder: string, { posts }: ChannelState): Promise<string | undefined> => {
     for (const { file } of Object.values(posts)) {
       const inFolder = file.split(`/${folder}/`).at(-1) ?? '';
-      const note = await files.readText(`${kbRoot}/${folder}/${inFolder}`);
+      const note = await peekAt(files, `${kbRoot}/${folder}/${inFolder}`);
       const said = note.ok ? idOfNote('team', note.value) : undefined;
       if (said !== undefined) return said;
     }

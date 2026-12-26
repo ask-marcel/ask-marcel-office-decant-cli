@@ -33,6 +33,7 @@ import {
 import { CARRIED_MENDED, mendedRemark } from '../domain/mended-notes.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
 import type { FrontMatterField } from '../domain/front-matter.ts';
+import { peekAt } from './peek-at.ts';
 import { folderFor } from './folder-owner.ts';
 import type { OwnerOf } from './folder-owner.ts';
 import { tried } from './last-tries.ts';
@@ -376,7 +377,7 @@ const writeMembers = async (deps: SyncSiteDeps, input: ResolvedInput): Promise<v
   }
   const links = peopleLinksOf(await loadPeople(deps.files, deps.kbRoot), deps.kbRoot, input.segment);
   const page = renderSiteMembers(input.site, found.value, links);
-  const existing = await deps.files.readText(path);
+  const existing = await peekAt(deps.files, path);
   if (existing.ok && existing.value === page) return;
   const written = await deps.files.writeText(path, page);
   if (!written.ok) deps.logger.warn('members.failed', { siteId: input.site.id, cause: written.error.kind });

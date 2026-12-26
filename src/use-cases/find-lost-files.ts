@@ -3,6 +3,7 @@ import { cardsWithoutFile, cutList, givenUpRows, lostOnCard } from '../domain/lo
 import type { LostFile } from '../domain/lost-files.ts';
 import type { ThreadRecord } from '../domain/mail-state.ts';
 import { PROBLEM_FILE } from '../domain/problem-row.ts';
+import { peekAt } from './peek-at.ts';
 import type { Files } from './ports/files.ts';
 
 export type FindLostFilesDeps = { readonly files: Pick<Files, 'readText' | 'listDirectoryNames'>; readonly kbRoot: string };
@@ -21,7 +22,7 @@ const inProblemFiles = async (deps: FindLostFilesDeps): Promise<ReadonlyMap<stri
 
 const onCards = async (deps: FindLostFilesDeps, thread: ThreadRecord): Promise<LostFile | undefined> => {
   for (const path of cardsWithoutFile(thread)) {
-    const card = await deps.files.readText(path);
+    const card = await peekAt(deps.files, path);
     const lost = card.ok ? lostOnCard(card.value) : undefined;
     if (lost !== undefined) return lost;
   }
@@ -32,7 +33,7 @@ const onCards = async (deps: FindLostFilesDeps, thread: ThreadRecord): Promise<L
 const inCutList = async (deps: FindLostFilesDeps, root: string, thread: ThreadRecord): Promise<LostFile | undefined> => {
   const cut = cutList(thread);
   if (cut !== undefined || thread.inlineImages.length === 0) return cut;
-  const note = await deps.files.readText(`${root}/${thread.file}`);
+  const note = await peekAt(deps.files, `${root}/${thread.file}`);
   return note.ok ? cutList(thread, note.value) : undefined;
 };
 
