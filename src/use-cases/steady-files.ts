@@ -144,6 +144,7 @@ export const withSteadyWrites = (disk: Files, keepOld?: KeepOld): Files => {
       return written;
     },
     writeBytes: async (path, bytes) => {
+      if (words?.guardsFile(path) === true) return files.writeBytes(path, bytes);
       const held = await files.readBytes(path);
       return held.ok && sameBytes(held.value, bytes) ? ok(undefined) : files.writeBytes(path, bytes);
     },

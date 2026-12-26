@@ -1,5 +1,5 @@
 import type { Result } from '../domain/result.ts';
-import { changedLine, putAsideLine, unknownLine } from '../domain/mended-notes.ts';
+import { changedFilesLine, changedLine, putAsideLine, unknownFilesLine, unknownLine } from '../domain/mended-notes.ts';
 import type { SafeText } from '../domain/repair-mark.ts';
 import { CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { textHash } from '../domain/content-hash.ts';
@@ -117,8 +117,15 @@ export const createRepairs = (): Repairs => {
 // What was copied before a write, in one sentence for each cause. `told`: the copies that a repair tells of itself.
 export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined, told: ReadonlyArray<string> = []): string | undefined => {
   const { changed, unknown } = words?.kept() ?? { changed: [], unknown: [] };
-  const [others, untold] = [changed, unknown].map((copies) => copies.filter((copy) => !told.includes(copy)));
-  const lines = [changedLine(kbRoot, others ?? []), unknownLine(kbRoot, untold ?? [])].filter((line) => line !== undefined);
+  const isNote = (copy: string): boolean => copy.endsWith('.md');
+  const notesOf = (copies: ReadonlyArray<string>): ReadonlyArray<string> => copies.filter((copy) => isNote(copy) && !told.includes(copy));
+  const filesOf = (copies: ReadonlyArray<string>): ReadonlyArray<string> => copies.filter((copy) => !isNote(copy));
+  const lines = [
+    changedLine(kbRoot, notesOf(changed)),
+    unknownLine(kbRoot, notesOf(unknown)),
+    changedFilesLine(kbRoot, filesOf(changed)),
+    unknownFilesLine(kbRoot, filesOf(unknown)),
+  ].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join(' ');
 };
 

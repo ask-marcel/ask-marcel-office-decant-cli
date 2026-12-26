@@ -1,4 +1,5 @@
-import { NOTE_TEXTS_FILE, noteTextHash, parseNoteTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
+import { NOTE_TEXTS_FILE, contentCode, parseNoteTexts, placeOfNote, serializeNoteTexts } from '../domain/note-texts.ts';
+import type { Content } from '../domain/note-texts.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
 
@@ -6,13 +7,13 @@ import type { Logger } from './ports/logger.ts';
 // which costs a spare copy of each of these notes when it changes.
 const REST_MS = 10_000;
 
-// Whether the text of a note is the last one that this tool wrote there, another one, or one of which no record tells.
+// Whether what a note or another file holds is the last that this tool wrote there, something else, or of which no record tells.
 export type Whose = 'own' | 'changed' | 'unknown';
 
 export type NoteTexts = {
-  readonly whose: (path: string, text: string) => Promise<Whose>;
+  readonly whose: (path: string, held: Content) => Promise<Whose>;
   // Only for a text of this tool that holds no word of a person: such a note is written over with no copy.
-  readonly wrote: (path: string, text: string) => Promise<void>;
+  readonly wrote: (path: string, written: Content) => Promise<void>;
   // The text goes with the note. One that goes to the archive can come back when the write after it is refused.
   readonly moved: (from: string, to: string) => Promise<void>;
   readonly removed: (path: string) => Promise<void>;
@@ -96,13 +97,13 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     if (record.texts.has(note)) record.gone.add(note);
   };
   return {
-    whose: async (path, text) => {
+    whose: async (path, held) => {
       const { record, note } = await at(path);
       const last = record.texts.get(note);
       if (last === undefined) return 'unknown';
-      return last === noteTextHash(text) ? 'own' : 'changed';
+      return last === contentCode(held) ? 'own' : 'changed';
     },
-    wrote: async (path, text) => put(path, noteTextHash(text)),
+    wrote: async (path, written) => put(path, contentCode(written)),
     moved: async (from, to) => {
       const before = isKept(from) ? await at(from) : undefined;
       const own = before?.record.texts.get(before.note);
