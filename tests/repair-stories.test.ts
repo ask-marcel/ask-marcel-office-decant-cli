@@ -76,7 +76,11 @@ for (const start of STARTS) {
           for (const day of DAYS) await run(files, {}, worldOn(source, day, busy));
           const made = needless(files);
           expect(made.map((path) => files.written.get(path))).toEqual(made.map((path) => old.get(path.replace(/_archive\/[^/]+\//, ''))));
-          expect(made.length > 0).toBe(start.name === CUT);
+          // Microsoft was busy in the first update: the new note has no line on the file, and nobody can tell where the old one came from.
+          const hasParent = busy.includes('11') && source.ask.chats !== true && source.ask.siteId === undefined;
+          expect(made.map((path) => path.split('/').at(-1)?.toLowerCase())).toEqual(
+            start.name === CUT ? [...(hasParent ? ['offsite.md'] : []), `${source.note.toLowerCase()}.md`] : []
+          );
           copied.push(...made.map((path) => `busy on ${busy.join()}: ${path}`));
         }
         expect(copied).toHaveLength(new Set(copied.map((one) => one.replace(/_archive\/[^/]+/, ''))).size);
