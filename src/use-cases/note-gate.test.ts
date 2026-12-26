@@ -5,6 +5,7 @@ import type { FilesFake } from '../test-helpers/files-fake.ts';
 import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { withNoteGate } from './note-gate.ts';
 import { createNoteTexts } from './note-texts.ts';
+import type { NoteTexts } from './note-texts.ts';
 import { createOldCopies } from './old-copies.ts';
 import type { Files } from './ports/files.ts';
 import { createRepairs } from './repairs.ts';
@@ -15,11 +16,11 @@ const NOTE = 'kb/Mailbox/threads/t1/a.md';
 const COPY = 'kb/_archive/2026-09-10/Mailbox/threads/t1/a.md';
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-const gateOver = (disk: Files): { readonly files: Files; readonly words: WordGuard } => {
+const gateOver = (disk: Files): { readonly files: Files; readonly words: WordGuard; readonly texts: NoteTexts } => {
   const texts = createNoteTexts({ files: disk, kbRoot: 'kb', logger: createLoggerFake(), now: () => 0 });
   const copyOf = createOldCopies({ files: disk, clock: createClockFake('2026-09-10T10:00:00Z'), kbRoot: 'kb', repairs: createRepairs() });
   const words = createWordGuard({ texts, copyOf, kbRoot: 'kb' });
-  return { words, files: withNoteGate(disk, words) };
+  return { texts, words, files: withNoteGate(disk, words) };
 };
 
 const copies = (disk: FilesFake): ReadonlyArray<string> => [...disk.written.keys(), ...disk.binary.keys()].filter((path) => path.includes('/_archive/'));
@@ -92,6 +93,18 @@ describe('the lines of a person that a write puts below the new text', () => {
     const later = createFilesFake({ texts: Object.fromEntries(left) });
     await gateOver(later).files.writeText(NOTE, 'three\n');
     expect(new Set(copies(later).map((path) => later.written.get(path)))).toEqual(new Set(['one\nmine\n', 'two\nmine\n']));
+  });
+
+  it('are not in the clean text after it, so that one is known in the next run and gets no copy', async () => {
+    const disk = createFilesFake();
+    const { files, words, texts } = gateOver(disk);
+    words.holdsWords(NOTE);
+    await files.writeText(NOTE, 'one\nmine\n');
+    await files.writeText(NOTE, 'two\n');
+    await texts.save();
+    await gateOver(disk).files.writeText(NOTE, 'three\n');
+
+    expect(copies(disk)).toStrictEqual([]);
   });
 
   it('are not taken for those of a later text, when the write came to nothing', async () => {
