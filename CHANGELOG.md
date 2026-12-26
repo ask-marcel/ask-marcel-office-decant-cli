@@ -10,46 +10,107 @@ line under `Unreleased` in the same pull request. A release gives that section t
 
 ## Unreleased
 
+Version 0.3.0 could leave something out of your copy and say nothing. This version names what it did not get, asks for
+it again, and brings most of what 0.3.0 left out. And it copies a note or a file that you may have changed in the copy to
+`_archive/`, before it writes over it.
+
+### How to update from 0.3.0
+
+The three most important points:
+
+- **Stop all runs before you update.**
+- **Update each computer that uses the folder.** Do not use 0.3.0 on it any more.
+- **If you copied all your sites with 0.3.0, run that first command one more time** after the first `update`. A site can be
+  missing, and `update` cannot know it.
+
+And know what happens to your own words and changes:
+
+- When you wrote into a note, or changed a file in the copy, the old one goes to `_archive/<day>/` before a new one takes its
+  place. The new one does not have your change. It is safer to keep your remarks in a file of your own.
+- **`prune` deletes old notes and files, also those in `_archive/`, with your words and changes in them, and makes no copy.**
+- A save of yours can be lost when it comes in the very moment in which the tool writes the same note or file.
+- Your files in Microsoft 365 are never touched.
+
+Before the update:
+
+1. **Stop all runs, and each job that starts one, on each computer that uses the folder.** Version 0.3.0 can take the lock
+   away from a run of 0.4.0 on another computer or in a container, and then both write at the same time.
+2. When no run works any more and the file `kb/.sync.lock` is still there, delete it.
+3. Look at your scripts. See `Changes for callers`, above all for exit code 3, for `--people`, and for a flag that a command
+   gives two times.
+4. Install 0.4.0 on each computer, as the README says under `Install`.
+
+The first update:
+
+1. **Run `ask-marcel-office-sync update` one time.** If you use one folder on two computers, do it first on the one that
+   knows the time zone of the knowledge base. This run can take longer than the next ones. It looks for mail that 0.3.0
+   missed, with one question for 100 messages, asks again for what 0.3.0 gave up, and reads again older files whose note
+   lacks a part. If it is stopped before its end, the next one finishes the repair.
+2. **The first updates make more copies in `_archive/` than later ones.** Version 0.3.0 did not write down what it had put into
+   a note. So each old note that a repair writes over is copied first, also when you wrote nothing into it, and so is a note
+   that changes for the first time. In our tests, with nothing deleted in Microsoft 365, the first update of a copy with 5,217
+   notes put 74 notes into `_archive/`, 0.2 MB in all, and four small copies got 1 to 54 files. The number follows from the
+   notes that the repairs write again, mostly those of attachments, and not from the size of the copy. What was deleted at the
+   source goes there too. A second update with no news made none. A file that is not a note gets a copy only when other bytes
+   come for it. The screen and the report say how many copies there are, and where.
+3. **A source can be missing from a copy that 0.3.0 made**, when Microsoft 365 was busy or refused something in the first
+   run. `update` cannot know these gaps, because 0.3.0 did not write them down: it ends with exit code 0 and does not name
+   them. To close them, run the command of your first copy again, or choose the same sources again. It does not copy again
+   what is there. With the Ask Marcel skill, you need not look for the command: it asks you one time and shows it.
+   - With `all`, this also brings what you got access to since. And it brings back each site, plan, notebook, team or group
+     inbox, and the lists of a site, whose folder you deleted from the copy by hand. `update` leaves them away, but it
+     brings back a To Do list, as 0.3.0 did.
+   - If that command gives a flag two times, for example `--team North --team South`, 0.3.0 copied only the last one. Now
+     run it one time for each name.
+4. **The copy needs more disk space from now on**, because the original of each new or changed Word file is kept.
+5. **On Windows, close the files of the copy before each update.** See `Known limits`.
+
 ### Changes for callers
 
-- **The completed day of a Planner task is counted in the zone of the knowledge base**, and no longer in UTC.
-  The first update writes the notes with a wrong day again, with no row in the change file.
-- **A run that could not write its `problems.jsonl` ends with exit code 3**, and no longer with 0 when no item failed.
-- **A flag that takes one value is refused when a command gives it more than once**, with exit code 2. Before, the last one
-  won with no word: `--team North --team South` copied only South. Run the command one time for each team, or give
-  `--teams all`. This is for each flag that names one source and for each setting, and for `--site-id` beside `--site-url`.
-- **A refused source no longer stops the sources after it, and the first copy is finished by each `update`.**
-  Before, one refused To Do list, plan, group or library ended the run or was never asked for again. Now the
-  run goes on, names it as failed, and ends with exit code 3. Each later run ends with 3 until everything you chose
-  is in the copy. A run in which you chose only one source still ends with 1 when it is refused. Only the people directory
-  is not asked for again by itself: the run that is refused says how to ask for it.
-- A channel that you chose and that Teams refuses with 403 in the first copy gives a `failed` row and exit code 3 for
-  two days. The `no-access` row comes on the third day, one time, and can now come for each kind of source.
-- **`update` no longer refreshes the people directory**, also in a knowledge base that holds it. It cost one
-  call for each person in each run. The pages and the links to them stay as they are, nothing is moved to the archive,
-  and the first update says this one time. `all` at the picker does not take the directory. To
-  refresh it, name it: `ask-marcel-office-sync --people`, `update --people` or `update --only people`.
-  `update --skip people` stays valid.
-
-### Added
-
-- `kb/.chosen-sources.json` names what you chose and is not in the copy yet. Its form is in
-  `docs/chosen-sources-file.md`. Version 0.3.0 does not read it and does not delete it.
-- The line `the first copy is not complete: ` with the names, until everything is there.
-- A line on the screen with the number of sites that the search of Microsoft 365 named and then did not find. Their
-  names do not come with the answer. Before, they were missing without a word.
-- The library of a team, a group or a private channel of yours that Microsoft 365 refuses while the sites are listed is
-  named as failed and asked for again, as the other parts of the list. A place that is locked, or that you know only
-  from a shared or recently used file, is named one time with a new list, with what to do. A line also gives the number
-  of sites that are locked or archived. Before, all of them were missing without a word. A copy with every site from
-  0.3.0 can lack such a place: run the same command as for your first copy one time again.
-- `"problems": "unwritten"` in `kb/.last-update.json`, only when the last full update could not write all the rows of
-  its `problems.jsonl`.
-- `folder_role` in each line of `Mailbox/_meta/messages.jsonl`: `deleted`, `junk` or empty, in each language of
-  the mailbox. The first update adds it and reads no mail again for it. While Deleted Items never had a message
-  directly in it, the tool cannot know which folder it is, and no line has the field.
-- `chat_id` in the lines of `problems.jsonl` for a full Teams chat, and `team_id` and `channel_id` in the lines for a full
-  Teams channel. Two chats with the same name now give two lines. Before, they gave one line, and no line said which chat.
+- **A Word file (`.docx`, `.docm`, `.doc`) stays beside its note**, in a library, behind a link, and on a mail, a group inbox post
+  or a chat message. Before, only the note was in the copy. This is for new and changed files: the first update does not
+  download all your Word files. Only when it asks again for a whole mail or meeting because one of its files needs a repair, the
+  Word files of that mail or meeting come too. The copy needs more disk space. Not kept are a file with a password, a damaged
+  file, and a file inside an Outlook file (`.msg`) or inside a mail that is attached to another mail.
+- **A meeting keeps its Word files, its workbooks and its large CSV files.** Before, only their notes were in the copy. This is
+  for new meetings and for meetings that change. A large CSV file comes for older meetings too, and so do the Word files and
+  workbooks of a meeting that the first update writes again.
+- **Exit code 3 comes more often**, because a run now names what it did not get:
+  - Until everything you chose is in the copy, each run ends with 3 and prints `the first copy is not complete: ` with the
+    names. A refused source no longer stops the sources after it. A run in which you chose only one source still ends
+    with 1 when that source is refused.
+  - A note or a file that could not be copied before a new one takes its place, or a page of the tool that could not be drawn,
+    ends the run with 3.
+  - A run that could not write its `problems.jsonl` ends with 3. `kb/.last-update.json` then has `"problems": "unwritten"`.
+- **`update` no longer refreshes the people directory**, because it cost one call for each person in each run. The pages
+  stay as they are. To refresh them, run `ask-marcel-office-sync --people`, `update --people` or `update --only people`.
+  `all` in the picker does not take the directory.
+- **A flag that takes one value is refused when a command gives it more than once**, with exit code 2, and so is
+  `--site-id` beside `--site-url`. Before, one of the two was lost without a word.
+- **A site named alone in a run with `--yes` gives all its libraries.** Before, nothing was copied.
+- **New lines in the output**: `start: `, `wait: `, `still: `, `busy: ` and `stop: ` say where a run stands, and
+  `warning: ` names a time zone that the computer does not know. Find each line by its start.
+- **New file `kb/.chosen-sources.json`**: what you chose and is not in the copy yet. Its form is in
+  `docs/chosen-sources-file.md`.
+- **New files `.note-texts.json`** in the folder of each source, in `kb/` and in `kb/Picked/`. They hold a short code of the
+  last content that the tool wrote into each note and each file. When one is lost, there are more copies, never fewer. If you
+  keep the copy in git, add `.note-texts.json` to `.gitignore`.
+- **More files under `_archive/<day>/`**: a copy of each note in which somebody may have written, and of each other file that
+  somebody may have changed, before a new one takes its place. The screen and the report say how many, and where. They count
+  notes and other files apart. The copies need room on the disk.
+- **`prune` says that it deletes what you wrote into the notes**, also in a dry run.
+- **New fields**: `folder_role` in `Mailbox/_meta/messages.jsonl` (`deleted`, `junk` or empty); `chat_id`, `team_id` and
+  `channel_id` in the lines of `problems.jsonl` for a full chat or channel, so two with one name give two lines.
+- **`who` in the change file can be `unknown`**, when Microsoft 365 did not say who you are. Before, it said `other`.
+- **A `no-access` row can come for each kind of source**, one time, on the third day of a refusal. A refused channel
+  gives a `failed` row and exit code 3 on the two days before.
+- **A calendar event whose note cannot be written is named by its subject** in the report and in `problems.jsonl`, and no
+  longer by its Microsoft id.
+- **The completed day of a Planner task is counted in the zone of the knowledge base**, not in UTC. The first update
+  writes the notes with a wrong day again, with no row in the change file.
+- **After a change of the time zone, the heading of a chat message can have a day before its hour**:
+  `### 2026-12-22 23:40 · <name>`.
+- **Chats that were filed in a zone the computer does not know stop**, and the other sources go on. The run says what to do.
 
 ### Changed
 
