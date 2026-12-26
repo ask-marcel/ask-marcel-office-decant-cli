@@ -107,6 +107,41 @@ describe('an ordinary write over a note', () => {
     expect(copies(disk).map((path) => disk.written.get(path))).toEqual([stamped('ask Ben')]);
   });
 
+  it('copies a note whose title is the name of the report of a source', async () => {
+    for (const path of ['kb/OneNote/Book/Section/_sync-report.md', 'kb/To Do/Tasks/2026-09-10/_sync-report.md']) {
+      const disk = createFilesFake({ texts: { [path]: 'mine\n' } });
+      await wrote(disk, 'new\n', '10', path);
+
+      expect(copies(disk).map((copy) => disk.written.get(copy))).toEqual(['mine\n']);
+    }
+  });
+
+  it('makes one copy when the note is written two times in one run, and another one when a person saved in between', async () => {
+    for (const isSaved of [false, true]) {
+      const disk = createFilesFake({ texts: { [NOTE]: 'mine\n' } });
+      const { files } = runOver(disk);
+      await files.readText(NOTE);
+      await files.writeText(NOTE, 'of the converter\n');
+      if (isSaved) disk.written.set(NOTE, 'saved\n');
+      await files.writeText(NOTE, 'the card\n');
+
+      expect(copies(disk).map((copy) => disk.written.get(copy))).toEqual(isSaved ? ['mine\n', 'saved\n'] : ['mine\n']);
+    }
+  });
+
+  it('copies a text with words of another note again, also in the same run, since no copy has these', async () => {
+    const from = 'kb/Mailbox/threads/t1/old.md';
+    const disk = createFilesFake({ texts: { [NOTE]: 'mine\n', [from]: 'words of the other\n' } });
+    const { files } = runOver(disk);
+    await files.readText(from);
+    files.carry?.(NOTE, [from]);
+    await files.readText(NOTE);
+    await files.writeText(NOTE, 'words of the other, taken over\n');
+    await files.writeText(NOTE, 'new\n');
+
+    expect(copies(disk).map((copy) => disk.written.get(copy))).toEqual(['mine\n', 'words of the other, taken over\n']);
+  });
+
   it('does not look at a file that is no note, at the report of a source, nor at a copy in the archive', async () => {
     for (const path of ['kb/Mailbox/_meta/a.jsonl', 'kb/Mailbox/_sync-report.md', COPY]) {
       const disk = createFilesFake({ texts: { [path]: 'mine\n' } });
@@ -149,6 +184,19 @@ describe('a repair that writes a note two times', () => {
     isFull.now = true;
     expect(await files.writeText(NOTE, FIRST)).toMatchObject({ ok: false, error: { message: 'the disk is full' } });
     expect(disk.written.get(NOTE)).toBe(saved);
+  });
+});
+
+describe('a later try of a repair whose last text is known as safe', () => {
+  it('copies that text when it holds words of a person and a prune deleted the copy', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: '# A\n\nNew.\n\nMy own words.\n' } });
+    const { files, repairs } = runOver(disk);
+    const held = disk.written.get(NOTE) ?? '';
+    repairs.makeSafe(NOTE, held);
+    repairs.name([NOTE]);
+    await files.writeText(NOTE, '# A\n\nNewer.\n');
+
+    expect(copies(disk).map((path) => disk.written.get(path))).toEqual([held]);
   });
 });
 

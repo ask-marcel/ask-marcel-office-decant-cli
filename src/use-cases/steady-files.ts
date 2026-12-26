@@ -126,7 +126,8 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     }
     if (repair === undefined || repairs === undefined) return plain(path, held, text);
     if (!(await isLookedThrough(path))) return kept(path, held, text);
-    return isFree(repairs, path, held) ? plain(path, held, text) : repair(path, held, text);
+    // Safe says that a copy has the words. A prune can have deleted it since, so the record is asked too.
+    return isFree(repairs, path, held) ? kept(path, held, text) : repair(path, held, text);
   };
   const put = async (path: string, held: Awaited<ReturnType<Files['readText']>>, text: string): Promise<Result<void, FilesError>> => {
     if (held.ok) return over(path, held.value, text);
