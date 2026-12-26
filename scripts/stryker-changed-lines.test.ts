@@ -71,4 +71,18 @@ describe('the results that count', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('name each fault by its line and its text, on one line, because GitHub ends an error at the end of its line', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'changed-lines-'));
+    try {
+      const [asked, found] = [join(dir, 'asked.json'), join(dir, 'found.jsonl')];
+      writeFileSync(asked, JSON.stringify({ files: [{ path: 'src/a.ts', spans: [[3, 3]], gaps: [] }], until: 0 }));
+      const mutant = { id: '1', fileName: join(process.cwd(), 'src/a.ts'), mutatorName: 'MethodExpression', replacement: 'all\n  .some(one)', location: on(2, 3) };
+      changedLinesReporter(asked, found).onMutationTestingPlanReady({ mutantPlans: [{ mutant }] });
+
+      expect(JSON.parse(readFileSync(found, 'utf8'))).toStrictEqual([{ id: '1', path: 'src/a.ts', line: 2, what: 'MethodExpression: all .some(one)' }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
