@@ -2,8 +2,8 @@
 #
 # Run Stryker mutation testing on the files that changed, plus any uncommitted edits and untracked
 # files: an optional check while iterating. The CI gate (.github/workflows/ci.yml, every pull
-# request and push) takes its list from here and mutates it in parallel pieces. The full sweep is
-# never a commit gate: .github/workflows/mutation.yml runs it once a day.
+# request and push) takes the changed lines from here and tests only these, in parallel pieces and for
+# a limited time. The full sweep is .github/workflows/mutation.yml, started by hand.
 #
 # The base ref: BASE= wins; under GitHub Actions the range is the pull request's base branch or, on
 # a push, github.event.before..HEAD (ci.yml exports it as GITHUB_EVENT_BEFORE; the zero SHA of a new
@@ -17,8 +17,10 @@
 #
 #   BASE=HEAD~3 bun run mutate:changed
 #
-# `--list` prints the files it would mutate, one a line, and runs nothing: scripts/mutation-plan.ts
-# divides them into the parallel jobs of ci.yml. What it says for a person then goes to stderr.
+# `--list` prints the files it would mutate, one a line, and runs nothing. `--lines` does the same with the
+# changed lines of each file (scripts/changed-lines.ts), without a file that has none, as one that only
+# moved: scripts/mutation-plan.ts divides them into the parallel jobs of ci.yml. What it says for a person
+# then goes to stderr.
 #
 # See skills/atelier/references/workflow.md (Mutation testing). Its cases are pinned by
 # scripts/mutate-changed.test.ts.
@@ -26,8 +28,8 @@
 set -euo pipefail
 
 list=""
-if [ "${1:-}" = "--list" ]; then
-  list=1
+if [ "${1:-}" = "--list" ] || [ "${1:-}" = "--lines" ]; then
+  list=$1
   exec 3>&1 1>&2
 fi
 
@@ -123,8 +125,15 @@ fi
 count=$(echo "$files" | wc -l | tr -d ' ')
 echo "mutate:changed: testing ${count} file(s) (base: ${BASE})"
 
-if [ -n "$list" ]; then
+if [ "$list" = "--list" ]; then
   echo "$files" >&3
+  exit 0
+fi
+if [ "$list" = "--lines" ]; then
+  # From the commit where the branch began, so a line that only BASE changed since then is not one of ours.
+  since=$BASE
+  [ -n "$first_push" ] || since=$(git merge-base "$BASE" HEAD)
+  bun run "$(dirname "$0")/changed-lines.ts" "$since" <<<"$files" >&3
   exit 0
 fi
 
