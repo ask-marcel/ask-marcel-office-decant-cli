@@ -58,6 +58,21 @@ describe('a file that is no note and that somebody changed', () => {
     expect(disk.binary.get(asideOf(path, '2026-09-10-2'))).toEqual(new Uint8Array([0xef, 0xbb, 0xbf, ...bytes('A;B\n')]));
   });
 
+  it.each([
+    ['the byte order mark', bytes('A;B\n'), new Uint8Array([0xef, 0xbb, 0xbf, ...bytes('A;B\n')])],
+    ['the line ends', bytes('A;B\n'), bytes('A;B\r\n')],
+    ['a byte that a text does not show', new Uint8Array([0x50, 0xfe]), new Uint8Array([0x50, 0xff])],
+  ])('is not taken for the one of this tool when it differs only by %s', async (_, own, mine) => {
+    const path = `${DOCS}/Seats.csv`;
+    const disk = createFilesFake();
+    const { files } = runOver(disk);
+    await files.writeBytes(path, own);
+    disk.binary.set(path, mine);
+    await files.writeBytes(path, bytes('two'));
+
+    expect(disk.binary.get(asideOf(path))).toEqual(mine);
+  });
+
   it('is judged and copied by one read, so what somebody saves in between is not taken for what was judged', async () => {
     const disk = createFilesFake();
     disk.binary.set(PLAN, bytes('mine'));
