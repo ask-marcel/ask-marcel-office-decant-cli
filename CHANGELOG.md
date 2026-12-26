@@ -202,103 +202,150 @@ copy, your file stays, the report names it, and the next run tries again.
 
 ### Changed
 
-- **A busy Microsoft 365 does not hold up the whole run.** Before, a run waited as long as Microsoft 365 asked, with no
-  limit and no word. Now a source goes on while good answers come between the waits. One that gets none for ten minutes,
-  or is asked for waits of more than five minutes, is named as failed. What is saved stays, the other sources go on, and
-  the next run continues.
-- **The output says where a run stands.** It gives a line when a source starts (`start: `), when a wait is longer than
-  ten seconds (`wait: `) or too long to make (`busy: `), and when a source has to stop (`stop: `), with the time and the
-  kind of source only. A source that works for long gives a line each five minutes (`still: `).
-- **A record that cannot be read no longer makes a source start from nothing.** When another program held the
-  `.sync-state.json` of a source open, or you had no right to read it, 0.3.0 took it for missing: it read the source
-  whole, wrote the record over, or `update` left the source out without a word. Now the source stays as it is, the file
-  and the reason are named, the exit code is 3, and the next run tries again. Settings that cannot be read, or that
-  are damaged, stop each command before it changes anything: before, `prune --older-than` went on without what the settings
-  leave out, and could count the days in another time zone. The same is true for a kept prune value with a typing error, for
-  example `"pruneSkip": ["mailbx"]`: before, it was passed over, and the prune deleted what it was to leave out.
-  `prune --older-than` now follows the kept `pruneSkip` and `pruneKeepFolders` also when `pruneDays` is gone from the settings.
-  `update --prune-older-than <days>` keeps them too: before, a new number without `--prune-skip` dropped the kept list, and the
-  same run pruned those sources. Only what you name again changes, and `--prune-older-than off` still takes everything away.
-  A report or an agenda that cannot be read is not written over.
-  A prune keeps the files of a library while the record of a group inbox cannot be read or is damaged, since a thread can link
-  to them: before, it did not look at that group inbox and deleted them.
-- **A damaged record no longer loses anything without a word.** When a `.sync-state.json` was empty or cut off, 0.3.0
-  forgot what it had copied and read only what was new. Now the damaged file goes to `_archive/`, the whole source is
-  read again, and the report says so. Known limits: a note that a prune deleted can come back, and a note of something
-  deleted at the source since then stays. When nothing says any more which source a folder is of, `update` names it
-  until you choose the source again. See the README.
-- **Two sources with one name no longer write into the same folder.** When the record of the first site or notebook of a
-  name was empty, the second one was written into its folder. The second group inbox, To Do list, Team, plan or lists of a
-  name was always mixed with the first, or took its place. Now each one has a folder of its own, for example
-  `To Do/Tasks-4f1c09ab/`, and the report names the new folder one time. Names that differ in capitals only count as one
-  name. The first run finds two Teams that 0.3.0 mixed and separates them; no note is deleted. If you chose two group
-  inboxes, To Do lists, plans or lists of sites with one name before, choose the missing one again. A prune finds each of them.
-- **The board of a plan and the org chart are drawn again after a run that was stopped.** Before, a run that was killed
-  after its last note and before the page left the page missing or old until something changed again.
-- **A run that stops part way no longer loses a problem.** Before, an item that you cannot open, or that was given up,
-  was saved as done, and when the run stopped after it (a full disk, a sign-in that ended, a killed run) no
-  `problems.jsonl` named it, in this run or a later one. Now its row is in the file before the item is saved, and
-  `kb/_sync-report.md` names it too when the source stops. The line on the screen that says how many files of an older
-  version were read again comes too when the source stops, since no later run says it.
-- A chat message that Teams gives late, with a time on the day before the last filed day, is now filed. Before, it was
-  left out. This works in each time zone, also west of UTC.
-- **The first day of `--since` stays up to date in the chats.** Before, the note of that day was written one time only:
-  a message of the afternoon did not come after a run in the morning, and a picture that failed one time stayed
-  "picture not saved".
-- **The chats follow a knowledge base that you move or copy to another folder.** Before, the list of the chats kept the
-  address of the old folder. `--prune-older-than` then said that it deleted old days, but their notes stayed, and the
-  run ended with exit code 3. A day that changed was written over, with no earlier version in `_archive/`. Now the
-  first run in the new folder corrects the list, also when 0.3.0 ran there before. It never changes the old folder. An
-  old note that a prune of 0.3.0 left in the new folder stays there: delete it by hand if you do not want it.
-- **A time zone that the computer does not know is no longer replaced without a word.** For a wrong value in
-  `.sync-settings.json`, the run prints a line that starts with `warning: `, with the value and the zone it uses, and
-  goes on.
-- **Chats that were filed in a zone the computer does not know stop.** Before, their days were counted in UTC, and a
-  message could stand in two notes or in none. The run names the chats as failed, with the zone and what to do, and goes
-  on with the other sources. This works when the chats keep the name of their zone, and chats of 0.3.0 or older do not.
-  So run this version one time on a computer that knows the zone, before you use the folder on another computer.
-- **An empty answer of Microsoft 365 no longer takes the place of good text.** Sometimes Microsoft 365 says that a read
-  went well and sends 0 bytes. Before, the note of such a document, or of a notebook page, was written without its
-  words, a PDF or a picture of a chat was saved with nothing in it, and the run ended with exit code 0. Now this is a
-  read that failed: the note and the files stay as they are, the run names the item, and a later run asks
-  again. A document that is really empty, and a notebook page with nothing on it, are written as before. A document
-  that comes shorter than its size is asked for a second time, but not a text that lacks only its byte order mark. What 0.3.0 wrote without its words comes back when
-  the document or the page changes.
-- **Each list of Microsoft 365 is read to its last page.** Before, only the first page of some lists was read, and
-  the rest was missing without a word: the mail folders after the first 200 of the mailbox or of one folder, with all
-  of their mail, the groups after the first 100, and attachments, posts of a group thread, columns of a list, plans
-  and notebooks when Microsoft 365 gives them on more than one page. The first run of this version reads them. A page
-  that is refused now fails the read, which is named and done again. When only the replies of one post, or the steps
-  of one task, are refused, that post or task alone fails, and the others are filed.
-- **A Teams post is never filed without its replies.** Before, when Microsoft 365 refused the replies of a post in one
-  run, the post was filed without them, and nobody was told. Now the post is named as failed and asked for again, and a
-  post that is in the copy keeps its note until then. A post with more than 500 replies says in its note and in the
-  report that only the 500 newest ones are there.
-- **A linked SharePoint file that does not come is named.** Before, when Microsoft 365 refused a link in a mail or in a
-  post of a group, the file was missing without a word. Now it is named as failed and asked for again. A link that
-  never opens (no access, deleted, another organization) is named one time, with the reason, and so are the links
-  of a message after the first 25. A link into another organization says so, in a chat too: it does not tell you to sign
-  in, and it does not hold up the run.
-- **A linked file with no access is asked for on two more days.** One refusal can be wrong. A file that is linked in a mail,
-  in a post of a group or in a chat, and that Microsoft 365 refuses or does not find, is named one time and asked for
-  one time on each of the next two days. After that, only when its note is written again. A copy that came before stays.
-  A file that 0.3.0 named as no access gets one more try. A chat file whose link itself was refused under 0.3.0 does not:
-  it comes only when its note is written again.
-- An all-day event on the first day of `--since` is no longer left out in a zone west of UTC.
-- **A calendar event whose note cannot be written is named by its subject** in `_sync-report.md` and `problems.jsonl`.
-  Before, both gave its long Microsoft id. An event with no subject is named as its note is: `event` and the id.
-- **A change of the time zone loses no chat message.** The known limit of 0.3.0 is gone: after a change in
-  either direction, each chat message is in one current note. When the old zone cannot be written down with the
-  chats, the run stops before it writes anything. A message that 0.3.0 left in `_archive/` only stays there.
-- **Both names of a time zone work.** Some zones have an old and a present name, such as `Asia/Calcutta` and
-  `Asia/Kolkata`, and a Mac can know another one than Windows and Linux. `--timezone` takes both on each system, and a
-  knowledge base that is used on two systems does not change its zone.
-- When the first run after the change of the name was killed between the move of `.decant.json` and its notice,
-  the next run writes the notice, so a forgotten `decant update` stops. A knowledge base that never had a
-  `.decant.json` gets this small file too.
-- **A list of chats that Teams cuts short is named as failed**, with exit code 3, when a chat that you follow can be
-  missing. Before, the run said nothing. While the list stays cut, it is named one time, and after that only in the log,
-  until you begin to follow all chats.
+- **What failed three times is tried one time a day**, until it arrives, and not only when it changes. A file
+  that cannot be converted waits until somebody changes it, and a damaged PDF is no longer downloaded again in each run.
+- **A busy Microsoft 365 no longer holds up the whole run.** A source that gets no good answer for ten minutes stops and
+  is named as failed. The other sources go on, and the next run continues.
+- **Large copies are much faster**, because the state is written less often. A save that the disk refuses in between is tried
+  again. When the last one is refused too, the run names the source as failed.
+- **The lock.** After a restart of the computer, a lock that a killed run left no longer blocks the next one. Two
+  computers or containers that share one folder no longer write at the same time: the second one waits for up to 5 minutes. A
+  computer that slept in the middle of its run and lost its lock writes nothing more and stops with exit code 4. Of two runs
+  that start at the same moment after a killed run, only one gets the lock.
+- A Word, PowerPoint or PDF file with a password is named as such, and not as damaged or as a PDF with no text.
+- A picture inside a mail that does not come keeps one card, and a picture is shown by its whole name, such as `pic.png`.
+- A file of a conversation that Microsoft 365 refuses for good has three tries, and then one with each new message.
+- The card of an attachment gets no more second heading, and a file inside an attached zip or saved mail has the day and
+  the sender of its own mail.
+- A Planner card shows the name of a person, and not an id, when the name comes later, and it keeps its labels when they cannot be
+  read for a moment. The board counts the cards it shows.
+- **A mail that is a file keeps the earlier mails that it quotes**: a mail attached to a mail, a post or a meeting, an Outlook
+  file (`.msg`), and a mail inside a zip or a saved mail. Before, one line stood in their place, and the report said nothing.
+- **A sheet of more than 50,000 cells, which is too large for a note, is named in the report.** The original of a CSV of that
+  size is now kept beside its note.
+- **Comments, headers, footers and deleted tracked text of an Office file** are now also in its note when the file comes from a
+  group post, a zip or a saved mail. A library had them already.
+- **The note of a calendar file (`.ics`) has more of what a person wrote in it**: the description, the link, the attachments, the
+  comments, the categories, the length, the days that a series leaves out and the tasks. Before, they were missing without a word.
+- **A text file in an old character set is read correctly.** Excel and Notepad on Windows often write Windows-1252 or
+  UTF-16. Before, accents became `�`, a UTF-16 table had gaps between its letters, and a text or XML file was refused.
+- **The note of a saved mail in a library lists the files of the mail**, and says why one of them has no text.
+- An empty file says `This file is empty.` in its note, and a note no longer points to a file that is not beside it. An older
+  note keeps its old sentence until the file changes.
+- The note of a web page over 1 MB says that the addresses of its links and the texts of its pictures are not in it. Inside a
+  `.msg` or an attached mail it does not say so.
+- What a note leaves out of a file is said in plain words, with no option or command that this tool does not have.
+- A person whom Microsoft 365 gives without a name is listed in `_members.md` and in the note of a chat, with the mail address
+  or the id. So is an attendee of a meeting who has a name and no address.
+- A picture in a post of a Teams channel is not copied, as before. The note now says so in words that help: open the post in
+  Teams. A note that exists keeps its old words until its post changes.
+- Places that Microsoft 365 refuses while it lists the sites are named, and so is the number of sites that are locked or
+  that the search did not find.
+- A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
+  deleted.
+- A linked file in another organization is named with that reason, and does not hold up the run.
+- A list of chats that Teams cuts short is named as failed, when a chat you follow can be missing.
+- `_members.md` never holds only a part of the owners of a site.
+- `ask-marcel-office-sync get` says when pictures or scanned pages of a file did not come.
+- A run that finds nothing with the name you gave says how to see the right names.
+- `--timezone` takes the old and the present name of a zone, such as `Asia/Calcutta` and `Asia/Kolkata`.
+- The Microsoft 365 libraries are those of `ask-marcel-office-cli` 3.2.0 with one later repair: a large file needs far less memory.
+
+### Known limits
+
+**From 0.3.0, does not come back by itself:**
+
+- A Word attachment without its pictures. Run `ask-marcel-office-sync get` with the id of the mail.
+- The files of a mail or a post when Microsoft 365 refused the whole list of its files, and the `problems.jsonl` of that day is
+  no longer in `_runs/`. They come with the next new message. For a mail, `ask-marcel-office-sync get` with its address
+  puts the mail and all its files in `kb/Picked/`.
+- The rest of a list of files that was cut before its tenth file, and of an event whose first page held only pictures and
+  archives. They come with the next new message, or when the event changes. We do not know that Microsoft 365 cuts such
+  short lists.
+- A document or a notebook page that 0.3.0 wrote without its words or pictures: it comes back when somebody changes it.
+- A note full of unreadable signs, made from an old `.doc` with a password. In a library it stays until the file
+  changes. From a mail it stays for good: do not use it.
+- A day of a chat that the disk refused, and a chat message that stands only in `_archive/`.
+- A note with "Nothing was read out of it.", which 0.3.0 wrote for a file of a mail, a group inbox or a chat when the disk did not
+  give back the text for a moment. The first update does not find such old notes: they stay until the file is read again, for
+  example because it changes. A saved mail (`.eml`) outside a meeting is asked for again in any case.
+- An old chat note that a prune of 0.3.0 left after you moved the folder: delete it by hand if you do not want it.
+- What 0.4.0 newly keeps or puts into a note comes to an old file only when that file changes: the original of a Word file,
+  comments, headers, footers and deleted text, and the description of a calendar file. A file on a mail or a group post never
+  changes, so its old note stays as it is, also when a new message arrives. The exception: when the first update asks again for a
+  whole mail or meeting because one of its files needs a repair, the other files get it too. `ask-marcel-office-sync get` with
+  the address of a mail puts the mail and all its files in `kb/Picked/`. A person without a name comes when the note is written
+  again.
+
+**In 0.4.0:**
+
+- A chat message that Teams gives late, with a time before the last filed one, comes only with the next new message of
+  that chat. One that is more than a day older than the last filed day does not come.
+- A post with more than 500 replies has only the 500 newest, and only the first 25 links of a message are followed. The
+  report says both.
+- When you delete the note of a document by hand, an older version from `_archive/` can stand in its place until the
+  document is read the next time.
+- If you go back to 0.3.0, it forgets what this version still had to ask for, for example a day of a chat that the disk
+  refused.
+- A copy of 0.3.0 in which an earlier `--since` day already undid a prune can get the old notes back one more time, in its first
+  update.
+- When the record of a source is damaged and the source is read again whole, a note that a prune deleted can come back, and a note
+  of something deleted at the source since then stays.
+- When both record files of a source (`.sync-state.json` and `.sync-cursor.json`) are empty or damaged at the same time, `update`
+  names the source and ends with exit code 3 until you choose it again. Its notes stay. If the source has another
+  name in Microsoft 365 now, choose it under that name, and move the folder that the message names out of your copy.
+- When this happens to a folder in which 0.3.0 mixed two Teams, a new choice alone is not enough. Move that folder out of your
+  copy, as the message says, and choose the Teams again: each one is copied new into its own folder. What you wrote into the old
+  notes is only in the folder that you moved.
+- A source that got a new name in Microsoft 365 and that you choose again is copied a second time under the new name (not a plan).
+- **The copy in `_archive/` does not cover everything:**
+  - What you save in the short moment between the last look of the tool at a note or a file and its write can be lost. In our
+    test this moment was a few thousandths of a second for a note, and up to three hundredths with a copy. A slow disk needs
+    longer, and on Windows a note that another program holds open can add almost one second. Version 0.3.0 has the same moment.
+  - `prune` deletes old notes and files with your words and changes in them, also the copies in `_archive/`, and makes no copy.
+  - The `_sync-report.md` of a source gets no copy, because it only grows. The tables that the tool makes itself, such as
+    `_agenda.jsonl`, get none either.
+- A note can get a copy that is not needed, for example a file of a mail that you fetch again with `get`. In rare cases such a copy
+  holds only a text of the tool itself. The PDF of a presentation can get one copy although nobody changed it, because Microsoft can
+  make it with other bytes each time.
+- Do not change the values in the head of a note. When you write a word behind `team_id:` in the posts of a Teams channel, `update`
+  ends with exit code 3, most often on two days, and names a team that Microsoft does not know. New posts still come, and your word
+  is in `_archive/`.
+- A stopped run can leave a spare copy, and two computers that share one knowledge base can each make a copy of the same note.
+- When the disk does not give the record of a source for a moment, that source waits for the next run, and the run ends with 3.
+- A file with no ending that is called `_index`, at the top of a library, has the same place as the page `_index.md` of the tool.
+  And a SharePoint list called `_index` or `_board` is not looked through when a repair reads its whole source again.
+- With the Ask Marcel skill: on a day on which the disk refuses the copy of a note, the plan has no line about that note, and the
+  skill can say that there is nothing new. The report of the sync names the note. The change comes with the next good run.
+- In the first update, the screen and the report can say that somebody had written in a note although nobody had. This happens
+  when a one-time repair writes a note again whose mail, chat or meeting also changed since the last run of 0.3.0, when
+  Microsoft or the disk refuses the file, or when a repair changes the list of files at the top of a note. The note is copied to
+  `_archive/`, and nothing is lost.
+- A scanned PDF of many pages still needs much memory. An invented one of 20 pages and 21 MB took up to 1.8 GB in an update.
+  With a limit of 4 GB, it took 3.3 GB in 0.3.0 and takes 1.7 GB now. A larger scan needs more, so with little free memory
+  it could still end an update. We did not test a larger one.
+- On Windows, while a Word or Excel file of a library in the copy is open in another program, its new version does not come,
+  and its note keeps the old text. The report names the file and says to close it. The old version stays until the new one
+  can be written. The next runs try again, and after three tries one time a day.
+- A disk that does not let a run change the time of a file cannot protect the folder from a second computer.
+- **The note of some files lacks a part, and does not say so.** The repair is planned for the next
+  version of `ask-marcel-office-cli`. Until then, open the original in these cases, in Microsoft 365 when it is not in the copy:
+  - Word: charts, SmartArt, formulas, whether a box is ticked, text that was moved with tracked changes, and the numbers of
+    captions.
+  - Old Word files (`.doc`): headers, footers, footnotes, comments and text boxes.
+  - PDF: filled form fields, comments, a file inside the PDF, and a scanned page between pages with text.
+  - Old PowerPoint files (`.ppt`): speaker notes, hidden slides and comments.
+  - PowerPoint charts, and Excel text boxes and chart titles.
+  - OpenDocument text: header, footer and the addresses of links. OpenDocument tables and old Excel files (`.xls`): comments.
+  - An Outlook file (`.msg`) whose text is only in HTML: its note has no text.
+- **Of some files only the note is in the copy**: a file inside a `.msg` or an attached mail, an OpenDocument text (`.odt`), and a
+  PDF or a presentation on a meeting. A picture or a zip on a meeting is left out, and the report names it. For these, open the
+  file, the mail or the meeting in Microsoft 365.
+- A post in a channel only links to its files. They come with the library of the team, when you chose that site.
+- A text file inside a zip, a `.msg` or an attached mail is read as UTF-8, so its accents can be wrong. A file in another old
+  character set, for example Cyrillic or Chinese, is read as Windows-1252, and its letters are wrong.
+- A saved mail (`.eml`) with no header lines at all loses its first paragraph when that paragraph has a line such as
+  "Lunch: noon". And header lines that no empty line follows are shown as text.
 
 ## 0.3.0 (2026-12-23)
 
