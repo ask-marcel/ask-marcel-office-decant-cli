@@ -1061,6 +1061,10 @@ Three things are not covered:
   Version 0.3.0 has the same moment, only without the time for the copy.
 - A prune deletes a note with your words in it (see Prune old notes).
 
+Do not change the values in the head of a note. In the posts of a Teams channel, a word that you write behind `team_id:`
+can make `update` end with exit code 3, because Microsoft knows no such team. It stays so until the posts of that channel
+change. No word of yours is lost.
+
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
 A note that cannot be read stays in an ordinary `update` too. When a copy is already in `_archive/` from an earlier day,
