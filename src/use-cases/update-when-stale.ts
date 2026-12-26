@@ -157,7 +157,7 @@ const withPrune = (ran: ReadonlyArray<SourceRun>, outcome: PruneOutcome | undefi
 };
 
 // A line that is no source, so what went wrong after the sources counts as failed, for the exit code.
-const failedLine = (kind: 'prune' | 'problems', failed: number): SourceRun => ({
+const failedLine = (kind: 'prune' | 'problems' | 'pages', failed: number): SourceRun => ({
   id: kind,
   kind,
   source: kind,
@@ -171,6 +171,10 @@ const PROBLEMS_UNWRITTEN = failedLine('problems', 1);
 
 const withFailure = (outcome: Result<ReadonlyArray<SourceRun>, RunFailure>, line: SourceRun): Result<ReadonlyArray<SourceRun>, RunFailure> =>
   outcome.ok ? { ok: true, value: [...outcome.value, line] } : outcome;
+
+// The pages that are drawn after the sources and could not be written.
+export const withUnwrittenPages = (outcome: Result<ReadonlyArray<SourceRun>, RunFailure>, pages: number): Result<ReadonlyArray<SourceRun>, RunFailure> =>
+  pages === 0 ? outcome : withFailure(outcome, failedLine('pages', pages));
 
 const withProblems = (
   outcome: Result<ReadonlyArray<SourceRun>, RunFailure>,

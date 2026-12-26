@@ -94,7 +94,7 @@ const isNote = (path: string): boolean => /\/(?:threads|2026-[\d-]+)\/.+\.md$/.t
 
 describe('a run with no repair to make', () => {
   for (const { name, first, then, over } of DAILY) {
-    it(`writes a note again as it always did, with no copy more, when ${name}`, async () => {
+    it(`writes a note again as it always did, and copies it first only when somebody wrote in it, when ${name}`, async () => {
       const [plain, own] = [createFilesFake({ directories: { kb: ['Mailbox', 'Calendar'] } }), createFilesFake({ directories: { kb: ['Mailbox', 'Calendar'] } })];
       for (const files of [plain, own]) await run(files, '10', { command: 'sync', ...over }, first);
       const before = notesOf(plain);
@@ -106,8 +106,9 @@ describe('a run with no repair to make', () => {
       expect(again.length).toBeGreaterThan(0);
       expect(again.map((path) => theirs[path])).toEqual(again.map((path) => now[path]));
       const aside = (files: FilesFake): ReadonlyArray<string> => [...files.written.keys()].filter((path) => path.includes('/_archive/'));
-      expect(aside(own)).toEqual(aside(plain));
-      expect(again.filter((path) => aside(own).some((one) => one.endsWith(path.slice('kb/'.length))))).toStrictEqual([]);
+      const held = again.filter((path) => before[path] !== undefined);
+      expect(held.map((path) => own.written.get(path.replace('kb/', 'kb/_archive/2026-09-11/')))).toEqual(held.map((path) => `${before[path] ?? ''}\nAsk Ben\n`));
+      expect(held.filter((path) => aside(plain).some((one) => one.endsWith(path.slice('kb/'.length))))).toStrictEqual([]);
       expect(own.written.get('kb/_sync-report.md')).not.toContain('somebody had written');
     });
   }
