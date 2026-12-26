@@ -27,6 +27,7 @@ import { renderZipManifest } from '../domain/zip-manifest.ts';
 import type { Result } from '../domain/result.ts';
 import { err, ok } from '../domain/result.ts';
 import type { ArchiveCut, SkipReason } from '../domain/report.ts';
+import { peekAt } from './peek-at.ts';
 import type { ArchiveEntries } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { MailAttachment, MailReaderError, ThreadReader } from './ports/mail-reader.ts';
@@ -151,7 +152,7 @@ const converted_ = (written: WrittenMarkdown, before: ReadonlyArray<string> = []
 // A card with the whole text is not written over by a reading that lacks a part of the file.
 const wouldLose = async (context: Context, path: string): Promise<boolean> => {
   if (context.lost.length === 0 || context.input.held !== true) return false;
-  const card = await context.deps.files.readText(path);
+  const card = await peekAt(context.deps.files, path);
   return card.ok && holdsWholeText(card.value);
 };
 

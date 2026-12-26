@@ -10,6 +10,7 @@ import { isBusyKind } from '../domain/retry-policy.ts';
 import { holdsRawHtml } from '../domain/saved-mail.ts';
 import type { DriveState } from '../domain/site-state.ts';
 import { hasWrongLetters } from '../domain/wrong-letters.ts';
+import { peekAt } from './peek-at.ts';
 import { notFound } from './graph-status.ts';
 import type { DriveReader, DriveReaderError } from './ports/drive-reader.ts';
 import type { Files } from './ports/files.ts';
@@ -35,7 +36,7 @@ const lookFor = async (files: Pick<Files, 'readText'>, known: DriveState): Promi
   for (const [id, entry] of Object.entries(known.items)) {
     const note = noteOf(entry.outputs);
     if (note === undefined || !KINDS.has(extensionOf(entry.path))) continue;
-    const text = await files.readText(note);
+    const text = await peekAt(files, note);
     if (text.ok ? extensionOf(entry.path) === LOST_FILES || isToMend(entry.path, text.value) : text.error.kind !== 'not-found') found.push(id);
   }
   return found;
@@ -50,7 +51,7 @@ const pathOf = (known: DriveState | undefined, id: string): string => known?.ite
 
 const noteIn = async (files: Pick<Files, 'readText'>, known: DriveState | undefined, id: string): Promise<string | undefined> => {
   const note = noteOf(outputsOf(known, id));
-  const text = note === undefined ? undefined : await files.readText(note);
+  const text = note === undefined ? undefined : await peekAt(files, note);
   return text?.ok === true ? text.value : undefined;
 };
 

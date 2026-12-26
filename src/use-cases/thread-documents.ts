@@ -17,7 +17,7 @@ import type { MessageFile } from './thread-files.ts';
 // writing the cards. It never fetches, and never asks Graph anything. The one file it reads again, from
 // the disk, is a PDF whose card says that it has no text (`trueOfPdf`).
 export type DocumentDeps = {
-  readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly files: Pick<Files, 'readText' | 'writeText' | 'carry'>;
   readonly drive: Pick<DriveReader, 'localMarkdown'>;
   readonly logger: Logger;
   // The zone the knowledge base counts its days in, which a card tells its day in.
@@ -163,6 +163,7 @@ const writeCard = async (deps: DocumentDeps, cards: CardsFor, part: ThreadPart, 
     original: raw === undefined ? undefined : pathBetween(folder, raw),
     note: file.note,
   });
+  if (file.primary !== undefined) deps.files.carry?.(`${folder}/${name}`, [file.primary]);
   const saved = await deps.files.writeText(`${folder}/${name}`, card);
   return saved.ok ? undefined : cardFailed(deps, file, saved.error);
 };

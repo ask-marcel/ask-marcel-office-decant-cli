@@ -5,6 +5,7 @@ import type { ThreadRecord } from '../domain/mail-state.ts';
 import type { Result } from '../domain/result.ts';
 import { dayOfRun, isBusyKind } from '../domain/retry-policy.ts';
 import { parseJson } from '../domain/utilities/parse-json.ts';
+import { peekAt } from './peek-at.ts';
 import { tried } from './last-tries.ts';
 import type { LastTries } from './last-tries.ts';
 import type { Clock } from './ports/clock.ts';
@@ -58,7 +59,7 @@ const refusedBefore = async (deps: RefusedLinksDeps, notes: ReadonlyArray<Linkin
   for (const note of notes) {
     for (const [key, name] of Object.entries(note.links).filter(([item]) => note.versions[item] === undefined)) {
       const card = note.files.find((path) => path.endsWith(`/_linked/${name}.md`));
-      const text = card === undefined ? undefined : await deps.files.readText(card);
+      const text = card === undefined ? undefined : await peekAt(deps.files, card);
       if (text?.ok !== true || !text.value.includes(NO_ACCESS_REASON)) continue;
       // The id of a drive holds no colon.
       const at = key.indexOf(':');

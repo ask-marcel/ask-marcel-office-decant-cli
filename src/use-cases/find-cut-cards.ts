@@ -1,5 +1,6 @@
 import { cardsOf, fileOf, isRepaired, lacksPart } from '../domain/cut-files.ts';
 import type { HeldFiles } from '../domain/cut-files.ts';
+import { peekAt } from './peek-at.ts';
 import type { Files } from './ports/files.ts';
 
 type Reading = Pick<Files, 'readText'>;
@@ -13,7 +14,7 @@ export const findCutCards = async (files: Reading, held: ReadonlyArray<string>):
   const all = new Set(held);
   const cut = new Map<string, string | undefined>();
   for (const card of cardsOf(held)) {
-    const text = await files.readText(card);
+    const text = await peekAt(files, card);
     if (text.ok && lacksPart(card, text.value, all)) cut.set(card, text.value);
     if (!text.ok && text.error.kind !== 'not-found') cut.set(card, undefined);
   }
@@ -25,7 +26,7 @@ export const countRepairedCards = async (files: Reading, cards: CutCards, held: 
   let repaired = 0;
   for (const [card, before] of cards) {
     if (before === undefined) continue;
-    const text = await files.readText(card);
+    const text = await peekAt(files, card);
     if (text.ok && isRepaired({ card, before, now: text.value }, held)) repaired += 1;
   }
   return repaired;
