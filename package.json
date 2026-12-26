@@ -1,6 +1,6 @@
 {
   "name": "ask-marcel-office-sync",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Your Microsoft 365 as plain markdown files, for people and local agents.",
   "keywords": [
