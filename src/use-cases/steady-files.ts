@@ -1,18 +1,24 @@
 import { isCardOver, isOfCard, rewritten } from '../domain/added-lines.ts';
 import type { Rewritten } from '../domain/added-lines.ts';
 import { err, ok } from '../domain/result.ts';
-import { dayOfRun } from '../domain/retry-policy.ts';
 import type { Result } from '../domain/result.ts';
 import { sameBytes, sameWrite, withLineFeeds } from '../domain/steady-write.ts';
+import { createOldCopies } from './old-copies.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
-import { placeAside } from './put-aside.ts';
 import type { Repairs } from './repairs.ts';
 import type { UnrecordedNotes } from './unrecorded-notes.ts';
+import type { WordGuard } from './word-guard.ts';
 
 // Where a copy of an old note goes that somebody wrote in, and the notes that are looked through for that: those that a repair
 // names, and with `unrecorded` those that no record names.
-export type KeepOld = { readonly clock: Clock; readonly kbRoot: string; readonly repairs: Repairs; readonly unrecorded?: UnrecordedNotes };
+export type KeepOld = {
+  readonly clock: Clock;
+  readonly kbRoot: string;
+  readonly repairs: Repairs;
+  readonly unrecorded?: UnrecordedNotes;
+  readonly words?: WordGuard;
+};
 
 type Write = (path: string, held: string, content: string) => Promise<Result<void, FilesError>>;
 
@@ -32,30 +38,13 @@ const isProof = (repairs: Repairs, path: string, held: string, content: string):
 // the note stays the same with the words of a person, since a later write of it does not look for them. A repair can write a
 // note more than one time: the converter writes its own note over a card before the new card comes. So an old note with
 // words of a person is held till the source is done, and each write starts from it.
-const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write => {
-  // The same copy, made before, when neither the prune at the end of this run nor a later run deletes it. So a note that a repair looks at on each
-  // day gets no copy on each day, and no old one stands for a new one and is deleted a moment later.
-  const copyBefore = async (path: string, old: string): Promise<string | undefined> => {
-    const folders = await files.listDirectoryNames(`${kbRoot}/_archive`);
-    const today = dayOfRun(clock.nowIso());
-    for (const folder of new Set([today, ...(folders.ok ? folders.value : [])])) {
-      const copy = `${kbRoot}/_archive/${folder}/${path.slice(kbRoot.length + 1)}`;
-      const there = await files.readText(copy);
-      if (there.ok && there.value === old && (folder === today || (await repairs.staysInArchive(folder, copy)))) return copy;
-    }
-    return undefined;
-  };
+const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld): Write => {
+  const copyOf = createOldCopies({ files, clock, kbRoot, repairs });
   const keep = async (path: string, old: string, isWritten: boolean): Promise<Result<void, FilesError>> => {
-    const before = await copyBefore(path, old);
-    if (before !== undefined) {
-      // A run that was stopped between the copy and the write told nobody.
-      if (isWritten) repairs.copied(before);
-      return ok(undefined);
-    }
-    const copy = await placeAside({ files, clock, kbRoot }, path);
-    const kept = await files.writeText(copy, old);
-    if (kept.ok) repairs.copied(copy);
-    return kept;
+    const kept = await copyOf(path, old);
+    // A run that was stopped between the copy and the write told nobody of a copy that is there.
+    if (kept.ok && (kept.value.isNew || isWritten)) repairs.copied(kept.value.copy);
+    return kept.ok ? ok(undefined) : kept;
   };
   // Writes the text, and says that it is safe when a copy has the words, or when there are none. Lines that go below the
   // new text are always in a copy too.
@@ -64,6 +53,8 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
     const isThere = isSame(path, held, text);
     const written = isThere ? ok(undefined) : await files.writeText(path, text);
     if (written.ok && isSafe) repairs.makeSafe(path, isThere ? held : text);
+    // With the lines of a person below it, or with a text that was there before, nobody knows whose words it holds.
+    if (written.ok && !isThere && text === content) await words?.wrote(path, text);
     return written;
   };
   return async (path, held, content) => {
@@ -84,7 +75,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
 // when it was synced, so it keeps the time of its last real change, and a file kept as bytes only
 // when its bytes changed: a run that found nothing new changes no file. Markdown is written with line
 // feeds alone, whatever the source sent. With `keepOld`, the notes that a repair names, and those that no
-// record names, are looked through first.
+// record names, are looked through first. With `words`, each other note in which somebody can have written is copied first.
 //
 // Nobody knows what is in a file that the disk did not give, so nothing takes its place in the same run, also when a later
 // read works: the sync that looked at it took it for one that says nothing. That write is refused, whatever its reason is,
@@ -93,6 +84,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs }: KeepOld): Write 
 export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
   const unrecorded = keepOld?.unrecorded;
   const repairs = keepOld?.repairs;
+  const words = keepOld?.words;
   const repair = keepOld === undefined ? undefined : createRepair(files, keepOld);
   const unread = new Map<string, string>();
   const known = new Set<string>();
@@ -112,16 +104,22 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     const written = await files.writeText(path, text);
     if (written.ok && !path.endsWith('.md')) known.add(path);
     if (written.ok && isSafe) repairs?.makeSafe(path, text);
+    if (written.ok) await words?.wrote(path, text);
     return written;
   };
+  const kept: Write = async (path, held, text) => {
+    const copied = await words?.keep(path, held);
+    return copied?.ok === false ? copied : plain(path, held, text);
+  };
+  const isLookedThrough = async (path: string): Promise<boolean> => repairs?.isNamed(path) === true || (await unrecorded?.isUnrecorded(path)) === true;
   const over: Write = async (path, held, text) => {
     if (isSame(path, held, text)) {
       if (isSafeAfter(path, held, text)) repairs?.makeSafe(path, held);
       return ok(undefined);
     }
-    if (repair === undefined || repairs === undefined || isFree(repairs, path, held)) return plain(path, held, text);
-    const isLookedThrough = repairs.isNamed(path) || (await unrecorded?.isUnrecorded(path)) === true;
-    return isLookedThrough ? repair(path, held, text) : plain(path, held, text);
+    if (repair === undefined || repairs === undefined) return plain(path, held, text);
+    if (!(await isLookedThrough(path))) return kept(path, held, text);
+    return isFree(repairs, path, held) ? plain(path, held, text) : repair(path, held, text);
   };
   const put = async (path: string, held: Awaited<ReturnType<Files['readText']>>, text: string): Promise<Result<void, FilesError>> => {
     if (held.ok) return over(path, held.value, text);
@@ -129,13 +127,19 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
   };
   return {
     ...files,
-    readText: look,
+    readText: async (path) => {
+      const read = await look(path);
+      if (read.ok) await words?.saw(path, read.value);
+      return read;
+    },
+    peekText: look,
+    carry: (to, from) => words?.carry(to, from),
     writeText: async (path, content) => {
       const text = path.endsWith('.md') ? withLineFeeds(content) : content;
       const held = await look(path);
       const refused = unread.get(path);
-      if (refused !== undefined) return err({ kind: 'write-failed', path, message: refused });
-      const written = await put(path, held, text);
+      const written: Result<void, FilesError> = refused === undefined ? await put(path, held, text) : err({ kind: 'write-failed', path, message: refused });
+      words?.ended(path, written);
       if (written.ok) unrecorded?.made(path);
       return written;
     },
@@ -146,6 +150,7 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     move: async (from, to) => {
       const moved = await files.move(from, to);
       if (moved.ok) unrecorded?.made(to);
+      if (moved.ok) await words?.moved(from, to);
       return moved;
     },
   };
