@@ -48,6 +48,7 @@ import type { LastTries } from './last-tries.ts';
 import { inReadOrder, readDetails, unreadTasks } from './plan-details.ts';
 import type { DetailedRead, TaskRead } from './plan-details.ts';
 import { letGo, putAside, setAside } from './put-aside.ts';
+import { NOTE_TEXTS_FILE } from '../domain/note-texts.ts';
 import type { WriteDown } from './put-aside.ts';
 import { recordAll } from './record-rows.ts';
 import type { RunFiles } from './record-rows.ts';
@@ -149,7 +150,7 @@ const placedOf = async (deps: SyncPlanDeps, input: SyncPlanInput): Promise<Resul
 
 // What the folder of an earlier title holds beside the pages, which no task record names: put aside
 // once the run under the new title has saved its own.
-const FOLDER_FILES = [PLAN_STATE_FILE, CURSOR_FILE_NAME, BOARD_FILE, REPORT_FILE_NAME];
+const FOLDER_FILES = [PLAN_STATE_FILE, CURSOR_FILE_NAME, BOARD_FILE, REPORT_FILE_NAME, NOTE_TEXTS_FILE];
 
 const leaveFolder = async (deps: SyncPlanDeps, former: Roots): Promise<void> => {
   const held: string[] = [];
