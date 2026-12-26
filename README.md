@@ -1056,9 +1056,14 @@ To see that you wrote in a note, ask-marcel-office-sync keeps a short code of th
 does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
 update from version 0.3.0 make more copies than later ones, one for each note at most.
 
-Three things are not covered. The `_sync-report.md` of a source only grows, so it gets no copy. When you save a note in the
-same moment in which ask-marcel-office-sync writes it, your save can be lost. And a prune deletes a note with your words
-in it (see Prune old notes).
+Three things are not covered:
+
+- The `_sync-report.md` of a source only grows, so it gets no copy.
+- A save of yours can be lost when it comes between the last look of ask-marcel-office-sync at that note and its write.
+  This took a few thousandths of a second for one note in our test, and up to three hundredths when a copy was made.
+  A slow disk needs longer. On Windows, a note that another program holds open can make it almost one second more.
+  Version 0.3.0 has the same moment, only without the time for the copy.
+- A prune deletes a note with your words in it (see Prune old notes).
 
 When the disk does not let ask-marcel-office-sync read the old note, or save the copy of it, the note stays as it is. An
 example is a note that is open in another program, or a full disk. The report names it, and the next run tries it again.
