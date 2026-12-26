@@ -1,3 +1,4 @@
+import { peekAt } from './peek-at.ts';
 import type { LinkAddress } from '../domain/refused-link.ts';
 import { chatMembers, chatName } from '../domain/chat.ts';
 import { PICTURES_BROUGHT } from '../domain/brought-pictures.ts';
@@ -9,6 +10,7 @@ import type { ChatMessage } from '../domain/chat-message.ts';
 import type { Change } from '../domain/change-row.ts';
 import { dayRemoved, dayWritten } from '../domain/chat-changes.ts';
 import type { DayOf } from '../domain/chat-changes.ts';
+import { sameWrite } from '../domain/steady-write.ts';
 import { chatIndexPage, chatsIndexPage } from '../domain/chat-index.ts';
 import {
   CHATS_FOLDER,
@@ -352,6 +354,18 @@ const writePage = async (deps: SyncChatsDeps, path: string, page: string): Promi
   if (!written.ok) deps.logger.warn('index.failed', { path, cause: written.error.kind });
 };
 
+// The page of each chat that this run did not read. One that an earlier run could not write comes then, and one that is there
+// already stays as it is.
+const writeOtherPages = async (deps: SyncChatsDeps, state: ChatsState, reads: ReadonlyArray<ChatRead>): Promise<void> => {
+  const isRead = new Set(reads.map(({ chat }) => chat.id));
+  for (const [id, record] of Object.entries(state.chats)) {
+    if (isRead.has(id)) continue;
+    const [path, page] = [`${chatsRoot(deps.kbRoot)}/${record.folder}/${INDEX_FILE}`, chatIndexPage(record)];
+    const there = await peekAt(deps.files, path);
+    if (!there.ok || !sameWrite(there.value, page)) await writePage(deps, path, page);
+  }
+};
+
 type Outcome = { readonly progressing: Progressing; readonly saved: Result<undefined, StepError> };
 
 // Every place of the limit stays busy: a chat that ends hands its place to the next one. Each chat
@@ -462,6 +476,7 @@ export const createSyncChats =
     // a run that is killed before names nothing.
     const stamped = await save(deps, withListCut(progressing.state, missed));
     if (!stamped.ok) return stamped;
+    await writeOtherPages(deps, progressing.state, reads);
     await writePage(deps, `${chatsRoot(deps.kbRoot)}/${INDEX_FILE}`, chatsIndexPage(progressing.state, deps.timezone));
     const after = progressing.state.retry;
     const notes = withGaveUp({ ...progressing.notes, givenUp: givenUpNotes(after) }, gaveUpChats(loaded.retry, after));
