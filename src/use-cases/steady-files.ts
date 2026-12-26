@@ -3,10 +3,10 @@ import type { Rewritten } from '../domain/added-lines.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { sameBytes, sameWrite, withLineFeeds } from '../domain/steady-write.ts';
-import { createOldCopies, hasOldCopy } from './old-copies.ts';
+import { createOldCopies } from './old-copies.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
-import type { Repairs } from './repairs.ts';
+import type { Before, Repairs } from './repairs.ts';
 import type { UnrecordedNotes } from './unrecorded-notes.ts';
 import type { WordGuard } from './word-guard.ts';
 
@@ -46,11 +46,6 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
     if (kept.ok && (kept.value.isNew || isWritten)) repairs.copied(kept.value.copy);
     return kept.ok ? ok(undefined) : kept;
   };
-  // With the lines of a person below it, or with a text that was there before, nobody knows whose words a note holds.
-  const tell = async (path: string, text: string, { isPure, isCopied }: { readonly isPure: boolean; readonly isCopied: boolean }): Promise<void> => {
-    if (isPure) await words?.wrote(path, text);
-    else if (isCopied) words?.repaired(path, text);
-  };
   // Writes the text, and says that it is safe when a copy has the words, or when there are none. Lines that go below the
   // new text are always in a copy too.
   const put = async (path: string, held: string, content: string, { text, keepsOld: isCopied }: Rewritten): Promise<Result<void, FilesError>> => {
@@ -58,16 +53,18 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
     const isThere = isSame(path, held, text);
     const written = isThere ? ok(undefined) : await files.writeText(path, text);
     if (written.ok && isSafe) repairs.makeSafe(path, isThere ? held : text);
-    if (written.ok && !isThere) await tell(path, text, { isPure: text === content, isCopied });
+    // With the lines of a person below it, or with a text that was there before, nobody knows whose words it holds.
+    if (written.ok && !isThere && text === content) await words?.wrote(path, text);
     return written;
   };
   const leftBy = (path: string, held: string, text: string, isWritten: boolean): string => (isWritten && !isSame(path, held, text) ? text : withLineFeeds(held));
   // What a person saved between two writes of this note in one source: the second one starts from the old note, not from it.
-  const keepSaved = async (path: string, held: string, last = withLineFeeds(held)): Promise<Result<void, FilesError>> =>
-    withLineFeeds(held) === last || repairs.isSafe(path, held) ? ok(undefined) : keep(path, held, true);
+  const keepSaved = async (path: string, held: string, before: Before | undefined): Promise<Result<void, FilesError>> =>
+    before === undefined || withLineFeeds(held) === before.last ? ok(undefined) : keep(path, held, true);
   return async (path, held, content) => {
-    const { note, isKept, last } = repairs.before(path) ?? { note: held, isKept: false };
-    const saved = await keepSaved(path, held, last);
+    const before = repairs.before(path);
+    const { note, isKept } = before ?? { note: held, isKept: false };
+    const saved = await keepSaved(path, held, before);
     if (!saved.ok) return saved;
     const old = withLineFeeds(note);
     const { text, keepsOld } = rewritten(old, content, repairs.reasons(), repairs.names());
@@ -77,7 +74,7 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
     }
     const isCopied = keepsOld || isKept;
     const written = await put(path, held, content, { text, keepsOld: isCopied });
-    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isCopied, last: leftBy(path, held, text, written.ok) });
+    if (before !== undefined || keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isCopied, last: leftBy(path, held, text, written.ok) });
     return written;
   };
 };
@@ -122,8 +119,6 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     const copied = await words?.keep(path, held);
     return copied?.ok === false ? copied : plain(path, held, text);
   };
-  // Safe says that a copy has the words. A prune can have deleted that copy since: then the note is copied like each other one.
-  const free: Write = async (path, held, text) => (keepOld !== undefined && (await hasOldCopy({ ...keepOld, files }, path)) ? plain(path, held, text) : kept(path, held, text));
   const isLookedThrough = async (path: string): Promise<boolean> => repairs?.isNamed(path) === true || (await unrecorded?.isUnrecorded(path)) === true;
   const over: Write = async (path, held, text) => {
     if (isSame(path, held, text)) {
@@ -132,7 +127,7 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     }
     if (repair === undefined || repairs === undefined) return plain(path, held, text);
     if (!(await isLookedThrough(path))) return kept(path, held, text);
-    return isFree(repairs, path, held) ? free(path, held, text) : repair(path, held, text);
+    return isFree(repairs, path, held) ? kept(path, held, text) : repair(path, held, text);
   };
   const put = async (path: string, held: Awaited<ReturnType<Files['readText']>>, text: string): Promise<Result<void, FilesError>> => {
     if (held.ok) return over(path, held.value, text);

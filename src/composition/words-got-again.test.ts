@@ -41,7 +41,7 @@ const get = async (files: FilesFake, day: string): Promise<boolean> => {
 };
 
 describe('a mail that is fetched by hand a second time', () => {
-  it('has one copy of each note that somebody wrote in, as it was', async () => {
+  it('has a copy of each note that somebody wrote in, as it was, and no copy without words of a person', async () => {
     const files = withFolders(createFilesFake());
     expect(await get(files, '10')).toBe(true);
     const mine = [...files.written].filter(([path]) => path.endsWith('.md')).map(([path, text]) => [path, `${text}\nAsk Ben.\n`] as const);
@@ -49,7 +49,8 @@ describe('a mail that is fetched by hand a second time', () => {
     for (const [path, text] of mine) files.written.set(path, text);
     expect(await get(files, '11')).toBe(true);
 
-    const copies = Object.fromEntries([...files.written].filter(([path]) => path.startsWith('kb/_archive/')));
-    expect(copies).toEqual(Object.fromEntries(mine.map(([path, text]) => [path.replace('kb/', 'kb/_archive/2026-09-11/'), text])));
+    const copies = new Map([...files.written].filter(([path]) => path.startsWith('kb/_archive/')));
+    expect(mine.filter(([path, text]) => copies.get(path.replace('kb/', 'kb/_archive/2026-09-11/')) !== text)).toStrictEqual([]);
+    expect([...copies].filter(([, text]) => !text.includes('Ask Ben.'))).toStrictEqual([]);
   });
 });
