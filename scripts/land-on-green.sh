@@ -15,7 +15,8 @@
 # It refuses, red, when:
 #   - another check on the head is still running after LAND_WAIT_MIN minutes (default 20), or
 #     finished other than success, skipped or neutral (a dependency audit in its own workflow, a
-#     review bot);
+#     review bot). Only the newest check of each name counts: a cancelled run leaves its checks on the
+#     head beside those of the run that took its place;
 #   - the head is behind the base branch. CI tested the head merged onto the base as it was then;
 #     when the head already contains the base, that merge is the head itself, so what lands is what
 #     ran. Rebase onto the base and push: CI runs again and this lands it.
@@ -45,12 +46,15 @@ land() {
     return 0
   fi
 
-  # Every other check on the head: wait while one runs, then all must have passed.
+  # Every other check on the head, the newest of each name (GitHub gives a later check a higher id): wait
+  # while one runs, then all must have passed.
   local deadline=$(( $(date +%s) + wait_min * 60 )) runs pending failed
   while :; do
     runs=$(gh api "repos/$repo/commits/$head/check-runs?per_page=100" --paginate \
-      --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv')
-    runs=$(printf '%s\n' "$runs" | awk -F'\t' -v self="$self" 'NF && $1 != self')
+      --jq '.check_runs[] | [.name, .status, (.conclusion // ""), .id] | @tsv')
+    runs=$(printf '%s\n' "$runs" | awk -F'\t' -v self="$self" '
+      NF && $1 != self && (!($1 in newest) || $4 + 0 > newest[$1]) { newest[$1] = $4 + 0; row[$1] = $0 }
+      END { for (name in row) print row[name] }' | sort)
     pending=$(printf '%s\n' "$runs" | awk -F'\t' 'NF && $2 != "completed" {print $1}')
     [ -z "$pending" ] && break
     if [ "$(date +%s)" -ge "$deadline" ]; then
@@ -106,6 +110,9 @@ STUB
     "a check failed|$open|ci\tcompleted\tsuccess\naudit\tcompleted\tfailure\n|0|did not pass"
     "a check cancelled|$open|ci\tcompleted\tcancelled\n|0|did not pass"
     "a check still running|$open|audit\tqueued\t\n|0|still has checks running"
+    "a check cancelled and then run again|$open|ci\tcompleted\tcancelled\t9\nci\tcompleted\tsuccess\t10\naudit\tcompleted\tsuccess\t8\nci\tcompleted\tfailure\t7\n|0|merged"
+    "a check passed and then failed|$open|ci\tcompleted\tfailure\t10\nci\tcompleted\tsuccess\t9\n|0|did not pass"
+    "a check passed and running again|$open|ci\tcompleted\tsuccess\t9\nci\tin_progress\t\t10\n|0|still has checks running"
     "behind main|$open|ci\tcompleted\tsuccess\n|2|behind main"
   )
   local c name pulls runs behind want out st
