@@ -188,15 +188,26 @@ describe('a repair that writes a note two times', () => {
 });
 
 describe('a later try of a repair whose last text is known as safe', () => {
-  it('copies that text when it holds words of a person and a prune deleted the copy', async () => {
-    const disk = createFilesFake({ texts: { [NOTE]: '# A\n\nNew.\n\nMy own words.\n' } });
+  const TEXT = '# A\n\nNew.\n\nMy own words.\n';
+  const EARLIER = COPY.replace('2026-09-10', '2026-09-08');
+  // What the write of another text copies, with this copy of an earlier day in the archive.
+  const copiedWith = async (earlier: string | undefined, firstKept?: string): Promise<ReadonlyArray<string>> => {
+    const disk = createFilesFake({ directories: { 'kb/_archive': ['2026-09-08'] }, texts: { [NOTE]: TEXT, ...(earlier === undefined ? {} : { [EARLIER]: earlier }) } });
     const { files, repairs } = runOver(disk);
-    const held = disk.written.get(NOTE) ?? '';
-    repairs.makeSafe(NOTE, held);
+    if (firstKept !== undefined) repairs.keepArchiveFrom(firstKept);
+    repairs.makeSafe(NOTE, TEXT);
     repairs.name([NOTE]);
     await files.writeText(NOTE, '# A\n\nNewer.\n');
+    return copies(disk).filter((path) => path !== EARLIER);
+  };
 
-    expect(copies(disk).map((path) => disk.written.get(path))).toEqual([held]);
+  it('copies that text when a prune deleted the copy that made it safe, or deletes it at the end of this run', async () => {
+    expect(await copiedWith(undefined)).toEqual([COPY]);
+    expect(await copiedWith('# A\n\nOld.\n\nMy own words.\n', '2026-09-09')).toEqual([COPY]);
+  });
+
+  it('makes no second copy while that one stays', async () => {
+    expect(await copiedWith('# A\n\nOld.\n\nMy own words.\n')).toStrictEqual([]);
   });
 });
 

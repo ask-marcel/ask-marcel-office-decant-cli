@@ -3,7 +3,7 @@ import type { Rewritten } from '../domain/added-lines.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { sameBytes, sameWrite, withLineFeeds } from '../domain/steady-write.ts';
-import { createOldCopies } from './old-copies.ts';
+import { createOldCopies, hasOldCopy } from './old-copies.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files, FilesError } from './ports/files.ts';
 import type { Repairs } from './repairs.ts';
@@ -118,6 +118,8 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     const copied = await words?.keep(path, held);
     return copied?.ok === false ? copied : plain(path, held, text);
   };
+  // Safe says that a copy has the words. A prune can have deleted that copy since: then the note is copied like each other one.
+  const free: Write = async (path, held, text) => (keepOld !== undefined && (await hasOldCopy({ ...keepOld, files }, path)) ? plain(path, held, text) : kept(path, held, text));
   const isLookedThrough = async (path: string): Promise<boolean> => repairs?.isNamed(path) === true || (await unrecorded?.isUnrecorded(path)) === true;
   const over: Write = async (path, held, text) => {
     if (isSame(path, held, text)) {
@@ -126,8 +128,7 @@ export const withSteadyWrites = (files: Files, keepOld?: KeepOld): Files => {
     }
     if (repair === undefined || repairs === undefined) return plain(path, held, text);
     if (!(await isLookedThrough(path))) return kept(path, held, text);
-    // Safe says that a copy has the words. A prune can have deleted it since, so the record is asked too.
-    return isFree(repairs, path, held) ? kept(path, held, text) : repair(path, held, text);
+    return isFree(repairs, path, held) ? free(path, held, text) : repair(path, held, text);
   };
   const put = async (path: string, held: Awaited<ReturnType<Files['readText']>>, text: string): Promise<Result<void, FilesError>> => {
     if (held.ok) return over(path, held.value, text);
