@@ -1,11 +1,12 @@
 import type { Result } from '../domain/result.ts';
-import { putAsideLine } from '../domain/mended-notes.ts';
+import { changedLine, putAsideLine, unknownLine } from '../domain/mended-notes.ts';
 import type { SafeText } from '../domain/repair-mark.ts';
 import { CALENDAR_NAME } from '../domain/calendar-state.ts';
 import { textHash } from '../domain/content-hash.ts';
 import { CATEGORY_FOLDER } from '../domain/kb-category.ts';
 import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
+import type { WordGuard } from './word-guard.ts';
 
 // `isKept` says that a copy of it is under the archive.
 export type Before = { readonly note: string; readonly isKept: boolean };
@@ -113,7 +114,23 @@ export const createRepairs = (): Repairs => {
   };
 };
 
+// What an ordinary write copied, in one sentence for each cause.
+export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined): string | undefined => {
+  const { changed, unknown } = words?.kept() ?? { changed: [], unknown: [] };
+  const lines = [changedLine(kbRoot, changed), unknownLine(kbRoot, unknown)].filter((line) => line !== undefined);
+  return lines.length === 0 ? undefined : lines.join(' ');
+};
+
+// The pages that could not be drawn again, as failures of their source. One that the sync named itself is not told again.
+const withRefusedPages = (run: SourceRun, words: Pick<WordGuard, 'refusedPages'> | undefined): SourceRun => {
+  const named = run.notes.failed.map(({ path }) => path);
+  const pages = (words?.refusedPages() ?? []).filter(({ path }) => !named.some((one) => path === one || path.endsWith(`/${one}`)));
+  if (pages.length === 0) return run;
+  return { ...run, summary: { ...run.summary, failed: run.summary.failed + pages.length }, notes: { ...run.notes, failed: [...run.notes.failed, ...pages] } };
+};
+
 export type SyncRepairedDeps<I, E> = {
+  readonly words?: Pick<WordGuard, 'kept' | 'refusedPages' | 'restart'>;
   readonly repairs: Repairs;
   readonly kbRoot: string;
   readonly sync: (input: I) => Promise<Result<SourceRun, E>>;
@@ -122,13 +139,19 @@ export type SyncRepairedDeps<I, E> = {
 // A sync that says in its report, and on the screen, how many old notes were copied for the words of a person, and where.
 // One that stops says it too.
 export const createSyncRepaired =
-  <I extends Pick<RunFiles, 'beforeStop'>, E>({ repairs, kbRoot, sync }: SyncRepairedDeps<I, E>) =>
+  <I extends Pick<RunFiles, 'beforeStop'>, E>({ repairs, words, kbRoot, sync }: SyncRepairedDeps<I, E>) =>
   async (input: I): Promise<Result<SourceRun, E>> => {
     repairs.restart();
-    const said = (): string | undefined => putAsideLine(kbRoot, repairs.copies());
+    words?.restart();
+    const said = (): string | undefined => {
+      const lines = [putAsideLine(kbRoot, repairs.copies()), wordsLine(kbRoot, words)].filter((line) => line !== undefined);
+      return lines.length === 0 ? undefined : lines.join(' ');
+    };
     input.beforeStop?.({ putAside: said });
-    const done = await sync(input);
+    const run = await sync(input);
+    const done = run.ok ? { ...run, value: withRefusedPages(run.value, words) } : run;
     const line = said();
+    words?.restart();
     if (!done.ok || line === undefined) return done;
     const { notes, remark } = done.value;
     return { ok: true, value: { ...done.value, notes: { ...notes, putAside: line }, remark: remark === undefined ? line : `${remark}\n${line}` } };
