@@ -21,6 +21,8 @@
     "break": 90
   },
   "_incremental_comment": "No incremental mode. Stryker writes that file by pretty-printing the whole report through JSON.stringify, and on a full sweep of 4,413 mutants the string is long enough to throw RangeError: Invalid string length under Node, in reportAll, after every mutant has already run. It bought nothing anyway: mutate-changed.sh and mutate-staged.sh delete the file before every run, and CI discards it with the checkout.",
+  "_dryRunTimeoutMinutes_comment": "The first run, without a fault, tries the near tests of each mutated file and then all of src. For a piece of seven files it took up to 3:40 minutes on the CI runner (2026-12-25), and Stryker's own limit is 5, so a piece with more files could be red with no fault tried. scripts/mutate-lines.ts counts its 25 minutes from before this run, so a piece takes no longer with it.",
+  "dryRunTimeoutMinutes": 10,
   "concurrency": 4,
   "timeoutMS": 30000,
   "_plugins_comment": "file-scores (scripts/stryker-file-scores.mjs) writes reports/mutation/file-scores.json, the status of each mutant of each file, which scripts/check-mutation-files.ts reads after mutate:changed and mutate:staged to hold every file to the break, not only their total. It replaces the json reporter: that report also keeps the test output of each mutant, and on the Linux CI runner a pull request of 4,427 mutants made it too long for JSON.stringify (RangeError: Invalid string length), so the check found no report.",
