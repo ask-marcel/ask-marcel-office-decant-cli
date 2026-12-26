@@ -34,7 +34,7 @@ describe('dividing the changed files into mutation pieces', () => {
       { piece: 1, files: 'src/b.ts' },
       { piece: 2, files: 'src/c.ts' },
     ]);
-    expect(planOf(sized({ 'src/a.ts': 30_000, 'src/b.ts': 20_000, 'src/c.ts': 15_000 }))).toStrictEqual([
+    expect(planOf(sized({ 'src/a.ts': 6000, 'src/b.ts': 4000, 'src/c.ts': 3000 }))).toStrictEqual([
       { piece: 0, files: 'src/a.ts' },
       { piece: 1, files: 'src/b.ts,src/c.ts' },
     ]);

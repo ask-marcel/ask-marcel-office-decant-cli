@@ -68,7 +68,7 @@ describe('the mutation jobs of ci.yml', () => {
     expect(at(job, 'if')).toBe("needs.mutation-plan.outputs.count != '0'");
     expect(at(job, 'strategy')).toStrictEqual({ 'fail-fast': false, matrix: { include: '${{ fromJSON(needs.mutation-plan.outputs.pieces) }}' } });
     expect(at(job, 'env', 'MUTATE_FILES')).toBe('${{ matrix.files }}');
-    expect(steps(job).at(-1)).toMatchObject({ run: 'bash scripts/mutate-piece.sh' });
+    expect(String(at(steps(job).at(-1), 'run'))).toContain('| bun run scripts/mutate-lines.ts\n');
   });
 
   it('do not hold up the other gates, and the plan reads the whole history', async () => {
@@ -77,6 +77,6 @@ describe('the mutation jobs of ci.yml', () => {
 
     expect(at(file, 'jobs', 'gates', 'needs')).toBeUndefined();
     expect(at(checkout, 'with', 'fetch-depth')).toBe(0);
-    expect(String(at(steps(at(file, 'jobs', 'mutation-plan')).at(-1), 'run'))).toContain('set -euo pipefail\nbash scripts/mutate-changed.sh --list >');
+    expect(String(at(steps(at(file, 'jobs', 'mutation-plan')).at(-1), 'run'))).toContain('set -euo pipefail\nbash scripts/mutate-changed.sh --lines >');
   });
 });
