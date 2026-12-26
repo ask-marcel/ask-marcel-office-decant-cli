@@ -33,6 +33,11 @@ const wrote = async (disk: Files, text: string, day?: string, path = NOTE): Prom
 
 const copies = (disk: FilesFake): ReadonlyArray<string> => [...disk.written, ...disk.binary].map(([path]) => path).filter((path) => path.includes('/_archive/'));
 
+const refusing = (disk: FilesFake, isRefused: (path: string) => boolean): Files => ({
+  ...disk,
+  writeText: async (path, text) => (isRefused(path) ? { ok: false, error: { kind: 'write-failed', path, message: 'the disk is full' } } : disk.writeText(path, text)),
+});
+
 describe('an ordinary write over a note', () => {
   it('makes no copy of the last text of this tool, also with the line ends of Windows', async () => {
     const disk = createFilesFake();
@@ -66,6 +71,19 @@ describe('an ordinary write over a note', () => {
     expect(copies(disk)).toEqual([COPY]);
   });
 
+  it('leaves the note when the disk takes no copy, and takes the copy of the run before when it did not take the note', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: 'mine\n' } });
+    const refused = await runOver(refusing(disk, (path) => path.includes('_archive'))).files.writeText(NOTE, 'new\n');
+    expect(refused).toMatchObject({ ok: false, error: { kind: 'write-failed', message: 'the disk is full' } });
+    expect(disk.written.get(NOTE)).toBe('mine\n');
+
+    await runOver(refusing(disk, (path) => path === NOTE)).files.writeText(NOTE, 'new\n');
+    expect(disk.written.get(NOTE)).toBe('mine\n');
+    await wrote(disk, 'new\n');
+    expect(copies(disk)).toEqual([COPY]);
+    expect(disk.written.get(NOTE)).toBe('new\n');
+  });
+
   it('records nothing when nothing is new but the time of the sync, whose line a person can have changed', async () => {
     const stamped = (value: string): string => `---\nsynced_at: ${value}\n---\n\none\n`;
     const disk = createFilesFake({ texts: { [NOTE]: stamped('ask Ben') } });
@@ -84,5 +102,67 @@ describe('an ordinary write over a note', () => {
       expect(disk.written.get(path)).toBe('new\n');
       expect([...disk.written.keys()]).toEqual([path]);
     }
+  });
+});
+
+describe('a text that can hold the words of a person', () => {
+  it('is not recorded when a repair puts them below the new text, so the next write copies them again', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: '# A\n\nOne line of the file.\n\nMy own words.\n' } });
+    const { files, repairs, end } = runOver(disk);
+    repairs.name([NOTE]);
+    await files.writeText(NOTE, '# A\n\nOne line of the file.\n\nAnother part of it.\n');
+    await end();
+    const both = disk.written.get(NOTE) ?? '';
+    expect(both).toContain('Another part of it.\n\nMy own words.');
+    await wrote(disk, '# A\n', '11');
+
+    expect(disk.written.get('kb/_archive/2026-09-11/Mailbox/threads/t1/a.md')).toBe(both);
+  });
+
+  it('is not recorded when no note was at its place, but the note that it was made of was read before', async () => {
+    const [from, disk] = ['kb/Mailbox/threads/t1/old.md', createFilesFake({ texts: { 'kb/Mailbox/threads/t1/old.md': 'one\nMy own words.\n' } })];
+    const { files, end } = runOver(disk);
+    const held = await files.readText(from);
+    files.carry?.(NOTE, [from]);
+    await files.writeText(NOTE, `new\n${held.ok ? held.value : ''}`);
+    await end();
+    const written = disk.written.get(NOTE);
+    await wrote(disk, 'two\n', '11');
+
+    expect(copies(disk).map((path) => disk.written.get(path))).toEqual([written]);
+  });
+
+  it('is not recorded when it was made of the note itself, moved or not, and is when that one was of this tool alone', async () => {
+    for (const { isOwn, isMoved } of [
+      { isOwn: false, isMoved: false },
+      { isOwn: false, isMoved: true },
+      { isOwn: true, isMoved: false },
+    ]) {
+      const place = isMoved ? 'kb/Mailbox/threads/t2/a.md' : NOTE;
+      const disk = createFilesFake();
+      await wrote(disk, 'one\n');
+      if (!isOwn) disk.written.set(NOTE, 'one\nMy own words.\n');
+      const { files, end } = runOver(disk);
+      const held = await files.readText(NOTE);
+      if (isMoved) await files.move(NOTE, place);
+      await files.writeText(place, `new\n${held.ok ? held.value : ''}`);
+      await end();
+      const [before, written] = [copies(disk).length, disk.written.get(place)];
+      await wrote(disk, 'two\n', '11', place);
+
+      expect({ isOwn, isMoved, more: copies(disk).length - before }).toEqual({ isOwn, isMoved, more: isOwn ? 0 : 1 });
+      if (!isOwn) expect([...disk.written].filter(([path]) => path.includes('2026-09-11')).map(([, text]) => text)).toEqual([written ?? '']);
+    }
+  });
+
+  it('is recorded when the run only looked at the old note', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: 'one\n' } });
+    const { files, end } = runOver(disk);
+    await files.peekText?.(NOTE);
+    await files.writeText(NOTE, 'two\n');
+    await end();
+    await wrote(disk, 'three\n', '11');
+
+    expect(copies(disk)).toEqual([COPY]);
   });
 });

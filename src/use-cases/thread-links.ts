@@ -13,6 +13,7 @@ import { fitSegment, safeSegment, sameIgnoringCase } from '../domain/kb-path.ts'
 import { linkDestination } from '../domain/markdown-link.ts';
 import { splitQuoted } from '../domain/quoted-part.ts';
 import { freeName } from '../domain/thread-card.ts';
+import { peekAt } from './peek-at.ts';
 import type { ConvertFile, ConvertOutcome } from './convert-file.ts';
 import { heldInPlace, putBack, setAside, withEarlier } from './put-aside.ts';
 import type { PutAsideDeps, SetAside } from './put-aside.ts';
@@ -35,7 +36,7 @@ import type { Logger } from './ports/logger.ts';
 export type LinkDeps = {
   readonly reader: Pick<MailReader, 'sharepointLinks'>;
   readonly drive: Pick<DriveReader, 'item' | 'bytes'>;
-  readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly files: Pick<Files, 'readText' | 'writeText' | 'carry'>;
   // Where a copy goes that a version nobody can read takes the place of. Absent, nothing is put aside.
   readonly archive?: PutAsideDeps;
   readonly convertFile: ConvertFile;
@@ -428,7 +429,7 @@ export const refusedAccess = (error: DriveReaderError): boolean => error.kind ==
 // cannot be read for the moment is taken for good.
 const holdsGood = async (files: Pick<Files, 'readText'>, held: HeldDocument): Promise<boolean> => {
   if (held.landed) return true;
-  const card = await files.readText(held.card);
+  const card = await peekAt(files, held.card);
   return card.ok ? holdsLinkedText(card.value) : card.error.kind !== 'not-found';
 };
 
@@ -557,6 +558,7 @@ const writeLinkCard = async (deps: LinkDeps, threadId: string, folder: string, e
     original: original === undefined ? undefined : pathBetween(folder, original),
     note: entry.note,
   });
+  if (text !== undefined) deps.files.carry?.(`${folder}/${entry.asName}.md`, [text]);
   return deps.files.writeText(`${folder}/${entry.asName}.md`, card);
 };
 

@@ -11,6 +11,7 @@ import { unwrapSafelinks } from '../domain/safelink.ts';
 import { hasWrongLetters } from '../domain/wrong-letters.ts';
 import { renderZipManifest } from '../domain/zip-manifest.ts';
 import { ok } from '../domain/result.ts';
+import { peekAt } from './peek-at.ts';
 import { carriedZipText } from './carried-text.ts';
 import type { ArchiveEntries, DriveReader } from './ports/drive-reader.ts';
 import type { Files, FilesError } from './ports/files.ts';
@@ -174,7 +175,7 @@ export const wrongPages = async (files: Pick<Files, 'readText'>, held: ReadonlyA
   const cards = new Set(cardsOf(held));
   const wrong: WrongPage[] = [];
   for (const page of carriedPagesIn(held).filter(({ note }) => !cards.has(note))) {
-    const text = await files.readText(page.note);
+    const text = await peekAt(files, page.note);
     if (text.ok && hasWrongLetters(page.file, text.value)) wrong.push(page);
     if (!text.ok && text.error.kind !== 'not-found') wrong.push({ ...page, isUnread: true });
   }

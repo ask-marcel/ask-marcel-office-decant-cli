@@ -16,6 +16,7 @@ import { withPerhapsLastRead } from '../domain/report.ts';
 import { ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { sameWrite, withLineFeeds } from '../domain/steady-write.ts';
+import { peekAt } from './peek-at.ts';
 import type { ConvertFile } from './convert-file.ts';
 import type { ChatReader, ChatReaderError } from './ports/chat-reader.ts';
 import type { Clock } from './ports/clock.ts';
@@ -221,7 +222,7 @@ type NoteWritten = { readonly refused: string } | { readonly refused?: undefined
 // comes has its day made again each day, and each of them would leave a copy of the same note behind.
 const saysTheSame = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<boolean> => {
   if (before?.file !== file) return false;
-  const held = await deps.files.readText(file);
+  const held = await peekAt(deps.files, file);
   return held.ok && sameWrite(held.value, withLineFeeds(document));
 };
 
@@ -232,11 +233,14 @@ const writtenByStopped = (before: DayRecord | undefined, messages: ReadonlyArray
 
 // The note to write, with the lines that somebody wrote below the one that a repair writes again. Nobody knows what
 // somebody wrote in one that the disk does not give now, so the day waits.
-const nextOf = async ({ files, repairs }: ChatDayDeps, before: DayRecord | undefined, document: string): Promise<Result<Rewritten, FilesError>> => {
+const nextOf = async ({ files, repairs }: ChatDayDeps, file: string, before: DayRecord | undefined, document: string): Promise<Result<Rewritten, FilesError>> => {
   const asItComes: Rewritten = { text: document, keepsOld: false };
   if (before === undefined || repairs?.isNamed(before.file) !== true) return ok(asItComes);
   const held = await files.readText(before.file);
-  if (held.ok) return ok(rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs.reasons()));
+  if (held.ok) {
+    files.carry?.(file, [before.file]);
+    return ok(rewritten(withLineFeeds(held.value), withLineFeeds(document), repairs.reasons()));
+  }
   return held.error.kind === 'not-found' ? ok(asItComes) : held;
 };
 
@@ -250,7 +254,7 @@ const archivedAt = ({ repairs }: ChatDayDeps, { keepsOld }: Rewritten, archived:
 // One that would not move aside, held open most often, would be lost to a write at its own path, so
 // the day waits.
 const writeNote = async (deps: ChatDayDeps, file: string, before: DayRecord | undefined, document: string, messages: ReadonlyArray<ChatMessage>): Promise<NoteWritten> => {
-  const found = await nextOf(deps, before, document);
+  const found = await nextOf(deps, file, before, document);
   if (!found.ok) return { refused: found.error.message };
   const next = found.value;
   if (await saysTheSame(deps, file, before, next.text)) return { unchanged: true, archived: writtenByStopped(before, messages) ? await lastAside(deps, file) : undefined };
