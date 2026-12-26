@@ -13,7 +13,7 @@ const VERSION = 1;
 export type ProblemList = 'failed' | 'given-up' | 'no-access';
 
 // What one source left behind, as it reports it.
-export type ProblemSource = { readonly kind: SourceKind | 'prune' | 'problems'; readonly source: string; readonly notes: ReportNotes };
+export type ProblemSource = { readonly kind: SourceKind | 'prune' | 'problems' | 'pages'; readonly source: string; readonly notes: ReportNotes };
 
 // The same while the source runs. `later` are those of its notes that are about a whole library or channel that was
 // refused: the next run asks for it again, and the first copy decides at the end of the source how it is told.

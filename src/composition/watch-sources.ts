@@ -3,6 +3,7 @@ import { err } from '../domain/result.ts';
 import type { SourceKind } from '../domain/sync-state.ts';
 import type { SourceWaits } from '../infra/source-waits.ts';
 import type { PacedStates } from '../use-cases/paced-states.ts';
+import { peekAt } from '../use-cases/peek-at.ts';
 import type { Files } from '../use-cases/ports/files.ts';
 import type { StepError } from '../use-cases/ports/step-error.ts';
 import type { Config } from './config.ts';
@@ -20,6 +21,8 @@ export const silenceFor = ({ interactive, downloadTimeoutMs }: Pick<Config, 'int
 // shows that it works.
 export const whileRunning = (files: Files, { here, onDisk }: Pick<SourceWaits, 'here' | 'onDisk'>): Files => ({
   readText: async (path) => here(async () => files.readText(path)),
+  peekText: async (path) => here(async () => peekAt(files, path)),
+  carry: (to, from) => files.carry?.(to, from),
   readBytes: async (path) => here(async () => files.readBytes(path)),
   listDirectoryNames: async (path) => here(async () => files.listDirectoryNames(path)),
   exists: async (path) => here(async () => files.exists(path)),
@@ -32,6 +35,8 @@ export type WatchSourcesDeps = {
   readonly waits: Pick<SourceWaits, 'source'>;
   readonly states: Pick<PacedStates, 'during'>;
   readonly started: (kind: SourceKind) => void;
+  // Saves what the source leaves for the next run, also when it had to stop.
+  readonly ended?: () => Promise<void>;
   // The bar of a source that stopped goes, since the source itself does nothing more.
   readonly stopped: () => void;
 };
@@ -47,6 +52,7 @@ export const createWatchSources =
     deps.started(kind);
     const work = async (): ReturnType<typeof sync> => sync(input);
     const { done, saved } = await deps.states.during(async () => deps.waits.source(kind, work));
+    await deps.ended?.();
     if (done === undefined) {
       deps.stopped();
       return err({ step: 'waits', cause: 'throttled', message: TOO_LONG });

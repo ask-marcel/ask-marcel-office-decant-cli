@@ -47,7 +47,7 @@ import { createHtmlToMarkdown } from '../infra/html-to-markdown.ts';
 import { createBunLocalFiles, createDiskFileReader } from '../infra/local-file-reader.ts';
 import { createWinstonLogger } from '../infra/logger.ts';
 import { createPruneDisk } from '../infra/prune-disk.ts';
-import { renderPruneLine, renderPruneSource, renderPruneTotal } from '../presenter/render-prune.ts';
+import { renderPruneLine, renderPruneOwnWords, renderPruneSource, renderPruneTotal } from '../presenter/render-prune.ts';
 import { archiveKeptFrom, createPrune } from '../use-cases/prune.ts';
 import { createRunPrune } from '../use-cases/run-prune.ts';
 import type { RunPrune } from '../use-cases/run-prune.ts';
@@ -67,14 +67,14 @@ import { createListSyncedSources } from '../use-cases/list-synced-sources.ts';
 import type { Clock } from '../use-cases/ports/clock.ts';
 import type { DriveReader, SiteSummary } from '../use-cases/ports/drive-reader.ts';
 import type { MailReader } from '../use-cases/ports/mail-reader.ts';
-import type { AppendText, Files, RemoveFolder } from '../use-cases/ports/files.ts';
+import type { AppendText, Files, RemoveFile, RemoveFolder } from '../use-cases/ports/files.ts';
 import type { Logger } from '../use-cases/ports/logger.ts';
 import type { Progress } from '../use-cases/ports/progress.ts';
 import type { Prompt } from '../use-cases/ports/prompt.ts';
 import type { SiteListPart, ToldLeftOut } from '../domain/site-list-part.ts';
 import { createChosenStore } from '../use-cases/chosen-store.ts';
 import { createRunSync } from '../use-cases/run-sync.ts';
-import { createUpdateWhenStale } from '../use-cases/update-when-stale.ts';
+import { createUpdateWhenStale, withUnwrittenPages } from '../use-cases/update-when-stale.ts';
 import { createOpenChangeLog } from '../use-cases/change-log.ts';
 import { createWriteProblemFile } from '../use-cases/problem-file.ts';
 import { createOpenProblemLog } from '../use-cases/problem-log.ts';
@@ -136,7 +136,10 @@ import { createPlaceSource } from '../use-cases/place-source.ts';
 import type { Placing } from '../use-cases/place-source.ts';
 import { createOwnerOf, heldFolder } from '../use-cases/folder-owner.ts';
 import type { OwnerOf, PlaceDeps } from '../use-cases/folder-owner.ts';
-import { createRepairs, createSyncRepaired } from '../use-cases/repairs.ts';
+import { createRepairs, createSyncRepaired, wordsLine } from '../use-cases/repairs.ts';
+import { createNoteTexts } from '../use-cases/note-texts.ts';
+import { createOldCopies } from '../use-cases/old-copies.ts';
+import { createWordGuard } from '../use-cases/word-guard.ts';
 import { createRunDay } from '../use-cases/run-day.ts';
 import { createRunRefusals } from '../use-cases/run-refusals.ts';
 import { withSteadyWrites } from '../use-cases/steady-files.ts';
@@ -361,7 +364,7 @@ const choiceAt = (files: Files, logger: Logger, kbRoot: string, choice: Choice):
   },
 });
 
-const PRUNE_VIEW: PruneView = { line: renderPruneLine, source: renderPruneSource, total: renderPruneTotal };
+const PRUNE_VIEW: PruneView = { line: renderPruneLine, source: renderPruneSource, total: renderPruneTotal, ownWords: renderPruneOwnWords };
 
 // The part a test handed in, or the real one, built only when none was: every part of the run
 // takes the same choice, so it is made in one place rather than once a part.
@@ -387,15 +390,24 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   );
   const repairs = createRepairs();
   const unrecorded = createUnrecordedNotes(withKbRoot(disk, config.kbRoot), config.kbRoot);
+  const texts = createNoteTexts({ files: disk, kbRoot: config.kbRoot, logger, now: () => performance.now() });
+  const words = createWordGuard({ texts, copyOf: createOldCopies({ files: disk, clock, kbRoot: config.kbRoot, repairs }), kbRoot: config.kbRoot });
   const kept = withKbRoot(
-    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded }), logger))),
+    withLostMailOwed(withGivenUpAgain(withCursorFiles(withSteadyWrites(disk, { clock, kbRoot: config.kbRoot, repairs, unrecorded, words }), logger))),
     config.kbRoot
   );
   // A file a prune could not delete is deleted at the start of a later run, only inside the knowledge base.
-  const removeFile = removableWithinKb(
+  const removable = removableWithinKb(
     given(overrides.pruneDisk?.remove, () => real.removeFile),
     config.kbRoot
   );
+  // The text of a deleted note leaves the record too.
+  const removeWith = async (remove: RemoveFile, path: string): ReturnType<RemoveFile> => {
+    const gone = await remove(path);
+    if (gone.ok) await texts.removed(path);
+    return gone;
+  };
+  const removeFile: RemoveFile = async (path) => removeWith(removable, path);
   const states = createPacedStates(
     kept,
     given(overrides.saveClock, () => () => performance.now())
@@ -424,7 +436,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const pathBudget = config.pathBudget;
   const htmlToMarkdown = createHtmlToMarkdown(convertBytes);
   const convertFile = createConvertFile({ reader, files, clock, logger, progress, pathBudget, htmlToMarkdown });
-  const pruneDisk = given(overrides.pruneDisk, () => createPruneDisk(removeFile));
+  const givenDisk = given(overrides.pruneDisk, () => createPruneDisk(removable));
+  const pruneDisk: PruneDisk = { ...givenDisk, remove: async (path) => removeWith(givenDisk.remove, path) };
   const ownerOf = createOwnerOf({ files, tree: overrides.tree ?? pruneDisk.tree, kbRoot: config.kbRoot });
   const places = { ownerOf, files, kbRoot: config.kbRoot };
   const syncSite = lastTries.fromZero(
@@ -611,7 +624,7 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   const repaired = <I extends Pick<RunFiles, 'beforeStop'> & { readonly dryRun: boolean }, E>(
     sync: (input: I) => Promise<Result<SourceRun, E>>
   ): ((input: I) => Promise<Result<SourceRun, E>>) => {
-    const kept = createSyncRepaired({ repairs, kbRoot: config.kbRoot, sync });
+    const kept = createSyncRepaired({ repairs, words, kbRoot: config.kbRoot, sync });
     return async (input) => {
       if (!input.dryRun) await renewStates.started();
       const done = await kept(input);
@@ -670,7 +683,13 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     return held !== undefined && lists.ok && !lists.value.some(({ id }) => id === held);
   };
   const seconds = createSourceSeconds({ now: () => performance.now(), prompt, view: pickerView });
-  const watched = createWatchSources({ waits, states, started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)), stopped: progress.done });
+  const watched = createWatchSources({
+    waits,
+    states,
+    started: (kind) => prompt.show(renderSourceStart(clock.nowIso(), kind)),
+    ended: texts.save,
+    stopped: progress.done,
+  });
   const reach = sinceAt(files, logger, config.kbRoot, config.timezone);
   const run = createRunSync({
     reader,
@@ -755,6 +774,17 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   // Kept before the run starts, so a knowledge base made before the zone was kept keeps it from the
   // next run on, whatever that run does. The files that would not move under the archive are moved
   // again before any source writes. A dry run keeps and moves nothing.
+  // The overall report is written after the last source, and so is what the start of the run wrote.
+  // Answers with how many pages were not written after the sources.
+  const endTexts = async (): Promise<number> => {
+    const copied = wordsLine(config.kbRoot, words);
+    if (copied !== undefined) prompt.show(copied);
+    const refused = words.refusedPages();
+    for (const { path, reason } of refused) prompt.show(`not written: ${config.kbRoot}/${path} (${reason})`);
+    words.restart();
+    await texts.save();
+    return refused.length;
+  };
   const runAll: RunSync = async (input) => {
     warnOfZone();
     const zoned = input.dryRun ? ok(undefined) : await keepZone(files, logger, config.kbRoot, config.timezone);
@@ -767,6 +797,8 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
     renewed = [...states.value, ...split.value];
     for (const { line } of renewed) prompt.show(line);
     const ran = await waits.between(async () => run(input));
+    // Before the time of the update and before a prune, which can still be stopped.
+    await texts.save();
     if (!input.dryRun) await renewStates.settle();
     seconds.show();
     return ran;
@@ -812,19 +844,25 @@ export const buildDeps = (config: Config, overrides: DepOverrides = {}): BuiltDe
   });
   const runSync: UpdateWhenStale = async (input) => {
     repairs.keepArchiveFrom(archiveKeptFrom(start(), input.prune), ledger.canDelete);
-    return updateWhenStale(input);
+    const outcome = await updateWhenStale(input);
+    return withUnwrittenPages(outcome, await endTexts());
   };
   const pruneAlone = createRunPrune({ prune, prompt, view: PRUNE_VIEW, openChangeLog, retry: ledger.retry, clock, changeFile: pickerView.changeFile });
   const runPrune: RunPrune = async (input) => {
     start();
     warnOfZone();
-    return pruneAlone(input);
+    const pruned = await pruneAlone(input);
+    const stuck = await endTexts();
+    if (!pruned.ok || stuck === 0) return pruned;
+    return ok([...pruned.value, { source: 'pages', pruned: 0, kept: 0, bytes: 0, stuck, lines: [] }]);
   };
   // A `get` prints the path of its note and nothing else on stdout, so the warning goes to stderr, at the
   // level that is always shown.
   const getOne: GetOne = async (input) => {
     if (config.zoneWarning !== undefined) logger.error('zone.unknown', { warning: config.zoneWarning });
-    return fetchOne(input);
+    const fetched = await fetchOne(input);
+    await texts.save();
+    return fetched;
   };
   return { logger, runSync, runPrune, getOne };
 };
