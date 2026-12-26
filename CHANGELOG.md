@@ -234,8 +234,9 @@ line under `Unreleased` in the same pull request. A release gives that section t
   file of a library that 0.3.0 refused, but not for one of a meeting. The notes of a file inside a zip, a `.msg` or an
   attached mail stay as they are.
 - **The repairs of the first update keep what you wrote into a note.** This is for all of them: large tables, quoted
-  mails, saved mails, wrong letters, refused texts, and a wrong day of a Planner task. When you wrote into a note, a
-  copy of it goes to `_archive/` first, and the report says how many, and where. Lines that you added below the end of
+  mails, saved mails, wrong letters, refused texts, and a wrong day of a Planner task. Each old note that a repair writes
+  over is copied to `_archive/` first, also when you wrote nothing into it, since 0.3.0 did not keep what it had written.
+  The report says how many, and where. Lines that you added below the end of
   the text also go into the new note, but only until the next time that the note is written, for example because its
   source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. When the disk refuses to
   give the old note, or to save its copy, the note stays as it is, the report names it, and the next run tries again.
