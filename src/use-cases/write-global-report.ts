@@ -1,6 +1,7 @@
 import type { SourceSection, StaleSource } from '../domain/global-report.ts';
 import { renderGlobalReport, sameReport } from '../domain/global-report.ts';
 import { sourceKey, sourceLabel } from '../domain/sync-state.ts';
+import { peekAt } from './peek-at.ts';
 import type { StuckFiles } from './aside-ledger.ts';
 import type { ListSyncedSources } from './list-synced-sources.ts';
 import type { Clock } from './ports/clock.ts';
@@ -60,7 +61,7 @@ export const createWriteGlobalReport =
     const stuck = deps.stuckFiles === undefined ? { files: [] } : await deps.stuckFiles();
     const report = renderGlobalReport({ at: deps.clock.nowIso(), ran: input.ran.map(section), stale, stopped: input.stopped, stuck: stuck.files, stuckUnread: stuck.unreadable });
     // Left as it is when it would say the same, so its time is that of the last run that changed it.
-    const held = await deps.files.readText(path);
+    const held = await peekAt(deps.files, path);
     if (held.ok && sameReport(held.value, report)) return path;
     const written = await deps.files.writeText(path, report);
     if (written.ok) return path;

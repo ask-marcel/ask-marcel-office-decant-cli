@@ -4,6 +4,7 @@ import { sameIgnoringCase } from '../domain/kb-path.ts';
 import { err, ok } from '../domain/result.ts';
 import type { Result } from '../domain/result.ts';
 import { sourceKey } from '../domain/sync-state.ts';
+import { peekAt } from './peek-at.ts';
 import { STATE_FILE_NAME, refusedFolder, refusedState } from './state-file.ts';
 import type { Files } from './ports/files.ts';
 import type { PruneDisk } from './ports/prune-disk.ts';
@@ -26,7 +27,7 @@ export const createOwnerOf = ({ files, tree, kbRoot }: FolderOwnerDeps): OwnerOf
     const notes = listed.value.filter(({ path }) => path.endsWith('.md'));
     const said = new Set<boolean>();
     for (const { path } of notes) {
-      const note = await files.readText(path);
+      const note = await peekAt(files, path);
       const isOwn = note.ok ? isNoteOf(source, note.value) : undefined;
       if (isOwn !== undefined) said.add(isOwn);
     }

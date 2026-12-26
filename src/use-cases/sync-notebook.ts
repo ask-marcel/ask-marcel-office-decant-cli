@@ -18,6 +18,7 @@ import { removedChange, writtenChange } from '../domain/item-change.ts';
 import type { ItemOf } from '../domain/item-change.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
+import { peekAt } from './peek-at.ts';
 import type { Clock } from './ports/clock.ts';
 import type { Files } from './ports/files.ts';
 import type { Logger } from './ports/logger.ts';
@@ -193,7 +194,7 @@ const owingFor = (deps: SyncNotebookDeps, state: NotebookState, entry: ListedPag
 // The note on disk is of this version of the page and shows more of its pictures than the new reading.
 const holdsMore = async (deps: SyncNotebookDeps, before: PageRecord | undefined, page: NotebookPage, markdown: string): Promise<boolean> => {
   if (before?.lastModified !== page.lastModified) return false;
-  const note = await deps.files.readText(before.file);
+  const note = await peekAt(deps.files, before.file);
   return note.ok && picturesLeft(note.value).length < picturesLeft(markdown).length;
 };
 
