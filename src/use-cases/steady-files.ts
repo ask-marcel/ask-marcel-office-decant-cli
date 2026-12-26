@@ -57,8 +57,14 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
     if (written.ok && !isThere && text === content) await words?.wrote(path, text);
     return written;
   };
+  const leftBy = (path: string, held: string, text: string, isWritten: boolean): string => (isWritten && !isSame(path, held, text) ? text : withLineFeeds(held));
+  // What a person saved between two writes of this note in one source: the second one starts from the old note, not from it.
+  const keepSaved = async (path: string, held: string, last = withLineFeeds(held)): Promise<Result<void, FilesError>> =>
+    withLineFeeds(held) === last || repairs.isSafe(path, held) ? ok(undefined) : keep(path, held, true);
   return async (path, held, content) => {
-    const { note, isKept } = repairs.before(path) ?? { note: held, isKept: false };
+    const { note, isKept, last } = repairs.before(path) ?? { note: held, isKept: false };
+    const saved = await keepSaved(path, held, last);
+    if (!saved.ok) return saved;
     const old = withLineFeeds(note);
     const { text, keepsOld } = rewritten(old, content, repairs.reasons(), repairs.names());
     if (keepsOld && !isKept) {
@@ -66,8 +72,9 @@ const createRepair = (files: Files, { clock, kbRoot, repairs, words }: KeepOld):
       if (!kept.ok) return kept;
     }
     const isCopied = keepsOld || isKept;
-    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isCopied });
-    return put(path, held, content, { text, keepsOld: isCopied });
+    const written = await put(path, held, content, { text, keepsOld: isCopied });
+    if (keepsOld || isCardOver(old, content)) repairs.remember(path, { note, isKept: isCopied, last: leftBy(path, held, text, written.ok) });
+    return written;
   };
 };
 

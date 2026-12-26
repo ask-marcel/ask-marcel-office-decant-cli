@@ -8,8 +8,8 @@ import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { WordGuard } from './word-guard.ts';
 
-// `isKept` says that a copy of it is under the archive.
-export type Before = { readonly note: string; readonly isKept: boolean };
+// `isKept` says that a copy of it is under the archive, `last` what the last write of this source left at its place.
+export type Before = { readonly note: string; readonly isKept: boolean; readonly last?: string };
 
 // The notes that a one-time repair writes again, although nothing changed at the source. Each place that starts such a
 // repair names them, also on a later try, and only these are looked through for the words of a person before they are
