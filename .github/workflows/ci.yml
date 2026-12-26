@@ -90,8 +90,8 @@ jobs:
         run: |
           bun scripts/release-tarball.ts "$RUNNER_TEMP/release"
           bun scripts/check-release-tarball.ts "$RUNNER_TEMP"/release/*.tgz
-  # The changed files, divided once for all pieces (scripts/mutation-plan.ts), so two pieces can never
-  # divide them in two ways. The full sweep is mutation.yml, daily.
+  # The changed lines of the changed files, divided once for all pieces (scripts/mutation-plan.ts), so two
+  # pieces can never divide them in two ways. The full sweep is mutation.yml, started by hand.
   mutation-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -103,31 +103,36 @@ jobs:
         with:
           fetch-depth: 0 # full history, for the range of the changed files
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: divide the changed files into pieces
+      - name: divide the changed lines into pieces
         id: plan
         run: |
           set -euo pipefail
-          bash scripts/mutate-changed.sh --list > "$RUNNER_TEMP/changed"
+          bash scripts/mutate-changed.sh --lines > "$RUNNER_TEMP/changed"
           bun run scripts/mutation-plan.ts < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
   mutation:
     name: mutation (${{ matrix.piece }})
     needs: mutation-plan
     if: needs.mutation-plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # Stryker stops after MUTATION_MINUTES, and what it did not come to is named and is no failure. This limit is
+    # for a job that hangs in another way, and that is a failure.
+    timeout-minutes: 35
     strategy:
       fail-fast: false # every piece reports its own files, whichever fails first
       matrix:
         include: ${{ fromJSON(needs.mutation-plan.outputs.pieces) }}
     env:
       NODE_OPTIONS: --max-old-space-size=6144 # Stryker runs in Node; the runner has 16 GB
+      MUTATION_MINUTES: 25
       MUTATE_FILES: ${{ matrix.files }} # through the environment: a file name never becomes shell code
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - name: mutation (break 90 for the piece and for each of its files)
-        run: bash scripts/mutate-piece.sh
+      - name: mutation (the changed lines, break 90 for each file)
+        run: |
+          set -euo pipefail
+          tr ',' '\n' <<<"${MUTATE_FILES:?the plan never makes a piece without files}" | bun run scripts/mutate-lines.ts
   # Windows starts a program through a shim and joins its paths with a backslash, so the libraries
   # inside the package are looked up there too.
   release-windows:

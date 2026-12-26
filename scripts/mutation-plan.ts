@@ -1,13 +1,15 @@
-// Divides the files that the mutation gate of .github/workflows/ci.yml mutates into pieces that run
-// side by side, each a job of its own. One run over a large pull request stopped at the time limit
-// of 90 minutes or ran out of heap (2026-12-23, more than 7,000 mutants).
+// Divides the changed files of the mutation gate of .github/workflows/ci.yml into pieces that run side by
+// side, each a job of its own, so that more of their changed lines fit in the time limit of a piece.
 //
-// It reads the files, one a line, as `mutate-changed.sh --list` prints them, and prints two lines for
+// It reads the files, one a line, as `mutate-changed.sh --lines` prints them, and prints two lines for
 // $GITHUB_OUTPUT: `count`, the number of pieces, and `pieces`, the matrix of the jobs. A piece exists
 // only when it has a file, so no job runs over nothing, and the files of the pieces together
 // are the files it read: it fails when they are not.
 //
-//   bash scripts/mutate-changed.sh --list | bun run scripts/mutation-plan.ts
+//   bash scripts/mutate-changed.sh --lines | bun run scripts/mutation-plan.ts
+
+import type { Changed } from './changed-lines.ts';
+import { changedOf } from './changed-lines.ts';
 
 export type Weighed = { readonly path: string; readonly weight: number };
 
@@ -16,8 +18,9 @@ export type Piece = { readonly piece: number; readonly files: string };
 // GitHub runs 20 jobs of one account at the same time, and other pull requests need some of them.
 export const MOST_PIECES = 8;
 
-// Some 700 mutants, six minutes: under this a second job costs more than it saves.
-const PIECE_WEIGHT = 40_000;
+// The characters of the changed lines. Some 140 mutants, a quarter of an hour at the slowest pace seen (8 a
+// minute, 2026-12-25), so a piece with this much ends within its time limit.
+const PIECE_WEIGHT = 8000;
 
 type Load = { readonly weight: number; readonly files: ReadonlyArray<string> };
 
@@ -38,8 +41,8 @@ export const planOf = (files: ReadonlyArray<Weighed>): ReadonlyArray<Piece> => {
 };
 
 // Stryker takes one value of paths joined by commas and reads each as a glob, so a path with another
-// sign in it would be mutated in part or not at all, without a word.
-const PLAIN_PATH = /^[\w./-]+$/;
+// sign in it would be mutated in part or not at all, without a word. The changed lines stand after a colon.
+const PLAIN_PATH = /^[\w./-]+(?::[\d^+-]+)?$/;
 
 export const faultOf = (paths: ReadonlyArray<string>, pieces: ReadonlyArray<Piece>): string | undefined => {
   const odd = paths.filter((path) => !PLAIN_PATH.test(path));
@@ -48,9 +51,18 @@ export const faultOf = (paths: ReadonlyArray<string>, pieces: ReadonlyArray<Piec
   return planned.join('\n') === paths.toSorted().join('\n') ? undefined : 'the pieces do not hold each file one time';
 };
 
+// The characters of the changed lines, or of the whole file when it comes without its lines.
+export const weightOf = (text: string, changed: Changed | undefined): number =>
+  changed === undefined ? text.length : changed.spans.flatMap(([from, to]) => text.split('\n').slice(from - 1, to)).join('\n').length;
+
 const main = async (): Promise<number> => {
   const paths = (await Bun.stdin.text()).split('\n').filter((line) => line !== '');
-  const weighed = await Promise.all(paths.map(async (path) => ({ path, weight: (await Bun.file(path).text()).length })));
+  const weighed = await Promise.all(
+    paths.map(async (path) => {
+      const changed = changedOf(path);
+      return { path, weight: weightOf(await Bun.file(changed?.path ?? path).text(), changed) };
+    })
+  );
   const pieces = planOf(weighed);
   const fault = faultOf(paths, pieces);
   if (fault !== undefined) {
