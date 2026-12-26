@@ -78,11 +78,12 @@ export const changedLinesReporter = (asked = ASKED, found = FOUND) => {
         line: mutant.location.start.line + 1,
         what: `${mutant.mutatorName}: ${(mutant.replacement ?? '').replaceAll(/\s+/g, ' ').slice(0, 80)}`,
       }));
-      writeFileSync(found, `${JSON.stringify(faults)}\n`);
+      writeFileSync(found, `${JSON.stringify({ at: Date.now(), faults })}\n`);
     },
     /** @param {{ readonly id: string, readonly status: string }} result */
     onMutantTested: ({ id, status }) => {
-      if (Date.now() < read().until) appendFileSync(found, `${JSON.stringify({ id, status })}\n`);
+      const at = Date.now();
+      if (at < read().until) appendFileSync(found, `${JSON.stringify({ at, id, status })}\n`);
     },
   };
 };

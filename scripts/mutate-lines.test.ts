@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Fault, Run } from './mutate-lines.ts';
-import { foundIn, verdictOf } from './mutate-lines.ts';
+import { foundIn, silenceOf, verdictOf } from './mutate-lines.ts';
 import type { Ran } from './scratch-repo.ts';
 import { SCRATCH_REPO_MS, inScratchRepo } from './scratch-repo.ts';
 
@@ -13,7 +13,7 @@ const faultsOf = (path: string, count: number): ReadonlyArray<Fault> =>
 const runOf = (all: number, caught: number, missed: number, more: Partial<Run> = {}): Run => {
   const faults = faultsOf('a.ts', all);
   const results = faults.slice(0, caught + missed).map(({ id }, at) => [id, at < caught ? 'Killed' : 'Survived'] as const);
-  return { files: ['a.ts'], faults, results: new Map(results), taken: 1, exit: 0, outOfTime: false, ...more };
+  return { files: ['a.ts'], faults, results: new Map(results), taken: 1, exit: 0, outOfTime: false, silentMs: 0, longestMs: 60_000, ...more };
 };
 
 describe('the verdict on the changed lines', () => {
@@ -26,7 +26,7 @@ describe('the verdict on the changed lines', () => {
     const faults = [...faultsOf('a.ts', 98), ...faultsOf('b.ts', 2)];
     const results = new Map(faults.map(({ id, path }) => [id, path === 'a.ts' ? 'Timeout' : 'NoCoverage']));
 
-    expect(verdictOf({ files: ['a.ts', 'b.ts'], faults, results, taken: 2, exit: 0, outOfTime: false }, 90).red).toHaveLength(1);
+    expect(verdictOf(runOf(0, 0, 0, { files: ['a.ts', 'b.ts'], faults, results, taken: 2 }), 90).red).toHaveLength(1);
   });
 
   it('names what did not fit in the time and stays green, and is red when what was measured is under the break', () => {
@@ -57,10 +57,36 @@ describe('the verdict on the changed lines', () => {
     expect(verdictOf(compileError, 90)).toStrictEqual({ red: [], lines: ['a.ts  no result that counts'], notMeasured: [] });
   });
 
+  it('is red when Stryker stood still at the end, longer than one fault can take, and green when the last result came short before it', () => {
+    const outOfTime = { exit: 143, outOfTime: true, longestMs: 240_000 };
+
+    expect(verdictOf(runOf(12, 10, 0, { ...outOfTime, silentMs: 240_000 }), 90).red).toStrictEqual([]);
+    expect(verdictOf(runOf(12, 10, 0, { ...outOfTime, silentMs: 240_001 }), 90).red).toStrictEqual([
+      'Stryker stood still: no result in the last 4.0 minutes, with 2 fault(s) left',
+    ]);
+    // All faults were tried, and only the end of Stryker took long.
+    expect(verdictOf(runOf(12, 12, 0, { ...outOfTime, silentMs: 900_000 }), 90).red).toStrictEqual([]);
+  });
+
+  it('counts the silence from the last result, and allows the time that Stryker gives a fault, by its first run of the tests, and a minute more', () => {
+    const found = { faults: [], results: new Map(), startedAt: 101_000, lastAt: 500_000 };
+
+    expect(silenceOf(found, 1000, 900_000, { timeoutMS: 30_000, timeoutFactor: 2 })).toStrictEqual({ silentMs: 400_000, longestMs: 290_000 });
+    expect(silenceOf(found, 1000, 900_000, {})).toStrictEqual({ silentMs: 400_000, longestMs: 215_000 });
+  });
+
   it('reads no result from a line that the end of Stryker cut off', () => {
-    expect(foundIn('[]\n{"id":"1","status":"Killed"}\n{"id":"2","sta')).toStrictEqual({ faults: [], results: new Map([['1', 'Killed']]) });
-    expect(foundIn('[{"id":"1"')).toStrictEqual({ faults: undefined, results: new Map() });
-    expect(foundIn('')).toStrictEqual({ faults: undefined, results: new Map() });
+    const nothing = { faults: undefined, results: new Map(), startedAt: undefined, lastAt: undefined };
+
+    expect(foundIn('{"at":5,"faults":[]}\n{"at":7,"id":"1","status":"Killed"}\n{"at":9,"id":"2","sta')).toStrictEqual({
+      faults: [],
+      results: new Map([['1', 'Killed']]),
+      startedAt: 5,
+      lastAt: 7,
+    });
+    expect(foundIn('{"at":5,"faults":[]}\n')).toStrictEqual({ faults: [], results: new Map(), startedAt: 5, lastAt: 5 });
+    expect(foundIn('{"at":5,"faults":[{"id":"1"')).toStrictEqual(nothing);
+    expect(foundIn('')).toStrictEqual(nothing);
   });
 });
 
@@ -140,6 +166,7 @@ describe('running Stryker over the changed lines', () => {
 
       expect(ran.code).toBe(0);
       expect(ran.summary).toMatch(/Not measured in 0\.25 minutes, which is no failure\*\*\n\n- src\/domain\/both\.ts: \d of 6 faults, on the lines /);
+      expect(ran.out).toMatch(/the last result came 0\.\d minutes before the end/);
       expect(Bun.spawnSync(['pgrep', '-f', 'sleep 61.25']).stdout.toString()).toBe('');
     },
     SCRATCH_REPO_MS

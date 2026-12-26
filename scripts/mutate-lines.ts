@@ -4,7 +4,7 @@
 //   bash scripts/mutate-changed.sh --lines | bun run scripts/mutate-lines.ts
 //
 // It is red when a file is under the break of stryker.conf.json with what was measured of it, and when
-// Stryker failed, left out a file, or measured nothing. The time limit alone is no failure: the faults that
+// Stryker failed, left out a file, measured nothing or stood still. The time limit alone is no failure: the faults that
 // did not fit are named in the output, and on GitHub in the summary of the job.
 
 import { spawn } from 'node:child_process';
@@ -25,6 +25,10 @@ export type Run = {
   readonly taken: number | undefined;
   readonly exit: number;
   readonly outOfTime: boolean;
+  // From the last result, or from the start of the faults when there is none, to the time limit.
+  readonly silentMs: number;
+  // Longer than this no Stryker that still works is silent.
+  readonly longestMs: number;
 };
 
 export type Verdict = { readonly red: ReadonlyArray<string>; readonly lines: ReadonlyArray<string>; readonly notMeasured: ReadonlyArray<string> };
@@ -36,13 +40,22 @@ const MISSED: ReadonlySet<string> = new Set(['Survived', 'NoCoverage']);
 
 const placesOf = (faults: ReadonlyArray<Fault>): string => [...new Set(faults.map(({ line }) => line))].toSorted((a, b) => a - b).join(', ');
 
-const brokenBy = ({ files, faults, results, taken, exit, outOfTime }: Run): string | undefined => {
-  if (exit !== 0 && !outOfTime) return `Stryker ended with exit ${exit}`;
+const minutesOf = (ms: number): string => (ms / 60_000).toFixed(1);
+
+// With faults left: what is wrong besides the time.
+const stoppedBy = (left: number, { outOfTime, silentMs, longestMs }: Run): string | undefined => {
+  if (!outOfTime) return `Stryker ended by itself and left out ${left} fault(s)`;
+  return silentMs > longestMs ? `Stryker stood still: no result in the last ${minutesOf(silentMs)} minutes, with ${left} fault(s) left` : undefined;
+};
+
+const brokenBy = (run: Run): string | undefined => {
+  const { files, faults, results, taken, exit, outOfTime } = run;
+  if (!outOfTime && exit !== 0) return `Stryker ended with exit ${exit}`;
   if (taken !== files.length) return `Stryker took ${taken ?? 'no'} file(s) of the ${files.length} it was given`;
   if (faults === undefined) return 'Stryker ended before it knew the faults of the changed lines';
   if (faults.length > 0 && results.size === 0) return 'Stryker measured nothing';
-  const left = faults.filter(({ id }) => !results.has(id));
-  return left.length > 0 && !outOfTime ? `Stryker ended by itself and left out ${left.length} fault(s)` : undefined;
+  const left = faults.filter(({ id }) => !results.has(id)).length;
+  return left > 0 ? stoppedBy(left, run) : undefined;
 };
 
 export const verdictOf = (run: Run, threshold: number): Verdict => {
@@ -70,12 +83,24 @@ export const verdictOf = (run: Run, threshold: number): Verdict => {
 };
 
 // What the reporter wrote. A last line that was cut off by the end of Stryker is no result.
-export const foundIn = (text: string): Pick<Run, 'faults' | 'results'> => {
+type Found = Pick<Run, 'faults' | 'results'> & { readonly startedAt: number | undefined; readonly lastAt: number | undefined };
+
+export const foundIn = (text: string): Found => {
   const [first, ...rest] = text.split('\n').slice(0, -1);
-  if (first === undefined) return { faults: undefined, results: new Map() };
-  const results = rest.map((line) => JSON.parse(line) as { readonly id: string; readonly status: string });
-  return { faults: JSON.parse(first) as ReadonlyArray<Fault>, results: new Map(results.map(({ id, status }) => [id, status])) };
+  if (first === undefined) return { faults: undefined, results: new Map(), startedAt: undefined, lastAt: undefined };
+  const { at, faults } = JSON.parse(first) as { readonly at: number; readonly faults: ReadonlyArray<Fault> };
+  const results = rest.map((line) => JSON.parse(line) as { readonly at: number; readonly id: string; readonly status: string });
+  return { faults, results: new Map(results.map(({ id, status }) => [id, status])), startedAt: at, lastAt: results.at(-1)?.at ?? at };
 };
+
+type Limits = { readonly timeoutMS?: number; readonly timeoutFactor?: number };
+
+// Stryker ends each fault after timeoutFactor times its first run of the tests, plus timeoutMS. The time until it
+// started with the faults holds that first run and more, and a minute goes on top for a slow machine.
+export const silenceOf = ({ startedAt, lastAt }: Found, start: number, until: number, { timeoutMS = 5000, timeoutFactor = 1.5 }: Limits): Pick<Run, 'silentMs' | 'longestMs'> => ({
+  silentMs: until - (lastAt ?? start),
+  longestMs: timeoutFactor * ((startedAt ?? until) - start) + timeoutMS + 60_000,
+});
 
 const TAKEN = /Instrumented (\d+) source file\(s\)/;
 
@@ -144,31 +169,35 @@ const tell = ({ red, lines, notMeasured }: Verdict, minutes: number): void => {
   appendFileSync(summary, text.join('\n'));
 };
 
-type Order = { readonly files: ReadonlyArray<Changed>; readonly minutes: number; readonly threshold: number };
+type Order = { readonly files: ReadonlyArray<Changed>; readonly minutes: number; readonly threshold: number; readonly limits: Limits };
 
 // `undefined`: something in it cannot be read, and then nothing may pass for measured.
 const orderOf = async (words: ReadonlyArray<string>): Promise<Order | undefined> => {
   const files = words.map((word) => changedOf(word)).filter((changed) => changed !== undefined);
   const minutes = Number(process.env['MUTATION_MINUTES'] ?? 25);
-  const config = (await Bun.file('stryker.conf.json').json()) as { readonly thresholds?: { readonly break?: number | null } };
+  const config = (await Bun.file('stryker.conf.json').json()) as Limits & { readonly thresholds?: { readonly break?: number | null } };
   const threshold = config.thresholds?.break ?? 0;
-  return files.length === words.length && minutes > 0 && threshold > 0 ? { files, minutes, threshold } : undefined;
+  return files.length === words.length && minutes > 0 && threshold > 0 ? { files, minutes, threshold, limits: config } : undefined;
 };
 
-const measured = async ({ files, minutes }: Order): Promise<Run> => {
-  const until = Date.now() + minutes * 60_000;
+const measured = async ({ files, minutes, limits }: Order): Promise<Run> => {
+  const start = Date.now();
+  const until = start + minutes * 60_000;
   mkdirSync(dirname(ASKED), { recursive: true });
   rmSync(FOUND, { force: true });
   writeFileSync(ASKED, JSON.stringify({ files, until }));
   const { exit, output, stopped } = await stryker(until);
-  const found = Bun.file(FOUND);
+  const file = Bun.file(FOUND);
+  const found = foundIn((await file.exists()) ? await file.text() : '');
   const taken = TAKEN.exec(output)?.[1];
   return {
     files: files.map(({ path }) => path),
-    ...foundIn((await found.exists()) ? await found.text() : ''),
+    faults: found.faults,
+    results: found.results,
     taken: taken === undefined ? undefined : Number(taken),
     exit,
     outOfTime: stopped || Date.now() >= until,
+    ...silenceOf(found, start, until, limits),
   };
 };
 
@@ -185,8 +214,10 @@ const main = async (): Promise<number> => {
   }
   console.log(`mutate-lines: ${words.length} file(s), ${order.minutes} minutes at most`);
   for (const word of words) console.log(`  ${word}`);
-  const verdict = verdictOf(await measured(order), order.threshold);
+  const run = await measured(order);
+  const verdict = verdictOf(run, order.threshold);
   tell(verdict, order.minutes);
+  if (verdict.notMeasured.length > 0) console.log(`mutate-lines: the last result came ${minutesOf(run.silentMs)} minutes before the end`);
   return verdict.red.length === 0 ? 0 : 1;
 };
 
