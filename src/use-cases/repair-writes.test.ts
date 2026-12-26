@@ -39,14 +39,14 @@ describe('a repair that writes one note more than one time in a run', () => {
   });
 
   it('keeps below the new text what a person saved in between, when nobody had written before', async () => {
-    const disk = createFilesFake({ texts: { [NOTE]: ofDay('1', 'One.') } });
+    const disk = createFilesFake({ texts: { [NOTE]: ofDay('1', 'One.') }, directories: { 'kb/_archive': ['2026-09-10', '2026-09-10-2'] } });
     const { files } = repairing(disk);
     await files.writeText(NOTE, ofDay('2', 'One.\n\nTwo.'));
     const saved = `${disk.written.get(NOTE)}\nMy own words.\n`;
     disk.written.set(NOTE, saved);
     await files.writeText(NOTE, ofDay('3', 'One.\n\nTwo.\n\nThree.'));
 
-    expect(copies(disk)).toEqual([saved]);
+    expect(copies(disk)).toEqual([ofDay('1', 'One.'), saved]);
     expect(disk.written.get(NOTE)).toContain('Three.\n\nMy own words.');
   });
 
@@ -104,17 +104,17 @@ describe('what a run tells of a copy', () => {
   it('is the place of what a person saved between two writes, also when that copy was there', async () => {
     const saved = ofDay('2', 'One.\n\nSaved in between.');
     const disk = createFilesFake({ texts: { [NOTE]: mine, [COPY]: saved } });
-    const { files, repairs } = repairing(disk);
+    const { files, words } = repairing(disk);
     await files.writeText(NOTE, ofDay('2', 'One.\n\nTwo.'));
     disk.written.set(NOTE, saved);
     await files.writeText(NOTE, ofDay('3', 'One.\n\nThree.'));
 
-    expect(repairs.copies()).toContain(COPY);
+    expect(words.kept().changed).toEqual([COPY]);
   });
 });
 
 describe('what the disk refuses', () => {
-  it('makes no copy of a card in which nobody wrote, when it refused the text of the converter one time', async () => {
+  it('makes one copy of a card in which nobody wrote, when it refused the text of the converter one time', async () => {
     const card = '---\nattachment_of: t1\nmessage_id: m1\nfilename: Plan.docx\n---\n\n# Plan.docx\n\nThe plan.\n';
     const disk = createFilesFake({ texts: { [NOTE]: card } });
     let isFull = true;
@@ -128,7 +128,7 @@ describe('what the disk refuses', () => {
     await files.writeText(NOTE, converted);
 
     expect(disk.written.get(NOTE)).toBe(converted);
-    expect(copies(disk)).toStrictEqual([]);
+    expect(copies(disk)).toEqual([card]);
   });
 
   it('is named when it is a page that the tool draws', async () => {

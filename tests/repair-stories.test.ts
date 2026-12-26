@@ -64,18 +64,21 @@ for (const start of STARTS) {
       60_000
     );
 
+    // The record of the texts does not know a note of 0.3.0, so each one that the repair writes over is copied one time.
     // A card that only a mark tells from one of this version is no card that a version wrote, so it is not in here.
     it.each(start.name === WAITING ? [] : sourcesOf(start))(
-      'have no copy when nobody wrote in them: %s',
+      `have ${start.name === CUT ? 'one copy' : 'no copy'} when nobody wrote in them: %s`,
       async (_, source) => {
         const copied: string[] = [];
         for (const busy of BUSY_DAYS) {
           const files = await start.make(source);
+          const old = new Map(files.written);
           for (const day of DAYS) await run(files, {}, worldOn(source, day, busy));
-          copied.push(...needless(files).map((path) => `busy on ${busy.join()}: ${path}`));
+          const made = needless(files);
+          expect(made.map((path) => files.written.get(path))).toEqual(made.map((path) => old.get(path.replace(/_archive\/[^/]+\//, ''))));
+          expect(made.length > 0).toBe(start.name === CUT);
+          copied.push(...made.map((path) => `busy on ${busy.join()}: ${path}`));
         }
-        // Microsoft was busy in the first update: the new note has no line on the file, and nobody can tell where the old one came from.
-        expect(copied.filter((one) => start.name !== CUT || !one.startsWith('busy on 11'))).toStrictEqual([]);
         expect(copied).toHaveLength(new Set(copied.map((one) => one.replace(/_archive\/[^/]+/, ''))).size);
       },
       60_000
