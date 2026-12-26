@@ -112,132 +112,96 @@ The first update:
   `### 2026-12-22 23:40 · <name>`.
 - **Chats that were filed in a zone the computer does not know stop**, and the other sources go on. The run says what to do.
 
+### Repaired: what was missing, and nobody said it
+
+**Comes by itself with the first update:**
+
+- Mail conversations whose headers Microsoft 365 refused one time.
+- Mail folders after the first 200, To Do lists after the first 200, groups after the first 100, and what stood after the
+  first page of posts, list columns, plans and notebooks.
+- Chats, events, posts, notebook pages and conversations that 0.3.0 gave up after three tries. A document comes back when
+  Microsoft 365 was the cause, and not the file.
+- Files of a mail or a group conversation that 0.3.0 gave up after three tries.
+- Mails, group posts and events with many files: 0.3.0 read only the first page of the list of files.
+- Pictures of workbooks and scanned PDFs from mails, group posts and chats. They come from the files on your disk.
+- The true note of a PDF on a mail, a group post or a chat: its text, that a password closes it, or that it is damaged. Before, the
+  note could say that the PDF carries no text layer.
+- The note of an invitation (`.ics`) inside a saved mail, which was the raw calendar.
+- The table of a CSV with more than 50,000 cells: the original stands beside its note now, also for a meeting.
+- The earlier mails that a mail quotes, when that mail is a file (`.msg`, `.eml`, attached, or inside a zip or a saved mail).
+- The text files inside a saved mail (`.eml`), and the note of a saved mail that is written in HTML only, which was raw HTML.
+- The first paragraph of a part of a saved mail (`.eml`) that came with no header lines.
+- The note of a zip that a saved mail carried. It was empty.
+- CSV and HTML files in an old character set (Windows-1252, or a CSV in UTF-16): the accents are right now.
+- PDFs of a library that a password closes: they get a note that says so.
+- Text and XML files of a library that 0.3.0 refused. Such a file of a meeting comes only when the meeting changes.
+
+**The first update writes some notes again although nothing changed at the source**: large tables, cut quoted mails, saved mails,
+wrong letters, refused texts, a wrong day of a Planner task, and a Planner card that shows a person by an id. Each old note that
+such a repair writes over first goes to `_archive/<day>/`, also when you wrote nothing into it. Later tries of a repair keep your
+words in the same way. It does not matter where your words are: in the text, in the head, in the title or inside a tag of a web
+page. Lines below the end of the text also go into the new note, when they cannot be taken for a line of the file, but not for good:
+the next time that the note is written, for example because its source changed, they are gone from it. The copy stays in `_archive/`
+until a prune deletes that day of the archive. A note that the disk does not give, in a repair or in any other run, is not written
+over: it stays as it is, the report names it, and a later run writes it. The same holds when the copy cannot be saved.
+
+**An ordinary update keeps your words too.** When something changes at its source, for example a mail, a meeting, a plan, a page
+of a notebook, a list or a person, the note is written again with the new text. When you wrote in the old one, a copy of it first
+goes to `_archive/<day>/`. Before, your words were gone, also in the notes of files that had not changed themselves, when their
+thread or meeting got something new. This holds for every note and for the pages that the tool draws, such as `_index.md` and
+`_board.md`. In doubt there is a copy. The new note does not have your words: take them from the copy, or keep your remarks in a
+file of your own. When the disk refuses the copy, the note stays as it is, the report names it, and the next run tries again.
+
+**A file that you changed in the copy is kept too**: a Word file, a workbook, a CSV, a PDF, a zip or a picture, from a mail, a group
+post, a chat, a meeting or a library, or from `get`. It goes to `_archive/<day>/`, byte for byte, before a new one takes its place.
+Before, only a new version of a file in a library did that, and all others were written over with no copy. When the disk refuses the
+copy, your file stays, the report names it, and the next run tries again.
+
+**No longer happens:**
+
+- A source, a site, a mail folder, a library or a channel that is refused one time was never asked for again.
+- A linked file, a picture, the pages of a PDF or the replies of a post were missing with no word. Now the report names
+  them, and later runs ask again. A linked file with no access is asked for on two more days.
+- An empty answer of Microsoft 365 took the place of good text.
+- An unreadable new version of a linked file (a password, damage, too large) took the place of the good one. Now the good
+  one goes to `_archive/`.
+- A day of a chat that the disk refused was lost, and the first day of `--since` was written only one time.
+- A stopped update, or one that could not save its record, left new notes that the record did not name. What you then wrote
+  into such a note was lost in the next run. Now that run puts a copy of the note into `_archive/` before it writes over it.
+- A chat message that Teams gave late, with a time on the day before the last filed day, was left out.
+- A prune deleted a conversation, an event or a task that a sync still had to write, or the files of a library to which a
+  group inbox links, when the record of that inbox could not be read.
+- The board of a plan or the org chart was missing or old after a stopped run, until something changed again.
+- With little free memory, the system could end an update at a large file. The file was not named, and the sources after it were
+  not reached. A test with a PDF of 49 MB and a limit of 2 GB showed it, on day after day. Version 0.3.0 has the same fault. A
+  large file needs far less memory now: with the same limit, this update comes to its end, and it takes less than 1 GB.
+- A full disk could lose the note of a saved mail (`.eml`) for good. A stopped run could put a second copy of a done To Do task
+  into `_archive/`.
+- `update --prune-older-than <days>` with only a new number forgot the sources and folders that you had told it to leave out, and
+  pruned them in the same run. Now the list stays until you change it, and `prune --older-than` follows it too.
+  `--prune-older-than off` still takes everything away.
+- Settings that could not be read, or were damaged, or had a typing error in the list of what a prune leaves out, were passed over.
+  Now each command stops before it changes anything, and names the file and the reason.
+- After a prune, notes that it deleted could come back in later updates, when somebody had once given an earlier `--since` day
+  and one channel, library or chat could not be read back to that day.
+- A stopped run or a full disk could lose a problem, damage a row of the change file, or leave out its `archive_path`.
+- A change of the time zone could leave a chat message only in `_archive/`, or in two notes.
+- The state of a source that could not be read, for example because the disk refused it, counted as no state, and the source
+  started again from nothing. Now that source stops and is named, and the others go on. A damaged state goes to `_archive/`,
+  and its source is read again whole. A new file is written through to the disk before it takes the place of the old one.
+- Two sources with one name were written into the same folder: two group inboxes, To Do lists, Teams, plans or lists of sites, and
+  a site or a notebook when the record of the first one was empty. Now each one has a folder of its own, for example
+  `To Do/Tasks-4f1c09ab/`, and the report names the new folder one time. The first update separates two Teams that 0.3.0 mixed. The
+  notes of the second Team that are in the old folder also stay there. A missing group inbox, To Do list, plan or list of a site
+  comes when you choose it again. No note is deleted.
+- After the knowledge base moved to another folder, a prune did not delete the old days of the chats, and an earlier
+  version of a day was not kept.
+- An event or a post that was deleted while the first copy was not complete kept its note for ever.
+- A document in a renamed folder could stay at its old place.
+- An all-day event on the first day of `--since` was left out in a zone west of UTC.
+
 ### Changed
 
-- **A site named alone in a run with `--yes` gives all its libraries**, as it does beside another source. Before, the run asked
-  which ones to take, nobody answered, and nothing was copied.
-- A run that stops because nothing has the name of `--team`, `--todo-list`, `--notebook`, `--plan`, `--group-id` or `--lists`
-  now says how to see the right names.
-- **The board of a plan counts the cards that it shows.** After a prune, `tasks` in `_board.md` still had the number from
-  before. Now it is the number of the cards that are left, and a board with none says `_No tasks._`.
-- **A run that was cut off no longer blocks the knowledge base after a restart of the computer.** `.sync.lock` holds the
-  id of its process, and the computer can give that id to another program. Then each run ended with exit code 4. The
-  file now also holds the start of the process (`process`) and a short code for its computer and container (`where`), so
-  the next run in the same place sees that it is another program and goes on. In doubt the lock stays.
-  A lock of 0.3.0 does not hold them: delete such a file by hand if it stays.
-- Two computers, or two containers, that share one knowledge base no longer write at the same time. A run moves the time of
-  its lock while it works. A run in another place waits for up to 5 minutes, and takes the lock only when this time stands still.
-  A computer that slept in the middle of its run, and lost its lock, writes nothing more and stops with exit code 4.
-- Two runs that start at the same moment after a run that was cut off no longer both write: only one of them gets the lock.
-- **After a stopped run, the change file names the older version again.** Before, when a run was stopped after it moved a
-  note to `_archive/` and before it saved its state, the next row of that note had no `archive_path`, and a note that
-  could not be written again stayed away from its place. Now the next run finds the copy in `_archive/`, names it, and
-  puts it back when the new version does not come.
-- **If you made your copy with 0.3.0, a source can be missing from it, and nobody told you.** This happened when
-  Microsoft 365 was busy during the first copy. 0.3.0 did not keep what you chose, so this version cannot see each such
-  hole. Do this one time: run the same command as for your first copy again, or choose the same sources again. It
-  brings what is missing, and does not copy again what is there. A site or a team with nothing in the copy is named by
-  each `update`, with what to do; if it has only one library or channel, the update takes it.
-- **A list of sites that came without a part is no longer taken as the whole list.** With `--sites all`, a site that
-  only the refused part names was missing for good. Now the question stays open until the list came whole. The picker
-  says when a list can be short, and a short list does not replace a longer stored one.
-- **A chat that Teams refuses for some time is no longer given up.** Before, a chat whose messages could not be read
-  in three runs in a row (too many requests, no answer, or a sign-in that is not valid) was not asked for again until
-  it had a new message, and its unread messages were missing. Now each run asks again and names the chat as
-  failed, with exit code 3, until its messages come. A long chat arrives too when Teams refuses some of the requests. If you used 0.3.0, you have nothing to do: the first run of
-  this version reads the chats that 0.3.0 gave up.
-- **An item that failed three times is tried again one time a day.** Before, a document, a mail thread, a post, a
-  notebook page or an event that Microsoft 365 did not give in three runs was missing until it changed at the source.
-  Now a run asks for it one time a day until it arrives. A file that cannot be converted still waits for a change.
-  If you used 0.3.0, you have nothing to do: the first run asks again for what 0.3.0 gave up. It finds a file of a mail
-  or of a group inbox thread by the card of the file, which holds the reason. Two cases do not come back by themselves.
-  A mail or a post whose list of files, or whose list of links, was refused has no card: the first run finds it only
-  when the `problems.jsonl` of that day is still in `_runs/`. Else its files come when the thread gets a new message,
-  or, for a mail, with `ask-marcel-office-sync get` and its address. A document waits until somebody changes it, if
-  ask-marcel-office-sync could not convert it. When Microsoft 365 is busy for three such items of one source in a row,
-  the run stops these tries for that source, and the next run goes on. Each document library of a site counts for
-  itself.
-- **A mail, a group inbox post or an event with many files gets all of them.** 0.3.0 read only the first page of a list
-  of files, and said nothing of the rest. This version reads each page. The first run after the update repairs your
-  copy, one time. Microsoft does not say how long a page of these lists is. For mail, its smallest default page is 10, so
-  the run reads again each thread that has a mail or a post with 10 files or more. The pictures inside its texts count
-  too. For an event it reads the list again when the copy holds at least one of its files, and the files only when one
-  is missing. Three cases cannot be known from the copy: a list that was cut before the tenth file, a mail whose list
-  held a file that 0.3.0 left out because its name is a machine id, and an event whose first page held only pictures and
-  archives. Their files come when the thread or the event changes.
-- **A picture inside a mail that does not come keeps one card.** Before, each new try gave its card another name and
-  put the card of the try before under `_archive/`. Now the card stays until the picture comes. A picture that 0.3.0
-  gave up, and that is still refused at the first run of this version, changes its card one last time.
-- **A Planner task that Microsoft 365 refuses for some time costs one question a day.** Before, each run asked for it
-  again with all the waits, and after three runs it said nothing. Now a task that failed in three runs is asked for one
-  time a day, with no wait, and named on each day that refuses it. Its note comes when Microsoft 365 answers.
-- **A thread of a group inbox that never arrived costs one question a day.** Before, a thread that failed in three runs
-  was asked for in every run when no newer thread was in the copy. Each of these runs ended with exit code 3, and its
-  problem file did not name the thread. Now the thread is asked for one time a day and named each time, and at once when it has a new post.
-- **A meeting that is not in the calendar any more goes to `_archive/`, also when Microsoft 365 never says that it was
-  deleted.** This happens when it could not be read in three runs, and Microsoft 365 answers on a later day that it
-  does not have it.
-- **One mail folder that Microsoft 365 refuses no longer stops the whole mailbox.** Now the mail of the other folders
-  comes, the refused folder is named as failed in each run, and its mail comes when it answers. When every folder is
-  refused, the mailbox itself is named as failed, one time in a run. When Microsoft 365 refuses the list of the folders
-  inside a folder, the run names that folder, and still reads the folders inside it that it knows. The folders that a
-  busy run did not ask for are the first ones of the next run.
-- **An event or a channel post that was deleted while the first copy was not complete goes to `_archive/`.** Before, its
-  note stayed for ever, because Microsoft 365 names a deleted item only after the first complete read. Now such a
-  read is compared with the copy, and ask-marcel-office-sync asks for each item that is not in it before the note moves.
-- **A new mail conversation is no longer lost when Microsoft refuses its headers.** Before, the run said nothing, ended
-  with exit code 0, and the mail was missing until a new message arrived in that conversation. Now the run names the
-  conversation as failed, with exit code 3, and each next run asks for it again until it is filed. A message that
-  Microsoft 365 does not find is asked for one more time in the next run, before it counts as deleted.
-- **The first update repairs older notes that lack a part, one time.** In libraries, 0.3.0 left out the table of a CSV file
-  with more than 50,000 cells, and the quoted earlier mails of a mail that is a file. These files are asked for again, and so
-  are those that were attached to a mail, a post or a meeting, or that a mail, a post or a chat linked to. A mail in
-  a zip or in a saved mail is read again from your disk, for libraries, mails, group inboxes and chats. If you used 0.3.0,
-  you have nothing to do. A line on the screen gives the number, and the change file has no row for them. When this update
-  is stopped before its end, the next one finishes the repair. When the disk refuses to save the start of the repair, the
-  report names the source as failed, with exit code 3, and the next update does it. A large CSV file
-  in a zip or in a saved mail is not read again: it is on your disk in full, and its note says so in plain words.
-- **A saved mail (`.eml`) keeps each text file that it carried**, for example a `.csv`, a `.txt`, an `.ics` or an `.html` file,
-  a second text, and a second file of the same name. Before, they were missing without a word. The first update asks one time for each
-  saved mail of a library, a mail, a post or a chat again.
-- **A saved mail (`.eml`) keeps the first paragraph of a part that came with no header lines.** Before, it was
-  missing without a word. Most mail programs write those lines.
-- **A zip that a saved mail carried has a note with the text of each file in it.** Before, that note was empty. A zip that does not
-  open has a note that says so. The first update fills the empty notes from your disk.
-- **An invitation (`.ics`) in a saved mail has a note as one on any mail**: what it is called, when, where, who was asked and what
-  it says. Before, its note held the raw calendar.
-- **A note with no text says what is true.** It says that the file is empty, or that nothing could be read from it and where to open
-  it. Before, some notes were blank, and others named a file beside the note that was not there. Notes that you have stay as they are.
-- **The note of a saved mail (`.eml`) in a library names each file that the mail carried**, as on a mail. Both say now which of them
-  could not be read, and why: a password, an empty file, or a file that did not come whole.
-- **The note of a saved mail (`.eml`) that is written in HTML only can be read now.** Before, it held the raw HTML. The first
-  update repairs those that you have.
-- **The first update after 0.3.0 looks one time for mail that 0.3.0 did not copy.** It reads the list of the whole
-  mailbox, with one question to Microsoft 365 for 100 messages, and files each conversation that is missing. It does
-  not write again the mail that is there. A line on the screen says how many conversations were missing. A run that is
-  stopped goes on in the next one, and a folder that Microsoft 365 refuses is named as failed and read again.
-- **An attachment that Microsoft 365 gives only in part is named, and is asked for again.** Before, a refused text of a
-  PDF gave a card with the false sentence "This PDF carries no text layer", and refused pictures of a Word or Excel
-  file, or pages of a scanned PDF, were missing with no word in the report. Now the report names the file as failed, its
-  card says what is missing, and the next runs ask for it again. A PDF that has no text keeps its sentence. This is
-  for the attachments of mails and of group inbox posts. A card that has the whole text of its file is not replaced by
-  one that has less. A PDF that 0.3.0 gave the false sentence, also above pictures of its pages, gets its text when its
-  conversation is written again.
-- The card of a PDF attachment that a password closes says "This PDF is protected by a password". Before, it said that the
-  PDF carries no text layer. The PDF stays beside its card, and a card of an older version is put right when its
-  conversation is written again.
-- **The card of an attachment gets no more second heading.** Before, each time a conversation was written again, for
-  an answer for example, the card of each file got one more heading above its text. A card that has more than one is
-  right again when its conversation is written the next time.
-- The note of a file inside an attached zip or saved mail has the day and the sender of the mail that brought it. Before,
-  it could have those of the last mail of the conversation. A note that exists keeps its old values: it is not
-  written again for this.
-- A picture in the text of a mail or a post is shown by its whole name, also when Microsoft 365 did not give the names
-  to the converter. Before, `pic.png` could be shown as `pic`.
-- **A day of a chat that the disk refused is no longer lost.** Before, when the note of one day could not be written
-  (for example, the file was open in another program) and a later day of the same chat was, no run wrote the
-  first one any more, and only the first run named it. Now each run names the day until it is written, also
-  after three runs. A day that 0.3.0 lost this way does not come back by itself.
 - **A Word or PowerPoint file that a password closes is named as such**, in a library, a mail, a group post and behind a
   link, as an Excel file already was. It is left out and not tried again until somebody changes it. Before, it was
   named as a failed or a damaged file. An old `.doc` with a password gave a note full of unreadable signs. Such a note
