@@ -235,6 +235,9 @@ const attachOne = async (deps: SyncCalendarDeps, event: CalendarEvent, attachmen
   };
   if (!text.ok) return notWritten(text.error);
   const original = isKept(attachment, text.value) ? await keepOriginal(deps, paths.original, named, bytes, earlier) : {};
+  // The old file stays when the new one is refused, and so does its note: a new text beside it would say what it does not hold.
+  const both = [paths.note, paths.original];
+  if (original.failed !== undefined && both.every((path) => earlier.includes(path))) return { outputs: both, failed: original.failed };
   const document = renderEventAttachment({
     event,
     name: attachment.name,
