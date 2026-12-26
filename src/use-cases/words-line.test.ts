@@ -27,4 +27,8 @@ describe('what a run says of the copies that it made before a write', () => {
     expect(told).not.toMatch(/\d notes? (?:was|were) /);
     expect(line([], [])).toBeUndefined();
   });
+
+  it('says nothing in a run that looks after no words', () => {
+    expect(wordsLine('kb', undefined)).toBeUndefined();
+  });
 });
