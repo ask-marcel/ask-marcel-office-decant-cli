@@ -1,8 +1,7 @@
-# .github/workflows/mutation.yml - the daily full mutation sweep (atelier workflow.md, Mutation
-# testing). Deliberately NOT in the gates job: the merge gate (ci.yml) mutates the changed files
-# only, and this sweep catches what a per-diff run cannot: a test weakened elsewhere, a mutant that
-# now survives through an untouched neighbour. A red run here is today's task, not a blocked merge;
-# it is not a required status check.
+# .github/workflows/mutation.yml - the full mutation sweep (atelier workflow.md, Mutation testing). It has
+# no schedule, by a decision of the owner (2026-12-26: no very long test on GitHub), so it runs only when
+# somebody starts it. The merge gate (ci.yml) tests the changed lines only, and this sweep catches what
+# that cannot: a test weakened elsewhere, a mutant that now survives through an untouched neighbour.
 #
 # Divided over eight shards. One job over the whole scope (177 files, 19,886 mutants) ran for
 # 3 h 49 min on 2026-12-18 and then died out of heap (exit 134) before it could report. Each shard
@@ -12,9 +11,7 @@
 # 90 leaves room to double; the heap is raised and named so a run that outgrows it says so.
 name: mutation
 on:
-  schedule:
-    - cron: '0 3 * * *' # daily, before the working day (UTC)
-  workflow_dispatch: # on demand, after a large refactor
+  workflow_dispatch: # by hand, for example after a large refactor
 permissions:
   contents: read
 jobs:
