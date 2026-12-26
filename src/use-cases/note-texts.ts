@@ -6,9 +6,11 @@ import type { Logger } from './ports/logger.ts';
 // which costs a spare copy of each of these notes when it changes.
 const REST_MS = 10_000;
 
-// Tells whether the text of a note is the last one that this tool wrote there. One that is not known is never taken for that.
+// Whether the text of a note is the last one that this tool wrote there, another one, or one of which no record tells.
+export type Whose = 'own' | 'changed' | 'unknown';
+
 export type NoteTexts = {
-  readonly isOwn: (path: string, text: string) => Promise<boolean>;
+  readonly whose: (path: string, text: string) => Promise<Whose>;
   // Only for a text of this tool that holds no word of a person: such a note is written over with no copy.
   readonly wrote: (path: string, text: string) => Promise<void>;
   // The text goes with the note. One that goes to the archive can come back when the write after it is refused.
@@ -18,7 +20,12 @@ export type NoteTexts = {
   readonly save: () => Promise<void>;
 };
 
-export type NoteTextsDeps = { readonly files: Pick<Files, 'readText' | 'writeText'>; readonly kbRoot: string; readonly logger: Pick<Logger, 'warn'>; readonly now: () => number };
+export type NoteTextsDeps = {
+  readonly files: Pick<Files, 'readText' | 'writeText'>;
+  readonly kbRoot: string;
+  readonly logger: Pick<Logger, 'warn'>;
+  readonly now: () => number;
+};
 
 type Held = {
   readonly path: string;
@@ -40,7 +47,14 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     const text = await files.readText(path);
     const isRefused = !text.ok && text.error.kind !== 'not-found';
     if (isRefused) logger.warn('note-texts.unread', { path });
-    return { path, texts: new Map(text.ok ? parseNoteTexts(text.value) : []), gone: new Set(), isRefused, isNew: false, savedAt: now() };
+    return {
+      path,
+      texts: new Map(text.ok ? parseNoteTexts(text.value) : []),
+      gone: new Set(),
+      isRefused,
+      isNew: false,
+      savedAt: now(),
+    };
   };
   const at = async (path: string): Promise<{ readonly record: Held; readonly note: string }> => {
     const { folder, note } = placeOfNote(path.slice(kbRoot.length + 1));
@@ -55,7 +69,10 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     const written = await files.writeText(record.path, serializeNoteTexts(record.texts));
     if (written.ok) return;
     record.isNew = true;
-    logger.warn('note-texts.unsaved', { path: record.path, cause: written.error.kind });
+    logger.warn('note-texts.unsaved', {
+      path: record.path,
+      cause: written.error.kind,
+    });
   };
   const put = async (path: string, written: string): Promise<void> => {
     const { record, note } = await at(path);
@@ -72,9 +89,11 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
   };
   const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/${ARCHIVE}/`);
   return {
-    isOwn: async (path, text) => {
+    whose: async (path, text) => {
       const { record, note } = await at(path);
-      return record.texts.get(note) === noteTextHash(text);
+      const last = record.texts.get(note);
+      if (last === undefined) return 'unknown';
+      return last === noteTextHash(text) ? 'own' : 'changed';
     },
     wrote: async (path, text) => put(path, noteTextHash(text)),
     moved: async (from, to) => {
