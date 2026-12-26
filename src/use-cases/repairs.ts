@@ -8,8 +8,8 @@ import type { RunFiles } from './record-rows.ts';
 import type { SourceRun } from './sync-site.ts';
 import type { WordGuard } from './word-guard.ts';
 
-// `isKept` says that a copy of it is under the archive, `last` what the last write of this source left at its place.
-export type Before = { readonly note: string; readonly isKept: boolean; readonly last?: string };
+// `isKept` says that a copy of it is under the archive.
+export type Before = { readonly note: string; readonly isKept: boolean };
 
 // The notes that a one-time repair writes again, although nothing changed at the source. Each place that starts such a
 // repair names them, also on a later try, and only these are looked through for the words of a person before they are
@@ -114,10 +114,11 @@ export const createRepairs = (): Repairs => {
   };
 };
 
-// What an ordinary write copied, in one sentence for each cause.
-export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined): string | undefined => {
+// What was copied before a write, in one sentence for each cause. `told`: the copies that a repair tells of itself.
+export const wordsLine = (kbRoot: string, words: Pick<WordGuard, 'kept'> | undefined, told: ReadonlyArray<string> = []): string | undefined => {
   const { changed, unknown } = words?.kept() ?? { changed: [], unknown: [] };
-  const lines = [changedLine(kbRoot, changed), unknownLine(kbRoot, unknown)].filter((line) => line !== undefined);
+  const [others, untold] = [changed, unknown].map((copies) => copies.filter((copy) => !told.includes(copy)));
+  const lines = [changedLine(kbRoot, others ?? []), unknownLine(kbRoot, untold ?? [])].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join(' ');
 };
 
@@ -144,7 +145,7 @@ export const createSyncRepaired =
     repairs.restart();
     words?.restart();
     const said = (): string | undefined => {
-      const lines = [putAsideLine(kbRoot, repairs.copies()), wordsLine(kbRoot, words)].filter((line) => line !== undefined);
+      const lines = [putAsideLine(kbRoot, repairs.copies()), wordsLine(kbRoot, words, repairs.copies())].filter((line) => line !== undefined);
       return lines.length === 0 ? undefined : lines.join(' ');
     };
     input.beforeStop?.({ putAside: said });
