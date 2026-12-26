@@ -122,4 +122,14 @@ describe('a Word file of a meeting that somebody changed in the copy', () => {
     expect(disk.binary.get(PLAN)).toEqual(bytes('the file of 03'));
     expect(disk.written.get(`${PLAN}.md`)).toContain('The text of 03.');
   });
+
+  it('that never came leaves its note alone, and that note gets the new text when the file is refused again', async () => {
+    const disk = createFilesFake({ failByteWritesMatching: 'Plan.docx' });
+    await sync(disk, '10', '01');
+    const ran = await sync(disk, '11', '02');
+
+    expect(ran.notes.failed).toHaveLength(1);
+    expect(disk.written.get(`${PLAN}.md`)).toContain('The text of 02.');
+    expect(disk.written.get(`${PLAN}.md`)).not.toContain('original:');
+  });
 });
