@@ -191,7 +191,7 @@ describe('a note that a repair names, with words that a person wrote after its l
   const ofDay = (body: string): string => `---\ntitle: A\nsynced_at: 1\n---\n\n${body}\n`;
   const EARLIER = COPY.replace('2026-09-10', '2026-09-05');
 
-  // The write of the ids takes the old note over with the words in it, so its text is safe and no copy is made.
+  // The write of the ids takes the old note over with the words in it, so both texts have them, and each gets a copy.
   for (const { hasEarlier, isNextRun } of [false, true].flatMap((one) => [false, true].map((two) => ({ hasEarlier: one, isNextRun: two })))) {
     it(`has them in a copy, ${hasEarlier ? 'also with an older copy without them' : 'with no copy before'}, when its new text comes ${isNextRun ? 'in the next run' : 'in the same one'}`, async () => {
       const disk = createFilesFake({ directories: { 'kb/_archive': ['2026-09-05'] } });
@@ -211,7 +211,9 @@ describe('a note that a repair names, with words that a person wrote after its l
       await one.files.writeText(NOTE, ofDay('Two.'));
 
       expect(disk.written.get(NOTE)).toContain('Two.');
-      expect(copies(disk).filter((path) => disk.written.get(path)?.includes('My own words.'))).toHaveLength(1);
+      const [mine, withId] = [ofDay('One.\n\nMy own words.'), ofDay('One.\n\nMy own words.').replace('synced_at: 1', 'synced_at: 1\nevent_id: e1')];
+      expect(new Set(copies(disk).map((path) => disk.written.get(path)))).toEqual(new Set([mine, withId, ...(hasEarlier ? [ofDay('Zero.')] : [])]));
+      expect(copies(disk)).toHaveLength(hasEarlier ? 3 : 2);
     });
   }
 });

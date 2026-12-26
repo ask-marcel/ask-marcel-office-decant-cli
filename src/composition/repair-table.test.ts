@@ -15,13 +15,13 @@ const READ = `${HEAD}\n\nYes.\n\n${HEAD}\n\nShall we meet?`;
 
 describe('a saved mail that quotes a mail with the same subject', () => {
   for (const source of SOURCES.filter(({ note }) => note !== 'Saved.eml' && note !== 'Seats.csv')) {
-    it(`leaves no copy when nobody wrote in it, and has the lines below it: ${source.name}`, async () => {
+    it(`leaves one copy when nobody wrote in it, and has the lines below it: ${source.name}`, async () => {
       const old = (note: string): string => note.replace(/Yes\.[^]*$/, `${HEAD}\n\n${PAGE}\n\n[Quoted reply chain removed — pass --keep-quoted true to include it]\n`);
       const clean = await holding(source, old);
       await run(clean.files, {}, worldOf(READ));
       expect(clean.files.written.get(clean.path)).toContain('Yes.\n\n**Subject:** Offsite');
       expect(reportOf(clean.files)).not.toContain(SAYS);
-      expect(copiesOf(clean.files)).not.toContain(clean.held);
+      expect(copiesOf(clean.files).filter((copy) => copy === clean.held)).toHaveLength(1);
 
       const own = await holding(source, (note) => `${old(note)}\nAsk Ben\n`);
       await run(own.files, {}, worldOf(READ));
