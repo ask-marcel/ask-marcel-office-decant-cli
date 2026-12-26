@@ -7,6 +7,11 @@ export type FilesError =
 
 export type Files = {
   readonly readText: (path: string) => Promise<Result<string, FilesError>>;
+  // The same for a look at a note of which nothing goes into another text. A note that a run reads with `readText` and that
+  // can hold the words of a person makes the next text of it count as one that holds them too.
+  readonly peekText?: (path: string) => Promise<Result<string, FilesError>>;
+  // Says before a write of `to` that its text holds parts of these notes.
+  readonly carry?: (to: string, from: ReadonlyArray<string>) => void;
   readonly readBytes: (path: string) => Promise<Result<Uint8Array, FilesError>>;
   readonly listDirectoryNames: (path: string) => Promise<Result<ReadonlyArray<string>, FilesError>>;
   readonly writeText: (path: string, content: string) => Promise<Result<void, FilesError>>;
