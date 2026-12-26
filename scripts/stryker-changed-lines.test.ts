@@ -66,7 +66,7 @@ describe('the results that count', () => {
       until(Date.now() - 1);
       reporter.onMutantTested({ id: '2', status: 'Killed' });
 
-      expect(readFileSync(found, 'utf8')).toBe('[]\n{"id":"1","status":"Survived"}\n');
+      expect(readFileSync(found, 'utf8')).toMatch(/^\{"at":\d{13},"faults":\[\]\}\n\{"at":\d{13},"id":"1","status":"Survived"\}\n$/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -80,7 +80,7 @@ describe('the results that count', () => {
       const mutant = { id: '1', fileName: join(process.cwd(), 'src/a.ts'), mutatorName: 'MethodExpression', replacement: 'all\n  .some(one)', location: on(2, 3) };
       changedLinesReporter(asked, found).onMutationTestingPlanReady({ mutantPlans: [{ mutant }] });
 
-      expect(JSON.parse(readFileSync(found, 'utf8'))).toStrictEqual([{ id: '1', path: 'src/a.ts', line: 2, what: 'MethodExpression: all .some(one)' }]);
+      expect(JSON.parse(readFileSync(found, 'utf8'))).toMatchObject({ faults: [{ id: '1', path: 'src/a.ts', line: 2, what: 'MethodExpression: all .some(one)' }] });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
