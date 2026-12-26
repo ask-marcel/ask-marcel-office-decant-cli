@@ -160,14 +160,16 @@ describe('running Stryker over the changed lines', () => {
   it(
     'stops at the time limit, leaves no test running, and names what it did not come to',
     () => {
-      // The third fault and all after it wait for a minute, longer than the limit of 15 seconds.
-      const command = 'test -z "$__STRYKER_ACTIVE_MUTANT__" || { [ "$(ls | grep -c tried-)" -lt 2 ] || exec sleep 61.25; touch "tried-$__STRYKER_ACTIVE_MUTANT__"; exit 1; }';
+      // The third fault and all after it wait for a minute, longer than the limit of 15 seconds. The part of a second
+      // tells this run from another one of the same test on this computer.
+      const wait = `sleep 61.${process.pid}`;
+      const command = `test -z "$__STRYKER_ACTIVE_MUTANT__" || { [ "$(ls | grep -c tried-)" -lt 2 ] || exec ${wait}; touch "tried-$__STRYKER_ACTIVE_MUTANT__"; exit 1; }`;
       const ran = measure(['src/domain/both.ts:1-4', 'src/domain/plus.ts:1-1'], command, { MUTATION_MINUTES: '0.25' });
 
       expect(ran.code).toBe(0);
       expect(ran.summary).toMatch(/Not measured in 0\.25 minutes, which is no failure\*\*\n\n- src\/domain\/both\.ts: \d of 6 faults, on the lines /);
       expect(ran.out).toMatch(/the last result came 0\.\d minutes before the end/);
-      expect(Bun.spawnSync(['pgrep', '-f', 'sleep 61.25']).stdout.toString()).toBe('');
+      expect(Bun.spawnSync(['pgrep', '-f', wait]).stdout.toString()).toBe('');
     },
     SCRATCH_REPO_MS
   );
