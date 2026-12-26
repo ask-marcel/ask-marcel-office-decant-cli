@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
-import { MOST_PIECES, faultOf, planOf } from './mutation-plan.ts';
+import { MOST_PIECES, faultOf, planOf, weightOf } from './mutation-plan.ts';
 import { SCRATCH_REPO_MS, inScratchRepo } from './scratch-repo.ts';
 
 const SCRIPT = join(import.meta.dir, 'mutation-plan.ts');
@@ -86,6 +86,34 @@ describe('dividing the changed files into mutation pieces', () => {
       expect(planned('', FILES)).toMatchObject({ code: 0, out: 'count=0\npieces=[]\n' });
       expect(planned('src/domain/ä.ts\n', FILES)).toMatchObject({ code: 1, out: '' });
       expect(planned('src/domain/gone.ts\n', FILES)).toMatchObject({ code: 1, out: '' });
+    },
+    SCRATCH_REPO_MS
+  );
+
+  it(
+    'a file with its changed lines weighs only these, so a small change of a large file leaves room for others',
+    () => {
+      const line = `export const long = '${'x'.repeat(1000)}';`;
+      const files = { 'src/domain/a.ts': `${line}\n`.repeat(40), 'src/domain/b.ts': `${line}\n`.repeat(12), 'src/domain/c.ts': `${line}\n`.repeat(12) };
+      const words = ['src/domain/a.ts:2-2+7^', 'src/domain/b.ts:1-6', 'src/domain/c.ts:1-5+9-9'];
+
+      expect(
+        weightOf('one\ntwo\nthree\nfour', {
+          path: 'a.ts',
+          spans: [
+            [2, 2],
+            [4, 4],
+          ],
+          gaps: [1],
+        })
+      ).toBe('two\nfour'.length);
+      expect(planned(`${words.join('\n')}\n`, files)).toMatchObject({
+        code: 0,
+        out: `count=2\npieces=${JSON.stringify([
+          { piece: 0, files: 'src/domain/a.ts:2-2+7^,src/domain/b.ts:1-6' },
+          { piece: 1, files: 'src/domain/c.ts:1-5+9-9' },
+        ])}\n`,
+      });
     },
     SCRATCH_REPO_MS
   );
