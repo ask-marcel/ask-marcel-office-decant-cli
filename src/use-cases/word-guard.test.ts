@@ -84,6 +84,19 @@ describe('an ordinary write over a note', () => {
     expect(disk.written.get(NOTE)).toBe('new\n');
   });
 
+  it('keeps the record of the old text when the disk does not take the new one, so the next write makes no copy', async () => {
+    const disk = createFilesFake();
+    await wrote(disk, 'one\n');
+    await wrote(
+      refusing(disk, (path) => path === NOTE),
+      'two\n'
+    );
+    await wrote(disk, 'three\n');
+
+    expect(copies(disk)).toStrictEqual([]);
+    expect(disk.written.get(NOTE)).toBe('three\n');
+  });
+
   it('records nothing when nothing is new but the time of the sync, whose line a person can have changed', async () => {
     const stamped = (value: string): string => `---\nsynced_at: ${value}\n---\n\none\n`;
     const disk = createFilesFake({ texts: { [NOTE]: stamped('ask Ben') } });

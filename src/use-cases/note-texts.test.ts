@@ -174,4 +174,14 @@ describe('a note that is not at its place any more', () => {
 
     expect(await over(files).whose(NOTE, 'two\n')).toBe('own');
   });
+
+  it('makes no record of nothing in a folder that is gone, as the one of a renamed plan is', async () => {
+    const files = await saved();
+    const texts = over(files);
+    await texts.moved(NOTE, 'kb/Chats/a.md');
+    files.written.delete(RECORD);
+    await texts.save();
+
+    expect([...files.written.keys()]).toEqual(['kb/Chats/.note-texts.json']);
+  });
 });

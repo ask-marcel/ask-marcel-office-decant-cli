@@ -62,8 +62,14 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     records.set(folder, record);
     return { record: await record, note };
   };
+  // The folder of a renamed source is empty, and a record of nothing must not make it anew.
+  const isNeedless = async ({ path, texts }: Held): Promise<boolean> => {
+    if (texts.size > 0) return false;
+    const there = await files.readText(path);
+    return !there.ok && there.error.kind === 'not-found';
+  };
   const saveOne = async (record: Held): Promise<void> => {
-    if (!record.isNew || record.isRefused) return;
+    if (!record.isNew || record.isRefused || (await isNeedless(record))) return;
     record.isNew = false;
     record.savedAt = now();
     const written = await files.writeText(record.path, serializeNoteTexts(record.texts));
@@ -83,11 +89,12 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     }
     if (now() - record.savedAt >= REST_MS) await saveOne(record);
   };
+  const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/${ARCHIVE}/`);
   const removed = async (path: string): Promise<void> => {
+    if (!isKept(path)) return;
     const { record, note } = await at(path);
     if (record.texts.has(note)) record.gone.add(note);
   };
-  const isKept = (path: string): boolean => path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/${ARCHIVE}/`);
   return {
     whose: async (path, text) => {
       const { record, note } = await at(path);
@@ -99,7 +106,7 @@ export const createNoteTexts = ({ files, kbRoot, logger, now }: NoteTextsDeps): 
     moved: async (from, to) => {
       const before = isKept(from) ? await at(from) : undefined;
       const own = before?.record.texts.get(before.note);
-      if (isKept(from)) await removed(from);
+      await removed(from);
       if (!isKept(to)) return;
       if (own !== undefined) return put(to, own);
       const after = await at(to);

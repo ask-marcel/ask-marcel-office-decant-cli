@@ -86,7 +86,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     ended: (path, written) => {
       const page = path.slice(kbRoot.length + 1);
       if (written.ok) refused.delete(page);
-      else if (isDrawnPage(page) && isGuarded(kbRoot, path)) refused.set(page, written.error.message);
+      else if ((isDrawnPage(page) && isGuarded(kbRoot, path)) || page === REPORT) refused.set(page, written.error.message);
     },
     refusedPages: () => [...refused].map(([path, reason]) => ({ path, reason: `this page stays as it was, and the next run draws it again: ${reason}` })),
     restart: () => {
