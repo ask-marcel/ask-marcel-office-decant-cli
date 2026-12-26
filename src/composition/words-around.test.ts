@@ -52,6 +52,23 @@ describe('the overall report, which comes after the last source', () => {
   });
 });
 
+describe('the page of one chat', () => {
+  it('that could not be written is drawn by the next run, also when nobody wrote in that chat', async () => {
+    const files = await wholeCopy();
+    const page = 'kb/Chats/Budget/_index.md';
+    const good = files.written.get(page);
+    expect(good).toContain('Budget');
+    files.written.delete(page);
+    const isPage = (path: string): boolean => path === page;
+    const refused = await updateSaying(refusing(files, isPage), {});
+    expect(exitCodeOf(refused.outcome)).toBe(EXIT_DONE_WITH_FAILURES);
+
+    const next = await updateSaying(files, {}, '2026-09-12T10:00:00Z');
+    expect(exitCodeOf(next.outcome)).toBe(EXIT_DONE);
+    expect(files.written.get(page)).toBe(good);
+  });
+});
+
 describe('the record of the texts of a source', () => {
   it('is saved when that source is done, so a run that is killed later loses only the last ones', async () => {
     const { writeLog } = await wholeCopy();
