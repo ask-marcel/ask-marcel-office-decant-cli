@@ -1054,7 +1054,8 @@ and the screen say how many notes were copied, and where.
 To see that you wrote in a note, ask-marcel-office-sync keeps a short code of the last text of each note in
 `.note-texts.json`, in the folder of each source, in `Picked/`, and in `kb/` for the overall report. When this file
 does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
-update from version 0.3.0 make more copies than later ones, one for each note at most.
+update from version 0.3.0 make more copies than later ones. A note can also get a second copy when one run writes it two
+times, for example a file of a mail that you fetch again with `get`: ask-marcel-office-sync makes a copy when in doubt.
 
 Three things are not covered:
 
