@@ -241,9 +241,11 @@ line under `Unreleased` in the same pull request. A release gives that section t
   source changed. The copy stays in `_archive/` until a prune deletes that day of the archive. When the disk refuses to
   give the old note, or to save its copy, the note stays as it is, the report names it, and the next run tries again.
   The prune of the run that writes the note never deletes its only copy, also when the run works past midnight. A repair
-  that needs more than one day keeps your words in each of its tries. This holds for these repairs only: when a mail, a
-  meeting, a plan, a page of a notebook, a SharePoint list or a person changes at its source, an ordinary update writes
-  its note over with no copy, as version 0.3.0 did. So keep your own remarks in a file of your own.
+  that needs more than one day keeps your words in each of its tries.
+- **An ordinary `update` keeps what you wrote into a note too.** When a mail, a meeting, a plan, a page of a notebook, a
+  SharePoint list or a person changes at its source, the note is written again. If you wrote in the old note, a copy of it
+  goes to `_archive/` first. Before, it was written over with no copy. The new note does not have your words: take them
+  from the copy, or keep your remarks in a file of your own.
 - **A file that you changed in the copy goes to `_archive/` before a new one takes its place.** This is for each file that
   is not a note: a Word file, a workbook, a CSV, a PDF, a zip or a picture, from a mail, a chat, a meeting or a library, or
   from `get`. Before, only a new version of a file in a library did that, and all others were written over with no copy.
