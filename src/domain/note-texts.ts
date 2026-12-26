@@ -1,10 +1,11 @@
-import { textHash } from './content-hash.ts';
+import { contentHash, textHash } from './content-hash.ts';
 import { CATEGORY_FOLDER } from './kb-category.ts';
 import { withLineFeeds } from './steady-write.ts';
 import { parseJson } from './utilities/parse-json.ts';
 
-// The last text that this tool wrote into each note, by its hash. A note on the disk with another text can hold the words
-// of a person. Only a text of this tool ever comes in here, so a record that is old costs a spare copy, never the words.
+// The last text that this tool wrote into each note, by its hash, and the last bytes of each other file. A note on the disk
+// with another text can hold the words of a person, and such a file their changes. Only what is of this tool ever comes in
+// here, so a record that is old costs a spare copy, never the words.
 export const NOTE_TEXTS_FILE = '.note-texts.json';
 
 const VERSION = 1;
@@ -14,6 +15,11 @@ const HASH_LENGTH = 32;
 
 // The line ends do not count: a backup or git can change them, and nobody wrote then.
 export const noteTextHash = (text: string): string => textHash(withLineFeeds(text)).slice(0, HASH_LENGTH);
+
+// What is on the disk, or goes there: the text of a note, or the bytes of a file that is none.
+export type Content = string | Uint8Array;
+
+export const contentCode = (content: Content): string => (typeof content === 'string' ? noteTextHash(content) : contentHash(content).slice(0, HASH_LENGTH));
 
 const HOLDS_SOURCES: ReadonlySet<string> = new Set(Object.values(CATEGORY_FOLDER));
 

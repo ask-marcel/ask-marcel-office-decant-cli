@@ -1,5 +1,6 @@
 import { isDrawnPage } from '../domain/drawn-pages.ts';
-import { noteTextHash } from '../domain/note-texts.ts';
+import { NOTE_TEXTS_FILE, contentCode } from '../domain/note-texts.ts';
+import type { Content } from '../domain/note-texts.ts';
 import type { Result } from '../domain/result.ts';
 import { ok } from '../domain/result.ts';
 import type { NoteTexts } from './note-texts.ts';
@@ -12,16 +13,18 @@ export type WordGuard = {
   // A run read this note, so its next text can hold parts of it.
   readonly saw: (path: string, text: string) => Promise<void>;
   readonly carry: (to: string, from: ReadonlyArray<string>) => void;
-  // Whether a write of this file goes through the gate.
+  // Whether a write of this file goes through the gate: a note, or another file that came from Microsoft 365, such as a Word
+  // file, a table, a PDF or a picture. A person can change each of them in the copy.
   readonly guards: (path: string) => boolean;
+  readonly guardsFile: (path: string) => boolean;
   // Says before a write that its text has words of a person in it, taken from the old note. No record names it then.
   readonly holdsWords: (path: string) => void;
   // Lets another text take the place of `held`, the note as it is on the disk now, in two cases and no other: it is the last
   // text of this tool, or an equal copy is under the archive and stays there.
   // Without one, it makes that copy. An error when none could be made: the note must stay.
-  readonly keep: (path: string, held: string) => Promise<Result<void, FilesError>>;
+  readonly keep: (path: string, held: Content) => Promise<Result<void, FilesError>>;
   // This text is in the note now, as the tool made it, or the write came to nothing.
-  readonly wrote: (path: string, text: string | undefined) => Promise<void>;
+  readonly wrote: (path: string, written: Content | undefined) => Promise<void>;
   readonly moved: (from: string, to: string) => Promise<void>;
   readonly kept: () => KeptCopies;
   // What came of the write of a note. The syncs name each item that they could not write, but a page that the tool draws
@@ -57,6 +60,20 @@ const isGuarded = (kbRoot: string, path: string): boolean => {
   return !inKb.startsWith('_archive/') && !(inKb.endsWith(`/${REPORT}`) && isDrawnPage(inKb));
 };
 
+// The records of this tool itself. Any other name can come from Microsoft 365, also one that starts with a dot.
+const OWN_FILES: ReadonlySet<string> = new Set([
+  '.sync-state.json',
+  '.sync-cursor.json',
+  '.sync-settings.json',
+  '.sync-aside.json',
+  '.sync.lock',
+  '.chosen-sources.json',
+  NOTE_TEXTS_FILE,
+]);
+
+const isFileGuarded = (kbRoot: string, path: string): boolean =>
+  !path.endsWith('.md') && path.startsWith(`${kbRoot}/`) && !path.startsWith(`${kbRoot}/_archive/`) && !OWN_FILES.has(path.slice(path.lastIndexOf('/') + 1));
+
 export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordGuard => {
   // The notes that this run read and that can hold the words of a person. A text made of one can hold them too, so it is
   // never recorded as one of the tool alone.
@@ -71,6 +88,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
+  const isEither = (path: string): boolean => isGuarded(kbRoot, path) || isFileGuarded(kbRoot, path);
   const carry = (to: string, from: ReadonlyArray<string>): void => {
     if (!from.some((path) => doubted.has(path))) return;
     doubted.add(to);
@@ -79,6 +97,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   return {
     carry,
     guards: (path) => isGuarded(kbRoot, path),
+    guardsFile: (path) => isFileGuarded(kbRoot, path),
     holdsWords: (path) => {
       added.add(path);
     },
@@ -88,24 +107,24 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       else if (!mixed.has(path)) doubted.delete(path);
     },
     keep: async (path, held) => {
-      if (!isGuarded(kbRoot, path)) return ok(undefined);
+      if (!isEither(path)) return ok(undefined);
       const last = ofRun.get(path);
       const whose = await texts.whose(path, held);
-      if (whose === 'own' || last === noteTextHash(held)) return ok(undefined);
+      if (whose === 'own' || last === contentCode(held)) return ok(undefined);
       const made = await copyOf(path, held);
       if (!made.ok) return made;
       (whose === 'changed' || last !== undefined ? changed : unknown).push(made.value.copy);
       return ok(undefined);
     },
-    wrote: async (path, text) => {
+    wrote: async (path, written) => {
       const hasAdded = added.delete(path);
-      if (text === undefined || !isGuarded(kbRoot, path)) return;
+      if (written === undefined || !isEither(path)) return;
       const isDoubted = doubted.has(path);
       mixed.delete(path);
       ofRun.delete(path);
       if (isDoubted) return;
-      if (hasAdded) ofRun.set(path, noteTextHash(text));
-      else await texts.wrote(path, text);
+      if (hasAdded) ofRun.set(path, contentCode(written));
+      else await texts.wrote(path, written);
     },
     moved: async (from, to) => {
       carry(to, [from]);

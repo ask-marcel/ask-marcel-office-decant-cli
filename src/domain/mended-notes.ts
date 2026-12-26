@@ -60,6 +60,22 @@ export const changedLine = (kbRoot: string, copies: ReadonlyArray<string>): stri
     : `${copies.length} notes were not as the last run had recorded them, so somebody may have written in them. A copy of each, as it was, is in ${folders}.`;
 };
 
+// The same for a file that is no note, for example a Word file or a table that somebody changed in the copy.
+export const changedFilesLine = (kbRoot: string, copies: ReadonlyArray<string>): string | undefined => {
+  if (copies.length === 0) return undefined;
+  const folders = foldersOf(kbRoot, copies);
+  return copies.length === 1
+    ? `1 file that is not a note was not as the last run had recorded it, so somebody may have changed it. A copy of it, as it was, is in ${folders}.`
+    : `${copies.length} files that are not notes were not as the last run had recorded them, so somebody may have changed them. A copy of each, as it was, is in ${folders}.`;
+};
+
+export const unknownFilesLine = (kbRoot: string, copies: ReadonlyArray<string>): string | undefined => {
+  if (copies.length === 0) return undefined;
+  const folders = foldersOf(kbRoot, copies);
+  const copied = copies.length === 1 ? `1 file that is not a note was copied to ${folders}` : `${copies.length} files that are not notes were copied to ${folders}`;
+  return `${copied} before a new version took its place, since no record says whether somebody had changed it. This is normal after the update from an older version.`;
+};
+
 export const unknownLine = (kbRoot: string, copies: ReadonlyArray<string>): string | undefined => {
   if (copies.length === 0) return undefined;
   const folders = foldersOf(kbRoot, copies);
