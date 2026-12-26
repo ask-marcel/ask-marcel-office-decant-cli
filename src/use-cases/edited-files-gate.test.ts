@@ -25,6 +25,9 @@ const runOver = (disk: Files): Run => {
   return { files: withSteadyWrites(disk, { clock, kbRoot: 'kb', repairs, words }), end: texts.save };
 };
 
+const recordOf = (disk: FilesFake): unknown => JSON.parse(disk.written.get('kb/SharePoint sites/Papers/.note-texts.json') ?? '{}').texts;
+const codeOf = (text: string): string => new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, 32);
+
 const aside = (disk: FilesFake): ReadonlyArray<string> => [...disk.written.keys(), ...disk.binary.keys()].filter((path) => path.includes('/_archive/'));
 
 describe('a file that is no note and that somebody changed', () => {
@@ -122,12 +125,29 @@ describe('a file that is no note and that nobody changed', () => {
 
   it('is not known by a write that was refused', async () => {
     const disk = createFilesFake({ failByteWritesMatching: 'Plan.docx' });
-    await runOver(disk).files.writeBytes(PLAN, bytes('one'));
-    disk.binary.set(PLAN, bytes('one'));
+    const run = runOver(disk);
+    expect((await run.files.writeBytes(PLAN, bytes('one'))).ok).toBe(false);
+    // The run saves its record, with another file in it.
+    await run.files.writeBytes(`${DOCS}/Photo.png`, bytes('one'));
+    await run.end();
+    expect(recordOf(disk)).toEqual({ 'Docs/Photo.png': codeOf('one') });
     const other = createFilesFake({ texts: Object.fromEntries(disk.written) });
     other.binary.set(PLAN, bytes('one'));
     await runOver(other).files.writeBytes(PLAN, bytes('two'));
 
     expect(aside(other)).toEqual([asideOf(PLAN)]);
   });
+});
+
+it('a file in the archive or outside the knowledge base goes to the disk with no copy of the one before', async () => {
+  for (const path of ['kb/_archive/2026-09-01/Chats/Plan.docx', 'elsewhere/Plan.docx', 'kb-old/Plan.docx']) {
+    const disk = createFilesFake();
+    disk.binary.set(path, bytes('mine'));
+    const { files, end } = runOver(disk);
+    expect((await files.writeBytes(path, bytes('two'))).ok).toBe(true);
+    await end();
+
+    expect(disk.binary.get(path)).toEqual(bytes('two'));
+    expect([...disk.written.keys(), ...disk.binary.keys()]).toEqual([path]);
+  }
 });
