@@ -1,4 +1,4 @@
-// One shard of the daily full mutation sweep (.github/workflows/mutation.yml). A single Stryker run
+// One shard of the full mutation sweep (.github/workflows/mutation.yml). A single Stryker run
 // over the whole scope held some 19,900 mutants for nearly four hours and then died out of heap
 // (2026-12-18), so the sweep runs in parallel shards, each a run of its own: shard <index> of
 // <count> takes every <count>-th file of the scope that stryker.conf.json's `mutate` selects among
