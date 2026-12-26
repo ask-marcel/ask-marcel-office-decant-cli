@@ -39,9 +39,9 @@ describe('the text of a note', () => {
   it('is of this tool when a run before wrote it, also with other line ends, and is not when one sign is new', async () => {
     const texts = over(await saved());
 
-    expect(await texts.isOwn(NOTE, 'one\r\n')).toBe(true);
-    expect(await texts.isOwn(NOTE, 'one.\n')).toBe(false);
-    expect(await texts.isOwn('kb/Mailbox/threads/t1/b.md', 'one\n')).toBe(false);
+    expect(await texts.whose(NOTE, 'one\r\n')).toBe('own');
+    expect(await texts.whose(NOTE, 'one.\n')).toBe('changed');
+    expect(await texts.whose('kb/Mailbox/threads/t1/b.md', 'one\n')).toBe('unknown');
   });
 
   it('is the last one only', async () => {
@@ -50,7 +50,7 @@ describe('the text of a note', () => {
     await texts.wrote(NOTE, 'two\n');
     await texts.save();
 
-    expect([await over(files).isOwn(NOTE, 'one\n'), await over(files).isOwn(NOTE, 'two\n')]).toEqual([false, true]);
+    expect([await over(files).whose(NOTE, 'one\n'), await over(files).whose(NOTE, 'two\n')]).toEqual(['changed', 'own']);
   });
 
   it('is not known without a record, or with a damaged one, and the next save makes it whole', async () => {
@@ -60,19 +60,25 @@ describe('the text of a note', () => {
       else files.written.set(RECORD, damage);
       const texts = over(files);
 
-      expect(await texts.isOwn(NOTE, 'one\n')).toBe(false);
+      expect(await texts.whose(NOTE, 'one\n')).toBe('unknown');
       await texts.wrote(NOTE, 'one\n');
       await texts.save();
-      expect(await over(files).isOwn(NOTE, 'one\n')).toBe(true);
+      expect(await over(files).whose(NOTE, 'one\n')).toBe('own');
     }
   });
 
   it('is not known while the disk refuses the record, which stays as it is for the next run', async () => {
     const files = await saved();
     const before = files.written.get(RECORD);
-    const texts = over({ ...files, readText: async (path) => ({ ok: false, error: { kind: 'read-failed', path, message: 'held open' } }) });
+    const texts = over({
+      ...files,
+      readText: async (path) => ({
+        ok: false,
+        error: { kind: 'read-failed', path, message: 'held open' },
+      }),
+    });
 
-    expect(await texts.isOwn(NOTE, 'one\n')).toBe(false);
+    expect(await texts.whose(NOTE, 'one\n')).toBe('unknown');
     await texts.wrote('kb/Mailbox/threads/t1/b.md', 'two\n');
     await texts.save();
     expect(files.written.get(RECORD)).toBe(before);
@@ -113,14 +119,20 @@ describe('the record of the texts', () => {
     let isFull = true;
     const texts = over({
       ...files,
-      writeText: async (path, text) => (isFull ? { ok: false, error: { kind: 'write-failed', path, message: 'full' } } : files.writeText(path, text)),
+      writeText: async (path, text) =>
+        isFull
+          ? {
+              ok: false,
+              error: { kind: 'write-failed', path, message: 'full' },
+            }
+          : files.writeText(path, text),
     });
     await texts.wrote(NOTE, 'one\n');
     await texts.save();
     isFull = false;
     await texts.save();
 
-    expect(await over(files).isOwn(NOTE, 'one\n')).toBe(true);
+    expect(await over(files).whose(NOTE, 'one\n')).toBe('own');
   });
 });
 
@@ -131,7 +143,7 @@ describe('a note that is not at its place any more', () => {
     await texts.moved(NOTE, 'kb/Teams/Leads/General/a.md');
     await texts.save();
 
-    expect(await over(files).isOwn('kb/Teams/Leads/General/a.md', 'one\n')).toBe(true);
+    expect(await over(files).whose('kb/Teams/Leads/General/a.md', 'one\n')).toBe('own');
     expect(files.written.get(RECORD)).not.toContain('a.md');
   });
 
@@ -141,7 +153,7 @@ describe('a note that is not at its place any more', () => {
     await first.moved(NOTE, `kb/_archive/2026-09-10/${NOTE.slice(3)}`);
     await first.moved(`kb/_archive/2026-09-10/${NOTE.slice(3)}`, NOTE);
     await first.save();
-    expect(await over(back).isOwn(NOTE, 'one\n')).toBe(true);
+    expect(await over(back).whose(NOTE, 'one\n')).toBe('own');
 
     for (const leave of [async (texts: NoteTexts) => texts.moved(NOTE, 'kb/_archive/2026-09-10/a.md'), async (texts: NoteTexts) => texts.removed(NOTE)]) {
       const files = await saved();
@@ -160,6 +172,6 @@ describe('a note that is not at its place any more', () => {
     await texts.wrote(NOTE, 'two\n');
     await texts.save();
 
-    expect(await over(files).isOwn(NOTE, 'two\n')).toBe(true);
+    expect(await over(files).whose(NOTE, 'two\n')).toBe('own');
   });
 });
