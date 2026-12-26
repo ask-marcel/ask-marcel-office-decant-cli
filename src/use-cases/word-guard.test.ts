@@ -118,6 +118,40 @@ describe('an ordinary write over a note', () => {
   });
 });
 
+describe('a repair that writes a note two times', () => {
+  const [OLD, FIRST, SECOND] = ['# A\n\nOld line.\n', '# A\n\nOld line.\n\nNew 1.\n', '# A\n\nOld line.\n\nNew 2.\n'];
+
+  it('copies what a person saved between the two writes, also when it held words of a person before', async () => {
+    for (const first of [`${OLD}\nMy own words.\n`, OLD]) {
+      const disk = createFilesFake({ texts: { [NOTE]: first } });
+      const { files, repairs } = runOver(disk);
+      repairs.name([NOTE]);
+      await files.writeText(NOTE, FIRST);
+      const saved = `${disk.written.get(NOTE) ?? ''}\nSaved in between.\n`;
+      disk.written.set(NOTE, saved);
+      await files.writeText(NOTE, SECOND);
+
+      expect(copies(disk).map((path) => disk.written.get(path))).toContain(saved);
+    }
+  });
+
+  it('leaves the note when the disk takes no copy of that, and makes one copy when nobody saved in between', async () => {
+    const disk = createFilesFake({ texts: { [NOTE]: `${OLD}\nMy own words.\n` } });
+    const isFull = { now: false };
+    const { files, repairs } = runOver(refusing(disk, (path) => isFull.now && path.includes('_archive')));
+    repairs.name([NOTE]);
+    await files.writeText(NOTE, FIRST);
+    await files.writeText(NOTE, SECOND);
+    expect(copies(disk)).toHaveLength(1);
+
+    const saved = `${disk.written.get(NOTE) ?? ''}\nSaved in between.\n`;
+    disk.written.set(NOTE, saved);
+    isFull.now = true;
+    expect(await files.writeText(NOTE, FIRST)).toMatchObject({ ok: false, error: { message: 'the disk is full' } });
+    expect(disk.written.get(NOTE)).toBe(saved);
+  });
+});
+
 describe('a text that can hold the words of a person', () => {
   it('is not recorded when a repair puts them below the new text, so the next write copies them again', async () => {
     const disk = createFilesFake({ texts: { [NOTE]: '# A\n\nOne line of the file.\n\nMy own words.\n' } });
