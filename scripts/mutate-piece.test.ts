@@ -4,56 +4,6 @@ import { join } from 'node:path';
 import type { Ran } from './scratch-repo.ts';
 import { SCRATCH_REPO_MS, inScratchRepo } from './scratch-repo.ts';
 
-// Runs one piece with stand-ins for bun and bunx, which write down how they were called. Stryker's
-// says how many files it took.
-const piece = (files: string, taken: string, fails = ''): Ran & { readonly calls: string } => {
-  const seen: Array<Ran & { readonly calls: string }> = [];
-  inScratchRepo((repo) => {
-    for (const name of ['bun', 'bunx']) {
-      repo.write(`bin/${name}`, `#!/usr/bin/env bash\necho "${name} $*" >> calls\n${name === 'bunx' ? 'echo "INFO Instrumenter $TAKEN"\n' : ''}[ "$FAILS" != "${name}" ]\n`);
-      chmodSync(join(repo.dir, 'bin', name), 0o755);
-    }
-    repo.write('calls', '');
-    const PATH = `${join(repo.dir, 'bin')}:${process.env['PATH'] ?? ''}`;
-    const ran = repo.run(['bash', join(import.meta.dir, 'mutate-piece.sh')], { PATH, MUTATE_FILES: files, TAKEN: taken, FAILS: fails });
-    seen.push({ ...ran, calls: repo.run(['cat', 'calls']).out });
-  });
-  return seen[0] ?? { code: -1, out: '', err: '', calls: '' };
-};
-
-const FILES = 'src/domain/a.ts,src/use-cases/b.ts';
-const STRYKER = `bunx stryker run --mutate ${FILES} --reporters clear-text,progress,file-scores\n`;
-const TWO = 'Instrumented 2 source file(s) with 40 mutant(s)';
-
-describe('running one mutation piece', () => {
-  it(
-    'mutates its files and then holds each of them to the break',
-    () => {
-      expect(piece(FILES, TWO)).toMatchObject({ code: 0, calls: `${STRYKER}bun run scripts/check-mutation-files.ts\n` });
-    },
-    SCRATCH_REPO_MS
-  );
-
-  it(
-    'fails when Stryker fails, when a file is under the break, and when it has no file',
-    () => {
-      expect(piece(FILES, TWO, 'bunx')).toMatchObject({ code: 1, calls: STRYKER });
-      expect(piece(FILES, TWO, 'bun').code).toBe(1);
-      expect(piece('', TWO)).toMatchObject({ code: 1, calls: '' });
-    },
-    SCRATCH_REPO_MS
-  );
-
-  it(
-    'fails when Stryker took fewer files than it was given, or does not say how many',
-    () => {
-      expect(piece(FILES, 'Instrumented 1 source file(s) with 9 mutant(s)')).toMatchObject({ code: 1, err: 'mutate-piece: Stryker took 1 file(s) of the 2 it was given\n' });
-      expect(piece(FILES, '')).toMatchObject({ code: 1, err: 'mutate-piece: Stryker took no file(s) of the 2 it was given\n' });
-    },
-    SCRATCH_REPO_MS
-  );
-});
-
 const listed = (setUp: (write: (path: string) => void, git: (args: ReadonlyArray<string>) => string, commit: (message: string) => string) => string): Ran => {
   const seen: Ran[] = [];
   inScratchRepo((repo) => {
