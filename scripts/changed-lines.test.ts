@@ -51,6 +51,22 @@ describe('the changed lines of a branch', () => {
   );
 
   it(
+    'are found in a file that had a name with a space, or one that git writes in quotes, before it moved',
+    () => {
+      const ran = listed({ 'src/domain/old name.ts': text(TEN), 'src/domain/ä\t.ts': text(TEN.map((line) => `${line} // other text`)) }, (repo) => {
+        repo.git(['mv', 'src/domain/old name.ts', 'src/domain/one.ts']);
+        repo.git(['mv', 'src/domain/ä\t.ts', 'src/domain/two.ts']);
+        repo.write('src/domain/one.ts', text([...TEN, 'export const n11 = 11;']));
+        repo.write('src/domain/two.ts', text(['// first', ...TEN.map((line) => `${line} // other text`)]));
+        repo.commit('feat: move and change');
+      });
+
+      expect(ran).toMatchObject({ code: 0, out: 'src/domain/one.ts:11-11\nsrc/domain/two.ts:1-1\n' });
+    },
+    SCRATCH_REPO_MS
+  );
+
+  it(
     'hold a line that is not committed yet, at its place in the file as it is now',
     () => {
       const ran = listed({ 'src/domain/a.ts': text(TEN) }, (repo) => {

@@ -46,15 +46,16 @@ const hunkOf = (line: string): { readonly from: number; readonly count: number }
 };
 
 // Reads `git diff -U0`. Only its headers start with `diff --git ` and `@@ `: a line of a file starts
-// with a plus, a minus or a backslash.
+// with a plus, a minus or a backslash. The path is the one of the first `+++`, which comes before the lines
+// of the file. The first header has the old name too, and cannot be cut in two when a name has a space.
 export const changedIn = (diff: string): ReadonlyArray<Changed> =>
   `\n${diff}`
     .split('\ndiff --git ')
     .slice(1)
     .flatMap((section) => {
-      const [names = '', ...rest] = section.split('\n');
-      const path = /^a\/\S+ b\/(\S+)$/.exec(names)?.[1];
-      const hunks = rest.map((line) => hunkOf(line)).filter((hunk) => hunk !== undefined);
+      const rows = section.split('\n');
+      const path = rows.find((row) => row.startsWith('+++ b/'))?.slice('+++ b/'.length);
+      const hunks = rows.map((line) => hunkOf(line)).filter((hunk) => hunk !== undefined);
       if (path === undefined || hunks.length === 0) return [];
       return [
         {
