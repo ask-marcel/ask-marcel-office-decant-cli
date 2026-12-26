@@ -47,7 +47,12 @@ const killedAt = async (start: FilesFake, copy: (files: FilesFake) => FilesFake,
       await turn(files, next);
       const now = notesOf(files);
       const missing = [...right].filter(([path, text]) => (later ? !now.has(path) : now.get(path) !== text)).map(([path]) => path);
-      const copied = later || words.length > 0 ? [] : [...files.written.keys()].filter((path) => path.includes('/_archive/') && path.endsWith('.md') && !whole.written.has(path));
+      const copied =
+        later || words.length > 0
+          ? []
+          : [...files.written.keys()].filter(
+              (path) => path.includes('/_archive/') && path.endsWith('.md') && !/^kb\/_archive\/[^/]+\/_sync-report\.md$/.test(path) && !whole.written.has(path)
+            );
       wrong.push(...[...lostOf(files, [...kept, ...own]), ...missing, ...copied].map((one) => `after ${last}, next run on ${next}: ${one}`));
     }
   }

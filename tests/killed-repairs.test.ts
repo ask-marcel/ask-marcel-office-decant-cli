@@ -87,8 +87,9 @@ const slowToSave = (files: Files): Files => ({
 });
 
 // The run after the kill is on the next day. A report tells of one run only, and a cursor that a kill lost is read
-// anew by the run after the next.
-const isCompared = (path: string): boolean => !path.includes('/_runs/') && !path.endsWith('_sync-report.md') && !path.endsWith(CURSOR);
+// anew by the run after the next. A run that is killed before it saved the record of its texts leaves a copy more of each note
+// that it wrote then, so the archive is looked at by itself.
+const isCompared = (path: string): boolean => !/\/_runs\/|\/_archive\/|_sync-report\.md$|\/\.sync-cursor\.json$|\/\.note-texts\.json$/.test(path);
 const onOneDay = (text: string): string => text.replaceAll('2026-09-11', '2026-09-10');
 
 const sorted = (value: unknown): unknown => {
@@ -106,6 +107,27 @@ const holds = (files: FilesFake): Readonly<Record<string, unknown>> =>
     ...[...files.written].filter(([path]) => isCompared(path)).map(([path, text]) => [onOneDay(path), path.endsWith(STATE) ? sorted(JSON.parse(onOneDay(text))) : onOneDay(text)]),
     ...[...files.binary].map(([path, held]) => [onOneDay(path), [...held]]),
   ]);
+
+const ARCHIVE = /^kb\/_archive\/[^/]+\//;
+
+type Copy = { readonly place: string; readonly text: string };
+
+const copiesIn = (files: FilesFake): ReadonlyArray<Copy> =>
+  [...files.written].filter(([path]) => path.includes('/_archive/')).map(([path, text]) => ({ place: path.replace(ARCHIVE, 'kb/'), text: onOneDay(text) }));
+
+const hasCopy = (copies: ReadonlyArray<Copy>, { place, text }: Copy): boolean => copies.some((copy) => copy.place === place && copy.text === text);
+
+// Each copy of the run that was not killed is there. Of a note there is at most one copy more, with a text that this same note had.
+const wrongCopies = (files: FilesFake, whole: FilesFake, had: ReadonlyArray<readonly [string, string]>): ReadonlyArray<string> => {
+  const [copies, right] = [copiesIn(files), copiesIn(whole)];
+  const texts = had.map(([place, text]): Copy => ({ place, text: onOneDay(text) }));
+  const isOften = (place: string): boolean => copies.filter((copy) => copy.place === place).length > right.filter((copy) => copy.place === place).length + 1;
+  return [
+    ...right.filter((copy) => !hasCopy(copies, copy)).map(({ place }) => `no copy of ${place}`),
+    ...copies.filter((copy) => !hasCopy(right, copy) && !(copy.place.endsWith('.md') && hasCopy(texts, copy))).map(({ place }) => `a copy that ${place} never was`),
+    ...[...new Set(copies.map(({ place }) => place))].filter((place) => isOften(place)).map((place) => `too many copies of ${place}`),
+  ];
+};
 
 const differing = (files: FilesFake, whole: FilesFake): ReadonlyArray<string> => {
   const [one, other] = [holds(files), holds(whole)];
@@ -143,13 +165,16 @@ describe.each(SOURCES)('the first update of %s that version 0.3.0 copied', (_, a
       const came = Object.keys(holds(whole)).filter((path) => !held.has(path));
       expect(brings.filter((end) => !came.some((path) => path.endsWith(`/${end}`)))).toStrictEqual([]);
       expect(differing(first, whole)).toStrictEqual([]);
+      expect(copiesIn(first)).toEqual(copiesIn(whole));
 
       const left: string[] = [];
       for (let last = 1; last < counting.writes(); last += 1) {
         const files = copyOf(start, { directories: DIRECTORIES });
         await update(on(killedAfter(files, last).files), UPDATE).catch(() => undefined);
+        const atKill = [...files.written];
         await update(files, NEXT_DAY);
-        left.push(...differing(files, whole).map((path) => `killed after write ${last}: ${path}`));
+        const had = [...start.written, ...first.written, ...atKill];
+        left.push(...[...differing(files, whole), ...wrongCopies(files, whole, had)].map((one) => `killed after write ${last}: ${one}`));
       }
       expect(left).toStrictEqual([]);
     },
