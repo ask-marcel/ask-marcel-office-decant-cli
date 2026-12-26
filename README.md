@@ -2425,7 +2425,7 @@ then renames it over the old file. Thus a stopped run leaves no half file in the
 the state of a source is so large that one save takes a moment, ask-marcel-office-sync saves it less often. If
 such a run is killed, the next run reads the last items again, and the change file can give them two times. If
 a run stops during a write, a file with a name that ends in `.~` and six characters can stay beside
-the file. You can delete this file.
+the file. It can also lie in `_archive/`, with no file beside it. You can delete this file.
 
 ### A record that cannot be read, or is damaged
 
