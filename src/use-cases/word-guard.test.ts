@@ -6,6 +6,7 @@ import { createLoggerFake } from '../test-helpers/logger-fake.ts';
 import { createNoteTexts } from './note-texts.ts';
 import { createOldCopies } from './old-copies.ts';
 import type { Files } from './ports/files.ts';
+import { stampIds } from './stamp-ids.ts';
 import { createRepairs } from './repairs.ts';
 import type { Repairs } from './repairs.ts';
 import { withSteadyWrites } from './steady-files.ts';
@@ -116,16 +117,15 @@ describe('an ordinary write over a note', () => {
     }
   });
 
-  it('makes one copy when the note is written two times in one run, and another one when a person saved in between', async () => {
-    for (const isSaved of [false, true]) {
+  it('copies the note before each of two writes of one run, unless the first text is known as the one of this tool', async () => {
+    for (const isRead of [false, true]) {
       const disk = createFilesFake({ texts: { [NOTE]: 'mine\n' } });
       const { files } = runOver(disk);
-      await files.readText(NOTE);
+      if (isRead) await files.readText(NOTE);
       await files.writeText(NOTE, 'of the converter\n');
-      if (isSaved) disk.written.set(NOTE, 'saved\n');
       await files.writeText(NOTE, 'the card\n');
 
-      expect(copies(disk).map((copy) => disk.written.get(copy))).toEqual(isSaved ? ['mine\n', 'saved\n'] : ['mine\n']);
+      expect(copies(disk).map((copy) => disk.written.get(copy))).toEqual(isRead ? ['mine\n', 'of the converter\n'] : ['mine\n']);
     }
   });
 
@@ -187,28 +187,33 @@ describe('a repair that writes a note two times', () => {
   });
 });
 
-describe('a later try of a repair whose last text is known as safe', () => {
-  const TEXT = '# A\n\nNew.\n\nMy own words.\n';
-  const EARLIER = COPY.replace('2026-09-10', '2026-09-08');
-  // What the write of another text copies, with this copy of an earlier day in the archive.
-  const copiedWith = async (earlier: string | undefined, firstKept?: string): Promise<ReadonlyArray<string>> => {
-    const disk = createFilesFake({ directories: { 'kb/_archive': ['2026-09-08'] }, texts: { [NOTE]: TEXT, ...(earlier === undefined ? {} : { [EARLIER]: earlier }) } });
-    const { files, repairs } = runOver(disk);
-    if (firstKept !== undefined) repairs.keepArchiveFrom(firstKept);
-    repairs.makeSafe(NOTE, TEXT);
-    repairs.name([NOTE]);
-    await files.writeText(NOTE, '# A\n\nNewer.\n');
-    return copies(disk).filter((path) => path !== EARLIER);
-  };
+describe('a note that a repair names, with words that a person wrote after its last text', () => {
+  const ofDay = (body: string): string => `---\ntitle: A\nsynced_at: 1\n---\n\n${body}\n`;
+  const EARLIER = COPY.replace('2026-09-10', '2026-09-05');
 
-  it('copies that text when a prune deleted the copy that made it safe, or deletes it at the end of this run', async () => {
-    expect(await copiedWith(undefined)).toEqual([COPY]);
-    expect(await copiedWith('# A\n\nOld.\n\nMy own words.\n', '2026-09-09')).toEqual([COPY]);
-  });
+  // The write of the ids takes the old note over with the words in it, so its text is safe and no copy is made.
+  for (const { hasEarlier, isNextRun } of [false, true].flatMap((one) => [false, true].map((two) => ({ hasEarlier: one, isNextRun: two })))) {
+    it(`has them in a copy, ${hasEarlier ? 'also with an older copy without them' : 'with no copy before'}, when its new text comes ${isNextRun ? 'in the next run' : 'in the same one'}`, async () => {
+      const disk = createFilesFake({ directories: { 'kb/_archive': ['2026-09-05'] } });
+      await wrote(disk, ofDay('One.'));
+      if (hasEarlier) disk.written.set(EARLIER, ofDay('Zero.'));
+      disk.written.set(NOTE, ofDay('One.\n\nMy own words.'));
+      let one = runOver(disk, '11');
+      one.repairs.name([NOTE]);
+      expect(await stampIds(one.files, [{ label: 'a', path: NOTE, fields: [['event_id', 'e1']] }])).toStrictEqual([]);
+      const safe = one.repairs.safeText(NOTE);
+      expect(safe).toBeDefined();
+      if (isNextRun) {
+        await one.end();
+        one = runOver(disk, '12');
+        one.repairs.name([NOTE], [], [{ note: NOTE, text: safe ?? '' }]);
+      }
+      await one.files.writeText(NOTE, ofDay('Two.'));
 
-  it('makes no second copy while that one stays', async () => {
-    expect(await copiedWith('# A\n\nOld.\n\nMy own words.\n')).toStrictEqual([]);
-  });
+      expect(disk.written.get(NOTE)).toContain('Two.');
+      expect(copies(disk).filter((path) => disk.written.get(path)?.includes('My own words.'))).toHaveLength(1);
+    });
+  }
 });
 
 describe('a text that can hold the words of a person', () => {
