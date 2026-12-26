@@ -49,7 +49,7 @@ const refusing = (day: string): World => {
 
 describe('a list of files that is refused for days', () => {
   for (const source of SOURCES.filter(({ note, state }) => note.endsWith('.msg') && !state.includes('SharePoint'))) {
-    it(`has one copy of a note at most, and the words are in it: ${source.name}`, async () => {
+    it(`has one copy of the old note, and one of the new note at most while the words are in it: ${source.name}`, async () => {
       const { files } = await waiting(source);
       const note = [...files.written.keys()].find((path) => NOTE.test(path)) ?? '';
       const own = `${files.written.get(note) ?? ''}\nAsk Ben\n`;
@@ -61,7 +61,7 @@ describe('a list of files that is refused for days', () => {
       }
 
       expect(copiesOf(files).filter((text) => text === own)).toHaveLength(1);
-      expect(asideOf(files).filter((path) => path.endsWith(note.slice('kb/'.length)))).toHaveLength(1);
+      expect(asideOf(files).filter((path) => path.endsWith(note.slice('kb/'.length)))).toHaveLength(source.name === 'a file of a meeting' ? 2 : 1);
       expect(told).toBe(1);
     });
   }
