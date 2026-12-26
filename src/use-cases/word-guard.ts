@@ -88,7 +88,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
   const changed: string[] = [];
   const unknown: string[] = [];
   const refused = new Map<string, string>();
-  const isEither = (path: string): boolean => isGuarded(kbRoot, path) || isFileGuarded(kbRoot, path);
+  const isOurs = (path: string, content: Content): boolean => (typeof content === 'string' ? isGuarded(kbRoot, path) : isFileGuarded(kbRoot, path));
   const carry = (to: string, from: ReadonlyArray<string>): void => {
     if (!from.some((path) => doubted.has(path))) return;
     doubted.add(to);
@@ -107,7 +107,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       else if (!mixed.has(path)) doubted.delete(path);
     },
     keep: async (path, held) => {
-      if (!isEither(path)) return ok(undefined);
+      if (!isOurs(path, held)) return ok(undefined);
       const last = ofRun.get(path);
       const whose = await texts.whose(path, held);
       if (whose === 'own' || last === contentCode(held)) return ok(undefined);
@@ -118,7 +118,7 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
     },
     wrote: async (path, written) => {
       const hasAdded = added.delete(path);
-      if (written === undefined || !isEither(path)) return;
+      if (written === undefined || !isOurs(path, written)) return;
       const isDoubted = doubted.has(path);
       mixed.delete(path);
       ofRun.delete(path);
