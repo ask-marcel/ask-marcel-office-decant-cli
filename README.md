@@ -1022,25 +1022,19 @@ wherever they came from, and also for a text or an XML file of a library that ve
 XML file of a meeting that 0.3.0 could not read is not asked for again: open it in the meeting. A note that has such
 signs after that too is not asked for again.
 
-These repairs write a note again although nothing changed at the source. When you wrote anything into it, a copy of the
-old note first goes to `_archive/`, under the day of the run, also when ask-marcel-office-sync cannot tell your words
-from those of the file. This is for all of them: large tables, quoted mails, saved mails, wrong letters, refused texts,
-a wrong day of a Planner task, and a Planner card that shows a person by an id. Lines that you added below the end of
-the text also go to the end of the new note, when they cannot be taken for a line of the file. They do not stay there
-for good: the next time that the note is written, for example because its source changed, they are gone from the note.
-The copy stays in `_archive/` until a prune deletes that day of the archive. All other words are only in the copy: take
-them from there. The report and the screen say how many notes were copied, and where. A note that you did not write into
-is not copied, but for three cases. One is when a file comes at last that 0.3.0 gave up and you deleted the
-`_sync-report.md` of its source. Another is when Microsoft refuses the list of the files of a mail in that first
-`update`, or the disk refuses the note of one of them: the new note of the mail has no line on them until they come, so
-the old one is copied, one time. The last one is a file or a meeting that changed at the source since the last run of
-0.3.0: its old text cannot be told from yours. The old note of a chat day always goes to `_archive/` when the day
-changes, as before. Two things are not seen: a word inside a tag, and another title, of a web page that 0.3.0 left as it
-is written.
+These repairs write a note again although nothing changed at the source. Version 0.3.0 did not keep what it had written
+last, so ask-marcel-office-sync cannot be sure that a note is still as it was. So each old note that a repair writes over
+is first copied to `_archive/`, under the day of the run, also when you wrote nothing into it. This is for all of them:
+large tables, quoted mails, saved mails, wrong letters, refused texts, a wrong day of a Planner task, and a Planner card
+that shows a person by an id. It does not matter where your words are: in the text, in the head of the note, in its title
+or inside a tag of a web page. Lines that you added below the end of the text also go to the end of the new note, when
+they cannot be taken for a line of the file. They do not stay there for good: the next time that the note is written, for
+example because its source changed, they are gone from the note. The copy stays in `_archive/` until a prune deletes that
+day of the archive. All other words are only in the copy: take them from there. The report and the screen say how many
+notes were copied, and where. The old note of a chat day always goes to `_archive/` when the day changes, as before.
 
 When a repair does not get through on one day, because Microsoft or the disk refuses something or the run is stopped,
-its later tries keep your words in the same way. In such a case a note that you did not write into can get a copy too:
-ask-marcel-office-sync makes one when it is not sure.
+its later tries keep your words in the same way.
 
 A run that is stopped, or whose record the disk refuses, can leave a note that no record names. When you write into such
 a note, the next run copies it to `_archive/` before it writes it over, in every source.
@@ -1056,6 +1050,7 @@ To see that you wrote in a note, ask-marcel-office-sync keeps a short code of th
 does not know a note, or cannot be read, the note is copied before it is written again. So the first changes after an
 update from version 0.3.0 make more copies than later ones. A note can also get a second copy when one run writes it two
 times, for example a file of a mail that you fetch again with `get`: ask-marcel-office-sync makes a copy when in doubt.
+In rare cases such a copy holds only a text of ask-marcel-office-sync itself, and no words of yours.
 
 Three things are not covered:
 
