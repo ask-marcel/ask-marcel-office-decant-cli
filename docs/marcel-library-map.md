@@ -1,7 +1,8 @@
 # Using `@ask-marcel/office-read` as a library
 
 `@ask-marcel/office-read` 1.2.0 is the library of `ask-marcel-office-cli` 3.2. The tarball in
-`vendor/` is the build of 24 December 2026, from the tag `v3.2.0`. The call shape below is for 1.2.0. The notes under it
+`vendor/` is the build of 26 December 2026, from pull request 142 of that repo, the first change after the tag `v3.2.0`: the
+same calls and results, with far less memory for a large file. The call shape below is for 1.2.0. The notes under it
 were verified against the v2.3.0 sources, and the Graph calls of 1.2.0 that this tool uses are the same, except that the owners of a site are read on every page. This is what
 the `MarcelPort` adapter in `src/infra/` must handle; the CLI binary is not used anywhere in this
 repo.
