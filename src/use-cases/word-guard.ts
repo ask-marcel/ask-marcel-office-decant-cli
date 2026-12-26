@@ -14,6 +14,8 @@ export type WordGuard = {
   readonly carry: (to: string, from: ReadonlyArray<string>) => void;
   // Nothing when no copy is needed or when it is there. An error when none could be made: the note must stay.
   readonly keep: (path: string, held: string) => Promise<Result<void, FilesError>>;
+  // A repair made the copy of this note by itself, and `text` is what it left there, with lines of a person or without.
+  readonly repaired: (path: string, text: string) => void;
   // This text is in the note now, as the tool made it.
   readonly wrote: (path: string, text: string) => Promise<void>;
   readonly moved: (from: string, to: string) => Promise<void>;
@@ -84,6 +86,10 @@ export const createWordGuard = ({ texts, copyOf, kbRoot }: WordGuardDeps): WordG
       copied.add(path);
       (whose === 'changed' ? changed : unknown).push(made.value.copy);
       return ok(undefined);
+    },
+    repaired: (path, text) => {
+      copied.add(path);
+      if (isGuarded(kbRoot, path) && !mixed.has(path)) settled.set(path, noteTextHash(text));
     },
     wrote: async (path, text) => {
       if (!isGuarded(kbRoot, path)) return;
