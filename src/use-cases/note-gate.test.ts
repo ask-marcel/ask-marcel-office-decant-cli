@@ -9,6 +9,7 @@ import type { NoteTexts } from './note-texts.ts';
 import { createOldCopies } from './old-copies.ts';
 import type { Files } from './ports/files.ts';
 import { createRepairs } from './repairs.ts';
+import { withSteadyWrites } from './steady-files.ts';
 import { createWordGuard } from './word-guard.ts';
 import type { WordGuard } from './word-guard.ts';
 
@@ -71,16 +72,33 @@ describe('a note that stays', () => {
       const refused = refusing(disk, (path) => path.includes('/_archive/'));
       const readText: Files['readText'] = async (path) =>
         isRead || path !== NOTE ? disk.readText(path) : { ok: false, error: { kind: 'read-failed', path, message: 'the disk is full' } };
-      const { files } = gateOver({ ...refused, readText });
+      const { files, texts } = gateOver({ ...refused, readText });
       const answers = [await files.writeText(NOTE, 'one\n'), await files.writeBytes(NOTE, bytes('one\n'))];
 
       for (const answer of answers) expect(answer).toMatchObject({ ok: false, error: { kind: 'write-failed', message: 'the disk is full' } });
       expect([disk.written.get(NOTE), disk.binary.has(NOTE), copies(disk)]).toEqual(['mine\n', false, []]);
+      expect(await texts.whose(NOTE, 'one\n')).toBe('unknown');
     }
   });
 });
 
 describe('the lines of a person that a write puts below the new text', () => {
+  it('are not taken for those of a later text, when a repair found the note as it wants it and wrote nothing', async () => {
+    const mine = '# A\n\nOne.\n\nMy own words.\n';
+    const disk = createFilesFake({ texts: { [NOTE]: mine } });
+    const { texts, words } = gateOver(disk);
+    const [clock, repairs] = [createClockFake('2026-09-10T10:00:00Z'), createRepairs()];
+    const files = withSteadyWrites(disk, { clock, kbRoot: 'kb', repairs, words });
+    repairs.name([NOTE]);
+    await files.writeText(NOTE, '# A\n\nOne.\n');
+    expect(disk.written.get(NOTE)).toBe(mine);
+    repairs.restart();
+    await files.writeText(NOTE, '# A\n\nTwo.\n');
+
+    expect(await texts.whose(NOTE, '# A\n\nTwo.\n')).toBe('own');
+    expect(copies(disk).map((path) => disk.written.get(path))).toEqual([mine]);
+  });
+
   it('go with the copy of the old note, so the next write of this run makes no other one, but a next run does', async () => {
     const disk = createFilesFake({ texts: { [NOTE]: 'one\nmine\n' } });
     const { files, words } = gateOver(disk);
